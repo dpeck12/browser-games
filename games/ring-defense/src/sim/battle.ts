@@ -193,6 +193,14 @@ export function canUpgrade(s: BattleState, slot: number): boolean {
   );
 }
 
+/** Build-phase label for a slot: "Lv 2 · next 45g", "Lv 3 · max", or "" if no tower stands there. */
+export function towerLevelLabel(s: BattleState, slot: number): string {
+  if (!s.towers[slot]) return "";
+  const level = s.levels[slot]!;
+  if (level >= TUNING.upgrade.maxLevel) return `Lv ${level} · max`;
+  return `Lv ${level} · next ${upgradeCost(s, slot)}g`;
+}
+
 /** Spend gold to raise a tower one level, between waves only. */
 export function upgrade(s: BattleState, slot: number): boolean {
   if (!canUpgrade(s, slot)) return false;

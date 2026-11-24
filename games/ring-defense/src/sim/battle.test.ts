@@ -7,6 +7,7 @@ import {
   grantReward,
   initialState,
   levelDamage,
+  towerLevelLabel,
   upgrade,
   upgradeCost,
   inArc,
@@ -179,5 +180,17 @@ describe("battle", () => {
     s.levels[2] = 3;
     expect(build(s, 2, "frost")).toBe(true);
     expect(s.levels[2]).toBe(1);
+  });
+
+  it("labels a tower's level and next upgrade cost, and nothing for an empty slot", () => {
+    const s = initialState();
+    s.gold = 10_000;
+    expect(towerLevelLabel(s, 1)).toBe(""); // slot 1 starts empty
+    build(s, 1, "cannon");
+    expect(towerLevelLabel(s, 1)).toBe(`Lv 1 · next ${upgradeCost(s, 1)}g`);
+    upgrade(s, 1);
+    expect(towerLevelLabel(s, 1)).toBe(`Lv 2 · next ${upgradeCost(s, 1)}g`);
+    while (upgrade(s, 1)) { /* raise to the cap */ }
+    expect(towerLevelLabel(s, 1)).toBe(`Lv ${TUNING.upgrade.maxLevel} · max`);
   });
 });

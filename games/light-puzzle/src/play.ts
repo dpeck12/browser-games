@@ -22,6 +22,9 @@ import { Button, style } from "./ui";
 type Mode = "title" | "select" | "ready" | "playing" | "won" | "complete" | "paused" | "busy";
 
 const WON_PAUSE_S = 0.7;
+/** Background loop: a short synthesised arpeggio, one note every MUSIC_STEP_MS. Plays only via audio.play, so mute and ad/portal rules apply. */
+const MUSIC_STEP_MS = 500;
+const MUSIC_NOTES = [220, 262, 330, 262, 196, 262, 330, 294];
 const HUD_H = 96;
 
 export class PlayScene extends Scene {
@@ -37,6 +40,8 @@ export class PlayScene extends Scene {
   private levelTime = 0;
   private wonTimer = 0;
   private gameplayOn = false;
+  private musicTimer: ReturnType<typeof setInterval> | null = null;
+  private musicStep = 0;
   private sdkReady = false;
   private hint: Move | undefined;
   private hintTimer = 0;
@@ -407,15 +412,31 @@ export class PlayScene extends Scene {
   private startGameplay(): void {
     if (this.gameplayOn) return;
     this.gameplayOn = true;
-    // Quiet background drone. A placeholder until the music is chosen by ear.
-    this.audio.setLoop("music", "sine", 110, 0.035);
+    this.startMusic();
     this.portal.gameplayStart();
+  }
+
+  private startMusic(): void {
+    this.stopMusic();
+    this.musicStep = 0;
+    const tick = () => {
+      const hz = MUSIC_NOTES[this.musicStep % MUSIC_NOTES.length]!;
+      this.audio.play({ wave: "triangle", from: hz, to: hz, duration: 0.45, volume: 0.12, attack: 0.05 }, { pitch: 1 });
+      this.musicStep++;
+    };
+    tick();
+    this.musicTimer = setInterval(tick, MUSIC_STEP_MS);
+  }
+
+  private stopMusic(): void {
+    if (this.musicTimer !== null) clearInterval(this.musicTimer);
+    this.musicTimer = null;
   }
 
   private stopGameplay(): void {
     if (!this.gameplayOn) return;
     this.gameplayOn = false;
-    this.audio.stopLoop("music");
+    this.stopMusic();
     this.portal.gameplayStop();
   }
 

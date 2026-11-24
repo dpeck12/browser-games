@@ -15,6 +15,7 @@ import {
   initialState,
   startWave,
   stepBattle,
+  towerLevelLabel,
   upgrade,
   type BattleState,
   type EnemyKind,
@@ -84,6 +85,8 @@ export class PlayScene extends Scene {
   private readonly keepBar = new Graphics();
   private readonly nextText = new Text({ text: "", style: style(24, { fontWeight: "600", lineHeight: 34 }) });
   private readonly nextDots = new Graphics();
+  /** One level/upgrade-cost label per slot, shown under each standing tower in the build phase. */
+  private readonly levelLabels: Text[] = Array.from({ length: TUNING.slots }, () => new Text({ text: "", style: style(20, { fill: "#ffd23f", stroke: { color: "#101820", width: 4 } }) }));
   private readonly sideHint = new Text({ text: "", style: style(24, { fontWeight: "600", fill: "#b8d8c4", align: "center", wordWrap: true, wordWrapWidth: 250 }) });
   private readonly hint = new Text({ text: "", style: style(32, { stroke: { color: "#101820", width: 6 } }) });
   private readonly pauseButton = new Graphics();
@@ -473,6 +476,7 @@ export class PlayScene extends Scene {
       this.keepText,
       this.nextDots,
       this.nextText,
+      ...this.levelLabels,
       this.sideHint,
       this.startBtn.root,
       this.speedBtn.root,
@@ -563,6 +567,18 @@ export class PlayScene extends Scene {
     setText(this.nextText, lines.length ? ["Next wave", ...lines].join("\n") : "");
     next.forEach(([kind], i) => this.nextDots.circle(36, 223 + i * 34, 10).fill(ENEMY_COLOR[kind]));
     this.nextDots.visible = this.nextText.visible = building;
+
+    // Tower level and next upgrade cost, under each standing tower (build phase only).
+    this.levelLabels.forEach((label, i) => {
+      const text = building ? towerLevelLabel(s, i) : "";
+      setText(label, text);
+      label.visible = text !== "";
+      if (label.visible) {
+        const p = this.view.slotScreen(s, i);
+        label.position.set(p.x, p.y + 34);
+        label.anchor.set(0.5, 0);
+      }
+    });
 
     // Right panel.
     const showBuild = building && this.selected >= 0;
