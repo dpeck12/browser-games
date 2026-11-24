@@ -12,7 +12,13 @@ if (!parent) throw new Error("#app element missing");
 //   window.__beamSolve() plays the solver's solution for the current level
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "beam-blend", parent, fit: "expand", orientation: "landscape" });
+const game = new Game({ id: "beam-blend", parent, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+
+// GamePix build: no CrazyGames wording in the footer.
+if (import.meta.env.VITE_PORTAL === "gamepix") {
+  const legal = document.getElementById("legal");
+  if (legal) legal.textContent = "Terms & Privacy: Beam Blend saves your progress in this browser through GamePix. No personal information is collected.";
+}
 const audio = new GameAudio(game.storage);
 const portal = createPortal({
   onAdStart: () => {

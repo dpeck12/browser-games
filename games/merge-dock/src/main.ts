@@ -16,7 +16,13 @@ if (import.meta.env.DEV) {
   if (day) startDay = Number(day) - 1;
 }
 
-const game = new Game({ id: "merge-dock", parent, background: "#8fd3f4", orientation: "landscape" });
+const game = new Game({ id: "merge-dock", parent, background: "#8fd3f4", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+
+// GamePix build: no CrazyGames wording in the footer.
+if (import.meta.env.VITE_PORTAL === "gamepix") {
+  const legal = document.getElementById("legal");
+  if (legal) legal.textContent = "Terms & Privacy: Merge Dock saves your progress in this browser through GamePix. No personal information is collected.";
+}
 const portal = createPortal({
   onAdStart: () => (game.paused = true),
   onAdEnd: () => (game.paused = false),

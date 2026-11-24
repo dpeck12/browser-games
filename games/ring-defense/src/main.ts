@@ -13,7 +13,13 @@ const params = new URLSearchParams(location.search);
 const autopilot = import.meta.env.DEV && params.has("autopilot");
 
 // actionKeys: [] so Space doesn't count as a pointer tap; Space/Enter start a wave instead.
-const game = new Game({ id: "ring-keep", parent, background: "#101820", fit: "expand", orientation: "landscape", actionKeys: [] });
+const game = new Game({ id: "ring-keep", parent, background: "#101820", fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape", actionKeys: [] });
+
+// GamePix build: no CrazyGames wording in the footer.
+if (import.meta.env.VITE_PORTAL === "gamepix") {
+  const legal = document.getElementById("legal");
+  if (legal) legal.textContent = "Terms & Privacy: Ring Keep saves your progress in this browser through GamePix. No personal information is collected.";
+}
 const portal = createPortal({
   onAdStart: () => (game.paused = true),
   onAdEnd: () => (game.paused = false),

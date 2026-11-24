@@ -1,6 +1,7 @@
 import { CrazyGamesDriver } from "./crazygames";
 import { GameDistributionDriver } from "./gamedistribution";
 import { GuardedPortal, type PortalDriver } from "./guarded";
+import { GamePixDriver } from "./gamepix";
 import { ItchDriver } from "./itch";
 import { LocalDriver } from "./local";
 import { PokiDriver } from "./poki";
@@ -15,8 +16,8 @@ export { CrazyGamesDriver } from "./crazygames";
 export { GameDistributionDriver } from "./gamedistribution";
 export { ItchDriver } from "./itch";
 export { Y8Driver } from "./y8";
+export { GamePixDriver } from "./gamepix";
 
-export type PortalName = "local" | "poki" | "crazygames" | "gamedistribution" | "itch" | "y8";
 
 /**
  * The portal for this build, from the VITE_PORTAL env var set by each game's
@@ -38,6 +39,7 @@ function buildDriver(): PortalDriver {
   if (portal === "gamedistribution") return new GameDistributionDriver();
   if (portal === "itch") return new ItchDriver();
   if (portal === "y8") return new Y8Driver();
+  if (portal === "gamepix") return new GamePixDriver();
   return new LocalDriver();
 }
 
@@ -54,6 +56,8 @@ export function driverFor(name: string): PortalDriver {
       return new ItchDriver();
     case "y8":
       return new Y8Driver("", "");
+    case "gamepix":
+      return new GamePixDriver();
     default:
       return new LocalDriver();
   }

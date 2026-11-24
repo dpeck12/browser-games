@@ -12,7 +12,13 @@ if (!parent) throw new Error("#app element missing");
 //   ?autopilot   the look-ahead bot flies and clicks through the menus
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "ringhop", parent, background: "#0b0f24", fit: "expand", orientation: "landscape" });
+const game = new Game({ id: "ringhop", parent, background: "#0b0f24", fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+
+// GamePix build: no CrazyGames wording in the footer.
+if (import.meta.env.VITE_PORTAL === "gamepix") {
+  const legal = document.getElementById("legal");
+  if (legal) legal.textContent = "Terms & Privacy: Ringhop saves your progress in this browser through GamePix. No personal information is collected.";
+}
 const portal = createPortal({
   onAdStart: () => (game.paused = true),
   onAdEnd: () => (game.paused = false),

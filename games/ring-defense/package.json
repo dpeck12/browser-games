@@ -10,6 +10,7 @@
     "build:gamedistribution": "vite build --mode gamedistribution",
     "build:itch": "vite build --mode itch",
     "build:y8": "vite build --mode y8",
+    "build:gamepix": "vite build --mode gamepix",
     "preview": "vite preview"
   },
   "dependencies": {
