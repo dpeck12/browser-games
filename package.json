@@ -1,0 +1,24 @@
+{
+  "name": "browser-games",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "games/*"
+  ],
+  "scripts": {
+    "dev:ragdoll-duel": "npm run dev -w games/ragdoll-duel",
+    "dev:stunt-builder": "npm run dev -w games/stunt-builder",
+    "dev:one-touch": "npm run dev -w games/one-touch",
+    "dev:territory": "npm run dev -w games/territory",
+    "dev:demolition": "npm run dev -w games/demolition",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}

@@ -1,0 +1,44 @@
+# Architecture
+
+## Packages
+
+| Package | What it does | Used by |
+|---|---|---|
+| `@bg/core` | PixiJS bootstrap with a letterboxed 1280x720 stage; scenes; unified mouse/touch/keyboard input with one-touch helpers; fixed-timestep loop; seeded RNG; save data that survives incognito | All |
+| `@bg/portal` | `Portal` interface over portal SDKs. `GuardedPortal` enforces QA rules: no double gameplay events, gameplay stopped before ads, game paused and muted during ads, ad failures never block play | All |
+| `@bg/physics` | planck (Box2D) world with repo defaults, metre/pixel units, y-down axis matching PixiJS, debug renderer for prototypes | Floppy Knights, Scrapyard Climb, Topple Crew |
+| `@bg/ai` | Small neural-net inference in TypeScript, and an `Opponent` with difficulty dials (temperature, reaction delay, mistake rate) and a hand-written fallback policy | Floppy Knights, Isle Rivals |
+
+Packages are TypeScript source consumed directly by Vite (no separate build step). Games depend on them as npm workspaces.
+
+## Decisions
+
+**PixiJS 8 + TypeScript + Vite.** Same stack as the existing poker game, fast 2D on WebGL with a canvas fallback, small builds.
+
+**planck.js for physics.** A Box2D port in plain JavaScript. Mature joints (revolute for ragdolls, wheel for car suspension), no WebAssembly to load, deterministic for identical inputs, which matters for AI training and level validation. Rapier is the alternative if performance becomes a problem.
+
+**Fixed 60 Hz simulation.** Physics and AI step at a fixed rate, independent of frame rate. The game plays the same on a slow phone, and offline training sees exactly the timing players do.
+
+**Seeded randomness everywhere.** `Rng` instead of `Math.random` for levels, AI and effects that affect gameplay, so runs and bug reports can be replayed.
+
+**AI trained offline, run on device.** Train in Python, export weights to JSON in the `MlpWeights` format, ship them in the build. Zero per-player cost and no network calls (which Poki forbids anyway). Every AI opponent starts as a hand-written policy so games never wait on training.
+
+**Debug-draw first, art later.** Prototypes render physics outlines and simple shapes. Art only after a game passes Poki's player fit test.
+
+**One portal interface.** `VITE_PORTAL=poki` (via `npm run build:poki`) switches the driver. Adding CrazyGames later means one new driver, not changes in five games.
+
+## Performance budgets (phones)
+
+- Initial download: aim under 5 MB. Poki says players start leaving after about 10 seconds of loading.
+- Awake physics bodies: aim under ~150 at once.
+- AI decision: under 1 ms. A 2x64 network is a few thousand multiply-adds.
+- 60 fps on a mid-range phone; never below 30.
+
+## AI training pipeline (planned)
+
+1. Each AI game exposes its simulation headlessly (no PixiJS), stepping with `FixedStep` and `Rng`.
+2. A Node bridge or a Python port of the simulation feeds observations and actions to the trainer.
+3. Train with self-play reinforcement learning (PPO) in Python. Export to `MlpWeights` JSON.
+4. Ship the weights in the game. Difficulty comes from `Opponent` dials, not separate models.
+
+Details in [../training/README.md](../training/README.md).

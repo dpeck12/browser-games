@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+.vite/
+
+# Python training
+training/.venv/
+training/runs/
+__pycache__/
+*.pyc
+
+# Local env
+.env
+.env.*
+# Portal build modes hold no secrets, only VITE_PORTAL.
+!.env.poki

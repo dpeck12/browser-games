@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { GuardedPortal, type PortalDriver } from "./guarded";
+
+function fakeDriver(opts: { rewardResult?: boolean; adThrows?: boolean } = {}) {
+  const calls: string[] = [];
+  const driver: PortalDriver = {
+    name: "fake",
+    init: async () => void calls.push("init"),
+    loadingFinished: () => void calls.push("loadingFinished"),
+    gameplayStart: () => void calls.push("gameplayStart"),
+    gameplayStop: () => void calls.push("gameplayStop"),
+    commercialBreak: async (onStart) => {
+      calls.push("commercialBreak");
+      onStart();
+      if (opts.adThrows) throw new Error("ad failed");
+    },
+    rewardedBreak: async (onStart) => {
+      calls.push("rewardedBreak");
+      onStart();
+      if (opts.adThrows) throw new Error("ad failed");
+      return opts.rewardResult ?? true;
+    },
+  };
+  return { driver, calls };
+}
+
+function hooks() {
+  const events: string[] = [];
+  return {
+    events,
+    onAdStart: () => void events.push("adStart"),
+    onAdEnd: () => void events.push("adEnd"),
+  };
+}
+
+describe("GuardedPortal", () => {
+  it("never sends gameplayStart or gameplayStop twice in a row", () => {
+    const { driver, calls } = fakeDriver();
+    const p = new GuardedPortal(driver, hooks());
+    p.gameplayStart();
+    p.gameplayStart();
+    p.gameplayStop();
+    p.gameplayStop();
+    expect(calls).toEqual(["gameplayStart", "gameplayStop"]);
+  });
+
+  it("stops gameplay before an ad and pauses/mutes around it", async () => {
+    const { driver, calls } = fakeDriver();
+    const h = hooks();
+    const p = new GuardedPortal(driver, h);
+    p.gameplayStart();
+    await p.commercialBreak();
+    expect(calls).toEqual(["gameplayStart", "gameplayStop", "commercialBreak"]);
+    expect(h.events).toEqual(["adStart", "adEnd"]);
+    expect(p.isPlaying).toBe(false);
+  });
+
+  it("does not start gameplay while an ad is running", async () => {
+    const { driver, calls } = fakeDriver();
+    const p = new GuardedPortal(driver, hooks());
+    const ad = p.commercialBreak();
+    p.gameplayStart();
+    await ad;
+    expect(calls).not.toContain("gameplayStart");
+  });
+
+  it("returns the driver's reward result", async () => {
+    const { driver } = fakeDriver({ rewardResult: false });
+    expect(await new GuardedPortal(driver, hooks()).rewardedBreak()).toBe(false);
+  });
+
+  it("treats a failed ad as no reward and still unpauses", async () => {
+    const { driver } = fakeDriver({ adThrows: true });
+    const h = hooks();
+    const p = new GuardedPortal(driver, h);
+    expect(await p.rewardedBreak()).toBe(false);
+    await p.commercialBreak();
+    expect(h.events).toEqual(["adStart", "adEnd", "adStart", "adEnd"]);
+  });
+
+  it("sends loadingFinished only once", () => {
+    const { driver, calls } = fakeDriver();
+    const p = new GuardedPortal(driver, hooks());
+    p.loadingFinished();
+    p.loadingFinished();
+    expect(calls).toEqual(["loadingFinished"]);
+  });
+});

@@ -1,0 +1,16 @@
+{
+  "name": "@bg/one-touch",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:poki": "vite build --mode poki",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@bg/core": "*",
+    "@bg/portal": "*"
+  }
+}
