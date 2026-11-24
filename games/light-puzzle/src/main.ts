@@ -13,13 +13,11 @@ if (!parent) throw new Error("#app element missing");
 const params = new URLSearchParams(location.search);
 
 const game = new Game({ id: "beam-blend", parent, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
-
-// GamePix build: no CrazyGames wording in the footer.
-if (import.meta.env.VITE_PORTAL === "gamepix") {
-  const legal = document.getElementById("legal");
-  if (legal) legal.textContent = "Terms & Privacy: Beam Blend saves your progress in this browser through GamePix. No personal information is collected.";
-}
 const audio = new GameAudio(game.storage);
+// Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
+void audio.loadSample("move", "./sfx/move.ogg");
+void audio.loadSample("lantern", "./sfx/lantern.ogg");
+void audio.loadSample("win", "./sfx/win.ogg");
 const portal = createPortal({
   onAdStart: () => {
     game.paused = true;

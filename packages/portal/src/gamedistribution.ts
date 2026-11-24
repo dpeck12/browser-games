@@ -17,11 +17,11 @@ import { loadScript, timeout } from "./script";
  * - Rewards only on SDK_REWARDED_WATCH_COMPLETE. The "Rewarded Ads" flag must
  *   be ticked for the game in the Dev Panel, or rewarded requests are rejected.
  * - There are no gameplay or loading events; those calls do nothing.
- * - No saves. The guidelines say "any collection or storing of data from a
- *   game is strictly prohibited", and we assume that covers local progress
- *   saves too. `saveBackend()` returns null, so `SafeStorage` keeps saves in
- *   memory for the session only. Games that need saves to work (idle games)
- *   don't ship here.
+ * - Local saves. The guidelines say "any collection or storing of data from a
+ *   game is strictly prohibited". We assume local progress saves in the
+ *   player's own browser are allowed (not sent anywhere). This is unconfirmed:
+ *   check with GameDistribution before relying on it. `saveBackend()` returns
+ *   undefined, so `SafeStorage` uses the browser's localStorage.
  */
 const GD_SDK_URL = "https://html5.api.gamedistribution.com/main.min.js";
 const READY_TIMEOUT_MS = 8000;
@@ -77,9 +77,9 @@ export class GameDistributionDriver implements PortalDriver {
   gameplayStart(): void {}
   gameplayStop(): void {}
 
-  /** Session-only saves: nothing is written to the browser. */
-  saveBackend(): null {
-    return null;
+  /** Local saves in the player's browser (assumed allowed; unconfirmed with GD). */
+  saveBackend(): undefined {
+    return undefined;
   }
 
   async playBreak(onStart: () => void): Promise<void> {

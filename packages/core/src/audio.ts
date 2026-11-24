@@ -53,6 +53,9 @@ export class GameAudio {
   private master: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private loops = new Map<string, { osc: OscillatorNode; gain: GainNode }>();
+  /** Sample files fetched before the audio context exists, decoded on unlock. */
+  private pendingSamples = new Map<string, ArrayBuffer>();
+  private samples = new Map<string, AudioBuffer>();
   private userMuted: boolean;
   private portalMuted = false;
   private adPlaying = false;
@@ -153,6 +156,49 @@ export class GameAudio {
   }
 
   /**
+   * Fetch a short audio file (ogg/wav) under a name. Nothing plays until
+   * `playSample` is called after the player has interacted. A failed load
+   * leaves the name unset, so `playSample` returns false and the caller can
+   * fall back to a synthesised sound.
+   */
+  async loadSample(name: string, url: string): Promise<void> {
+    if (typeof fetch === "undefined") return;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const bytes = await res.arrayBuffer();
+      if (this.ctx) await this.decodeSample(name, bytes);
+      else this.pendingSamples.set(name, bytes);
+    } catch {
+      // Missing or undecodable file: stay on the synthesised fallback.
+    }
+  }
+
+  /** Play a loaded sample through the same mute and ad rules. Returns false if it isn't loaded. */
+  playSample(name: string, volume = 1): boolean {
+    const ctx = this.ctx;
+    const buffer = this.samples.get(name);
+    if (!ctx || !this.master || !buffer) return false;
+    if (this.silent) return true;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = ctx.createGain();
+    g.gain.value = volume;
+    src.connect(g).connect(this.master);
+    src.start();
+    return true;
+  }
+
+  private async decodeSample(name: string, bytes: ArrayBuffer): Promise<void> {
+    if (!this.ctx) return;
+    try {
+      this.samples.set(name, await this.ctx.decodeAudioData(bytes));
+    } catch {
+      // Undecodable: leave unset so the fallback plays.
+    }
+  }
+
+  /**
    * A held tone whose pitch and volume the game changes every frame (engine,
    * wind, charging). `level` 0 is silent. Call `stopLoop` when it ends.
    */
@@ -199,6 +245,9 @@ export class GameAudio {
     this.master.connect(this.ctx.destination);
     this.noiseBuffer = makeNoise(this.ctx);
     this.applyVolume();
+    const pending = [...this.pendingSamples];
+    this.pendingSamples.clear();
+    for (const [name, bytes] of pending) void this.decodeSample(name, bytes);
   }
 
   private applyVolume(): void {

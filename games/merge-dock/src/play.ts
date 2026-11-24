@@ -1,4 +1,4 @@
-import { FixedStep, Scene, type Game } from "@bg/core";
+import { FixedStep, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { DAYS } from "./days";
@@ -75,6 +75,7 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     startDay?: number,
   ) {
     super(game);
@@ -182,8 +183,18 @@ export class PlayScene extends Scene {
     const s = this.state;
     const target = slotAt(p.x, p.y);
     let done = false;
-    if (inShipZone(p.x, p.y)) done = deliver(s, from);
-    else if (target >= 0 && target !== from) done = merge(s, from, target) || move(s, from, target);
+    if (inShipZone(p.x, p.y)) {
+      done = deliver(s, from);
+      if (done) this.sfx("ship", "coin", 0.6);
+    } else if (target >= 0 && target !== from) {
+      if (merge(s, from, target)) {
+        done = true;
+        this.sfx("merge", "coin", 0.6);
+      } else if (move(s, from, target)) {
+        done = true;
+        this.sfx("move", "click", 0.5);
+      }
+    }
     if (!done) view.snapBack(from, p.x, p.y);
     return p;
   }
@@ -243,8 +254,14 @@ export class PlayScene extends Scene {
     this.portal.gameplayStart();
   }
 
+  /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
+  private sfx(name: string, fallback: SoundName, volume: number): void {
+    if (!this.audio.playSample(name, volume)) this.audio.play(fallback);
+  }
+
   private endDay(): void {
     this.cancelDrag();
+    this.sfx("day", "win", 0.7);
     this.portal.gameplayStop();
     const day = DAYS[this.dayIndex]!;
     const s = this.state;

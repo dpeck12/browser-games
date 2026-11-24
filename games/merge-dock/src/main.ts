@@ -1,4 +1,4 @@
-import { Game } from "@bg/core";
+import { Game, GameAudio } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
 
@@ -23,12 +23,23 @@ if (import.meta.env.VITE_PORTAL === "gamepix") {
   const legal = document.getElementById("legal");
   if (legal) legal.textContent = "Terms & Privacy: Merge Dock saves your progress in this browser through GamePix. No personal information is collected.";
 }
+const audio = new GameAudio(game.storage);
+// Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
+void audio.loadSample("move", "./sfx/move.ogg");
+void audio.loadSample("merge", "./sfx/merge.ogg");
+void audio.loadSample("ship", "./sfx/ship.ogg");
+void audio.loadSample("day", "./sfx/day.ogg");
 const portal = createPortal({
-  onAdStart: () => (game.paused = true),
-  onAdEnd: () => (game.paused = false),
+  onAdStart: () => {
+    game.paused = true;
+    audio.setAdPlaying(true);
+  },
+  onAdEnd: () => {
+    game.paused = false;
+    audio.setAdPlaying(false);
+  },
   // CrazyGames' mute setting overrides the in-game sound toggle.
-  // TODO(sound): wire to audio once there is any.
-  onPortalMute: () => undefined,
+  onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
 });
 
 // Load the portal SDK in parallel with the game; Play is enabled once it's ready.
@@ -38,7 +49,7 @@ await portalReady;
 // CrazyGames saves through its Data module; other portals keep localStorage.
 // Must be set before the scene loads progress.
 game.useSaveBackend(portal.saveBackend());
-const scene = new PlayScene(game, portal, startDay);
+const scene = new PlayScene(game, portal, audio, startDay);
 await game.scenes.switchTo(scene);
 portal.loadingFinished();
 scene.markReady();

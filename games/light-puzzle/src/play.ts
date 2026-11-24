@@ -238,8 +238,10 @@ export class PlayScene extends Scene {
     this.tipText.visible = false;
     const litBefore = this.tr.lit.filter(Boolean).length;
     this.tr = trace(this.level, this.board);
-    this.audio.play("click");
-    if (this.tr.lit.filter(Boolean).length > litBefore) this.audio.play("coin");
+    if (!this.audio.playSample("move", 0.5)) this.audio.play("click");
+    if (this.tr.lit.filter(Boolean).length > litBefore) {
+      if (!this.audio.playSample("lantern", 0.6)) this.audio.play("coin");
+    }
     if (this.tr.solved) this.onSolved();
   }
 
@@ -337,7 +339,7 @@ export class PlayScene extends Scene {
     recordTime(this.progress, this.level.id, this.levelTime);
     this.levelTime = 0;
     saveProgress(this.game.storage, this.progress);
-    this.audio.play("win");
+    if (!this.audio.playSample("win", 0.7)) this.audio.play("win");
 
     const par = this.level.par;
     const perfect = moves <= par;

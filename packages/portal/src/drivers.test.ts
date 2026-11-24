@@ -173,9 +173,9 @@ describe("GameDistributionDriver", () => {
     expect(h.events).toEqual([]);
   });
 
-  it("keeps saves in memory only: nothing stored in the browser", () => {
+  it("uses the browser's local saves (assumed allowed; unconfirmed with GD)", () => {
     const p = new GuardedPortal(new GameDistributionDriver("id"), hooks());
-    expect(p.saveBackend()).toBeNull();
+    expect(p.saveBackend()).toBeUndefined();
   });
 
   it("skips ads until the SDK is ready", async () => {

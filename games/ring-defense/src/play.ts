@@ -1,4 +1,4 @@
-﻿import { FixedStep, Scene, type Game } from "@bg/core";
+﻿import { FixedStep, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { MAP } from "./map";
@@ -111,6 +111,7 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     /** Dev only: let the headless bot play (see sim/bot). */
     private readonly autopilot = false,
   ) {
@@ -269,6 +270,11 @@ export class PlayScene extends Scene {
     this.hint.visible = true;
   }
 
+  /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
+  private sfx(name: string, fallback: SoundName, volume: number): void {
+    if (!this.audio.playSample(name, volume)) this.audio.play(fallback);
+  }
+
   private beginWave(): void {
     if (this.mode !== "build") return;
     if (startWave(MAP, this.state)) {
@@ -295,7 +301,7 @@ export class PlayScene extends Scene {
     saveProgress(this.game.storage, this.progress);
     this.setMode("ended");
     this.speed = 1;
-    // TODO(sound): victory fanfare / keep-falls sting here.
+    this.sfx(won ? "win" : "lose", won ? "win" : "lose", won ? 0.7 : 0.6);
     this.showOverlay(
       won ? "Keep held!" : "The keep fell",
       won
@@ -410,14 +416,17 @@ export class PlayScene extends Scene {
     } else {
       // Tapping a standing tower upgrades it (between waves, if affordable).
       this.selected = -1;
-      if (this.mode === "build" && upgrade(this.state, best)) this.saveRun();
+      if (this.mode === "build" && upgrade(this.state, best)) {
+        this.sfx("upgrade", "coin", 0.6);
+        this.saveRun();
+      }
     }
   }
 
   private buildSelected(kind: TowerKind): void {
     if (this.mode !== "build" || this.selected < 0) return;
     if (build(this.state, this.selected, kind)) {
-      // TODO(sound): build thunk here.
+      this.sfx("build", "click", 0.6);
       this.selected = -1;
       this.saveRun();
     }

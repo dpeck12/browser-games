@@ -52,6 +52,8 @@ export class PlayScene extends Scene {
   private readonly overlayDim = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: style(72) });
   private readonly overlayBody = new Text({ text: "", style: style(32, { fontWeight: "500", align: "center" }) });
+  /** Terms and privacy line, always on the overlay. No external link: nothing is collected or shared. */
+  private readonly legal = new Text({ text: import.meta.env.VITE_PORTAL === "gamepix" ? "Terms & Privacy: Ringhop saves your best score, stats and recent runs in this browser through GamePix. No personal information is collected." : "Terms & Privacy: Ringhop saves your best score, stats and recent runs. On CrazyGames these save to your account; elsewhere they stay in your browser. No personal information is collected.",style: style(20, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }) });
   private readonly playButton = new Button("Play", "#ffd166");
   private readonly retryButton = new Button("Retry", "#ffd166");
   private readonly menuButton = new Button("Menu", "#b9c3ff");
@@ -307,7 +309,8 @@ export class PlayScene extends Scene {
 
     this.overlayTitle.anchor.set(0.5);
     this.overlayBody.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody);
+    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.legal);
+    this.legal.anchor.set(0.5);
     for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton]) this.overlay.addChild(b.root);
   }
 
@@ -329,6 +332,7 @@ export class PlayScene extends Scene {
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#05081a", alpha: 0.72 });
     this.overlayTitle.position.set(w / 2, h * 0.24);
     this.overlayBody.position.set(w / 2, h * 0.43);
+    this.legal.position.set(w / 2, h - 48);
     this.playButton.place(w / 2, h * 0.68);
     this.retryButton.place(w / 2 - 170, h * 0.68);
     this.menuButton.place(w / 2 + 170, h * 0.68);
