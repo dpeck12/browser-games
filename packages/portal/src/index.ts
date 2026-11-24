@@ -1,21 +1,55 @@
+import { CrazyGamesDriver } from "./crazygames";
+import { GameDistributionDriver } from "./gamedistribution";
 import { GuardedPortal, type PortalDriver } from "./guarded";
+import { ItchDriver } from "./itch";
 import { LocalDriver } from "./local";
 import { PokiDriver } from "./poki";
 import type { AdHooks } from "./types";
 
-export type { Portal, AdHooks } from "./types";
+export type { Portal, AdHooks, SaveBackend } from "./types";
 export { GuardedPortal, type PortalDriver } from "./guarded";
 export { LocalDriver } from "./local";
 export { PokiDriver } from "./poki";
+export { CrazyGamesDriver } from "./crazygames";
+export { GameDistributionDriver } from "./gamedistribution";
+export { ItchDriver } from "./itch";
 
-export type PortalName = "local" | "poki";
+export type PortalName = "local" | "poki" | "crazygames" | "gamedistribution" | "itch";
 
 /**
- * Pick the portal for this build from the VITE_PORTAL env var
- * (`VITE_PORTAL=poki npm run build`). Defaults to the local stub.
+ * The portal for this build, from the VITE_PORTAL env var set by each game's
+ * build mode (`npm run build:crazygames` reads `.env.crazygames`).
+ *
+ * Vite replaces `import.meta.env.VITE_PORTAL` with a constant, so the other
+ * branches and their drivers are dropped from the bundle. That matters:
+ * portals reject builds that reference other portals or outside domains, and
+ * each driver carries its SDK's URL.
  */
-export function createPortal(hooks: AdHooks, name?: string): GuardedPortal {
-  const chosen = (name ?? import.meta.env?.VITE_PORTAL ?? "local") as PortalName;
-  const driver: PortalDriver = chosen === "poki" ? new PokiDriver() : new LocalDriver();
-  return new GuardedPortal(driver, hooks);
+export function createPortal(hooks: AdHooks, driver?: PortalDriver): GuardedPortal {
+  return new GuardedPortal(driver ?? buildDriver(), hooks);
+}
+
+function buildDriver(): PortalDriver {
+  const portal = import.meta.env.VITE_PORTAL;
+  if (portal === "poki") return new PokiDriver();
+  if (portal === "crazygames") return new CrazyGamesDriver();
+  if (portal === "gamedistribution") return new GameDistributionDriver();
+  if (portal === "itch") return new ItchDriver();
+  return new LocalDriver();
+}
+
+/** Driver by name, for tests and tools. Not used by games, so it is tree-shaken out. */
+export function driverFor(name: string): PortalDriver {
+  switch (name as PortalName) {
+    case "poki":
+      return new PokiDriver();
+    case "crazygames":
+      return new CrazyGamesDriver();
+    case "gamedistribution":
+      return new GameDistributionDriver("");
+    case "itch":
+      return new ItchDriver();
+    default:
+      return new LocalDriver();
+  }
 }

@@ -1,0 +1,411 @@
+import { FixedStep, Scene, type Game } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
+import { DAYS } from "./days";
+import { addBonusCoins, loadProgress, recordLoss, recordPlay, recordWin, saveProgress, type Progress } from "./progress";
+import { DockView, inShipZone, slotAt } from "./render";
+import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
+
+/**
+ * title     title screen with Play and a day picker
+ * ready     day laid out, waiting for a tap to start (after Play's ad, or any ad)
+ * playing   simulation running; drags merge, move and deliver crates
+ * paused    paused overlay, tap to resume
+ * dayEnd    day won or lost; buttons for next/retry and the optional reward
+ * busy      waiting on an ad; ignores input
+ */
+type Mode = "title" | "ready" | "playing" | "paused" | "dayEnd" | "busy";
+
+const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
+const W = 1280;
+const H = 720;
+const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
+  fill: "#ffffff",
+  fontFamily: FONT,
+  fontSize: size,
+  fontWeight: "700",
+  ...extra,
+});
+
+interface Button {
+  root: Container;
+  bg: Graphics;
+  label: Text;
+  rect: { x: number; y: number; w: number; h: number };
+  /** Draws a small video icon left of the label (rewarded ads only). */
+  video: boolean;
+  color: string;
+}
+
+export class PlayScene extends Scene {
+  private readonly progress: Progress;
+  private readonly fixed = new FixedStep();
+  private readonly view = new DockView();
+  private dayIndex: number;
+  private state!: DayState;
+  private mode: Mode = "title";
+  private time = 0;
+  private sdkReady = false;
+  /** Coins from the day just finished, for the rewarded double. */
+  private lastCoins = 0;
+  private rewardUsed = false;
+  private pressOnPause = false;
+
+  private readonly hud = new Container();
+  private readonly dayText = new Text({ text: "", style: style(30, { stroke: { color: "#3a2410", width: 5 } }) });
+  private readonly shipText = new Text({ text: "", style: style(24, { fill: "#fff6e0", stroke: { color: "#3a2410", width: 4 } }) });
+  private readonly coinText = new Text({ text: "", style: style(30, { fill: "#ffe066", stroke: { color: "#3a2410", width: 5 } }) });
+  private readonly pauseButton = new Graphics();
+  private readonly pauseRect = { x: W - 76, y: 16, w: 58, h: 58 };
+  private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#3a2410", width: 6 }, align: "center" }) });
+
+  private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: style(72, { stroke: { color: "#3a2410", width: 8 } }) });
+  private readonly overlayBody = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
+  private readonly primary: Button;
+  private readonly secondary: Button;
+  private readonly prevDay: Button;
+  private readonly nextDay: Button;
+
+  private readonly onVisibility = () => {
+    if (document.hidden && this.mode === "playing") this.pause();
+  };
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    startDay?: number,
+  ) {
+    super(game);
+    this.progress = loadProgress(game.storage);
+    this.dayIndex = clampDay(startDay ?? this.progress.unlocked);
+    this.primary = makeButton("", 340, 84, "#3fbf6a");
+    this.secondary = makeButton("", 400, 70, "#2b8fc4");
+    this.prevDay = makeButton("<", 70, 70, "#8a5a32");
+    this.nextDay = makeButton(">", 70, 70, "#8a5a32");
+    this.buildHud();
+    this.root.addChild(this.view.root, this.hud, this.overlay);
+  }
+
+  override enter(): void {
+    document.addEventListener("visibilitychange", this.onVisibility);
+    this.loadDay(this.dayIndex);
+    this.showTitle();
+  }
+
+  override exit(): void {
+    document.removeEventListener("visibilitychange", this.onVisibility);
+  }
+
+  /** Call once the portal SDK is initialised; enables Play. */
+  markReady(): void {
+    this.sdkReady = true;
+    if (this.mode === "title") this.showTitle();
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    const input = this.game.input;
+    const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+    if (this.game.blocked && this.mode === "playing") this.pause();
+
+    if (input.pressed) this.pressOnPause = hit(this.pauseRect, p);
+    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
+    const tap = input.pressed && !this.pressOnPause;
+    let dropAt: { x: number; y: number } | null = null;
+
+    switch (this.mode) {
+      case "title":
+        if (!this.sdkReady || !input.pressed) break;
+        if (hit(this.primary.rect, p)) void this.play();
+        else if (this.prevDay.root.visible && hit(this.prevDay.rect, p)) this.pickDay(-1);
+        else if (this.nextDay.root.visible && hit(this.nextDay.rect, p)) this.pickDay(1);
+        break;
+
+      case "ready":
+        if (tap) this.startDay();
+        break;
+
+      case "playing":
+        if (pausePressed) {
+          this.cancelDrag();
+          this.pause();
+          break;
+        }
+        dropAt = this.handleDrag(p);
+        this.fixed.advance(dt, (step) => stepDay(this.state, step));
+        if (this.state.status !== "playing") this.endDay();
+        break;
+
+      case "paused":
+        if (tap || pausePressed) this.resume();
+        break;
+
+      case "dayEnd":
+        if (!input.pressed) break;
+        if (hit(this.primary.rect, p)) void this.continueAfterDay();
+        else if (this.secondary.root.visible && hit(this.secondary.rect, p)) void this.claimReward();
+        break;
+
+      case "busy":
+        break;
+    }
+
+    this.view.consume(this.state, dropAt);
+    this.view.draw(this.state, this.mode === "playing" || this.mode === "dayEnd" ? dt : 0, this.time);
+    this.updateHud();
+  }
+
+  // --- dragging ---------------------------------------------------------
+
+  /** Press on a crate to pick it up; let go on a crate, an empty slot or the ship. */
+  private handleDrag(p: { x: number; y: number }): { x: number; y: number } | null {
+    const input = this.game.input;
+    const view = this.view;
+    if (input.pressed && !this.pressOnPause) {
+      const slot = slotAt(p.x, p.y);
+      if (slot >= 0 && this.state.slots[slot]) view.drag = { slot, x: p.x, y: p.y };
+    }
+    if (!view.drag) return null;
+    view.drag.x = p.x;
+    view.drag.y = p.y;
+    // The crate can vanish under the finger only if the day ended; drop it then.
+    if (!this.state.slots[view.drag.slot]) {
+      view.drag = null;
+      return null;
+    }
+    if (input.held) return null;
+
+    const from = view.drag.slot;
+    view.drag = null;
+    const s = this.state;
+    const target = slotAt(p.x, p.y);
+    let done = false;
+    if (inShipZone(p.x, p.y)) done = deliver(s, from);
+    else if (target >= 0 && target !== from) done = merge(s, from, target) || move(s, from, target);
+    if (!done) view.snapBack(from, p.x, p.y);
+    return p;
+  }
+
+  private cancelDrag(): void {
+    this.view.drag = null;
+  }
+
+  // --- flow -------------------------------------------------------------
+
+  private loadDay(index: number): void {
+    this.dayIndex = clampDay(index);
+    this.state = initialState(DAYS[this.dayIndex]!);
+    this.view.reset();
+    this.fixed.reset();
+  }
+
+  private pickDay(delta: number): void {
+    this.loadDay(Math.max(0, Math.min(this.progress.unlocked, this.dayIndex + delta)));
+    this.showTitle();
+  }
+
+  private showTitle(): void {
+    this.mode = "title";
+    const day = DAYS[this.dayIndex]!;
+    this.showOverlay("Merge Dock", `Merge the cargo. Fill the orders. Beat the tide.\n\nDay ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}`);
+    this.overlayBody.y = H * 0.44;
+    this.setButton(this.primary, this.sdkReady ? "Play" : "Loading…", W / 2, H * 0.72);
+    this.secondary.root.visible = false;
+    this.prevDay.root.visible = this.dayIndex > 0;
+    this.nextDay.root.visible = this.dayIndex < this.progress.unlocked;
+    this.setButton(this.prevDay, "<", W / 2 - 300, H * 0.72);
+    this.setButton(this.nextDay, ">", W / 2 + 300, H * 0.72);
+  }
+
+  private async play(): Promise<void> {
+    this.mode = "busy";
+    // GameDistribution's pre-roll; a no-op on other portals.
+    await this.portal.playBreak();
+    this.toReady();
+  }
+
+  /** Lay out the day and wait for a tap: play never starts straight after an ad. */
+  private toReady(): void {
+    this.loadDay(this.dayIndex);
+    this.overlay.visible = false;
+    this.mode = "ready";
+    this.hint.text = this.dayIndex === 0 ? "Drag a crate onto a matching one to merge it.\nTap to start the day" : "Tap to start the day";
+    this.hint.visible = true;
+  }
+
+  private startDay(): void {
+    this.mode = "playing";
+    this.hint.visible = false;
+    this.fixed.reset();
+    recordPlay(this.progress, DAYS[this.dayIndex]!.id);
+    this.portal.gameplayStart();
+  }
+
+  private endDay(): void {
+    this.cancelDrag();
+    this.portal.gameplayStop();
+    const day = DAYS[this.dayIndex]!;
+    const s = this.state;
+    this.rewardUsed = false;
+    this.lastCoins = s.coins;
+    if (s.status === "won") {
+      const best = recordWin(this.progress, day.id, this.dayIndex, DAYS.length, s.coins);
+      const last = this.dayIndex === DAYS.length - 1;
+      this.showOverlay(
+        last ? "Harbour done!" : "Day clear!",
+        `${day.name}: all ${s.orders.length} ships sailed full.\n+${s.coins} coins${best ? " · best yet" : ""}`,
+      );
+      this.setButton(this.primary, last ? "Play day 1" : "Next day", W / 2, H * 0.66);
+      this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.82, this.portal.hasAds);
+      this.secondary.root.visible = s.coins > 0;
+    } else {
+      recordLoss(this.progress, day.id, s.lossReason ?? "dock-full");
+      this.showOverlay(
+        s.lossReason === "ship-missed" ? "Missed the tide" : "Dock full",
+        s.lossReason === "ship-missed"
+          ? `A ship sailed without its cargo.\nShips filled: ${s.shipsDone} of ${s.orders.length}`
+          : `No room for the next crate. Merge early to keep space.\nShips filled: ${s.shipsDone} of ${s.orders.length}`,
+      );
+      this.setButton(this.primary, "Try again", W / 2, H * 0.7);
+      this.secondary.root.visible = false;
+    }
+    this.overlayBody.y = H * 0.44;
+    this.prevDay.root.visible = this.nextDay.root.visible = false;
+    saveProgress(this.game.storage, this.progress);
+    this.mode = "dayEnd";
+  }
+
+  private async continueAfterDay(): Promise<void> {
+    this.mode = "busy";
+    const won = this.state.status === "won";
+    // End of day: the natural break for an ad.
+    await this.portal.commercialBreak();
+    if (won) this.dayIndex = this.dayIndex + 1 >= DAYS.length ? 0 : this.dayIndex + 1;
+    this.toReady();
+  }
+
+  private async claimReward(): Promise<void> {
+    if (this.rewardUsed) return;
+    this.mode = "busy";
+    const granted = await this.portal.rewardedBreak();
+    if (granted) {
+      this.rewardUsed = true;
+      addBonusCoins(this.progress, DAYS[this.dayIndex]!.id, this.lastCoins);
+      saveProgress(this.game.storage, this.progress);
+      this.overlayBody.text += `\nDoubled: +${this.lastCoins} more`;
+      this.secondary.root.visible = false;
+    }
+    // Back to the day-end screen; its Next button is the tap before play.
+    this.mode = "dayEnd";
+  }
+
+  private pause(): void {
+    this.mode = "paused";
+    this.portal.gameplayStop();
+    this.showOverlay("Paused", `Day ${this.dayIndex + 1} · ${DAYS[this.dayIndex]!.name}\n\nTap to resume`);
+    this.overlayBody.y = H * 0.55;
+    this.primary.root.visible = this.secondary.root.visible = this.prevDay.root.visible = this.nextDay.root.visible = false;
+  }
+
+  private resume(): void {
+    // No ad here: in this set, ads only play on end-of-day buttons.
+    this.overlay.visible = false;
+    this.mode = "playing";
+    this.fixed.reset();
+    this.portal.gameplayStart();
+  }
+
+  // --- HUD --------------------------------------------------------------
+
+  private buildHud(): void {
+    this.dayText.position.set(24, 20);
+    this.shipText.position.set(24, 60);
+    this.coinText.anchor.set(1, 0);
+    this.coinText.position.set(this.pauseRect.x - 24, 26);
+    this.hint.anchor.set(0.5);
+    this.hint.position.set(W / 2 + 140, H - 44);
+    const b = this.pauseRect;
+    this.pauseButton
+      .roundRect(b.x, b.y, b.w, b.h, 12)
+      .fill({ color: "#000000", alpha: 0.3 })
+      .rect(b.x + 18, b.y + 15, 8, 28)
+      .rect(b.x + 32, b.y + 15, 8, 28)
+      .fill("#ffffff");
+    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hint);
+
+    this.overlayDim.rect(0, 0, W, H).fill({ color: "#10283a", alpha: 0.78 });
+    this.overlayTitle.anchor.set(0.5);
+    this.overlayTitle.position.set(W / 2, H * 0.2);
+    this.overlayBody.anchor.set(0.5);
+    this.overlayBody.position.set(W / 2, H * 0.44);
+    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody);
+    for (const btn of [this.primary, this.secondary, this.prevDay, this.nextDay]) this.overlay.addChild(btn.root);
+    this.overlay.visible = false;
+  }
+
+  private showOverlay(title: string, body: string): void {
+    this.overlayTitle.text = title;
+    this.overlayBody.text = body;
+    this.overlay.visible = true;
+    this.primary.root.visible = true;
+  }
+
+  private setButton(b: Button, label: string, cx: number, cy: number, video = false): void {
+    b.label.text = label;
+    b.video = video;
+    b.root.visible = true;
+    const r = b.rect;
+    r.x = cx - r.w / 2;
+    r.y = cy - r.h / 2;
+    drawButton(b);
+  }
+
+  private updateHud(): void {
+    const s = this.state;
+    const day = DAYS[this.dayIndex]!;
+    this.hud.visible = this.mode !== "title";
+    setText(this.dayText, `Day ${this.dayIndex + 1}/${DAYS.length} · ${day.name}`);
+    const shipNo = Math.min(s.orders.length, s.shipsDone + 1);
+    setText(this.shipText, `Ship ${shipNo} of ${s.orders.length}`);
+    setText(this.coinText, `${s.coins} coins`);
+    if (this.hint.visible) this.hint.alpha = 0.7 + 0.3 * Math.sin(this.time * 4);
+  }
+}
+
+function makeButton(label: string, w: number, h: number, color: string): Button {
+  const root = new Container();
+  const bg = new Graphics();
+  const text = new Text({ text: label, style: style(h > 75 ? 40 : 30) });
+  text.anchor.set(0.5);
+  root.addChild(bg, text);
+  return { root, bg, label: text, rect: { x: 0, y: 0, w, h }, video: false, color };
+}
+
+function drawButton(b: Button): void {
+  const r = b.rect;
+  const color = b.color;
+  b.bg.clear().roundRect(r.x, r.y + 6, r.w, r.h, 18).fill({ color: "#000000", alpha: 0.3 }).roundRect(r.x, r.y, r.w, r.h, 18).fill(color);
+  let cx = r.x + r.w / 2;
+  if (b.video) {
+    // Small video-camera icon: tells the player an ad will play.
+    const ix = r.x + 30;
+    const iy = r.y + r.h / 2;
+    b.bg.roundRect(ix, iy - 11, 28, 22, 4).fill("#ffffff").poly([ix + 30, iy, ix + 42, iy - 9, ix + 42, iy + 9]).fill("#ffffff");
+    cx += 22;
+  }
+  b.label.position.set(cx, r.y + r.h / 2);
+}
+
+function hit(r: { x: number; y: number; w: number; h: number }, p: { x: number; y: number }): boolean {
+  return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+}
+
+function clampDay(i: number): number {
+  return Math.max(0, Math.min(DAYS.length - 1, Math.floor(i)));
+}
+
+function setText(t: Text, value: string): void {
+  if (t.text !== value) t.text = value;
+}

@@ -1,0 +1,558 @@
+﻿import { Scene, type Game } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text } from "pixi.js";
+import { LEVELS } from "./levels";
+import { loadProgress, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
+import { BoardView, COLOR_HEX } from "./render";
+import { TUNING, applyMove, initialBoard, isLegal, pieceAt, trace } from "./sim/board";
+import { solve } from "./sim/solver";
+import type { Board, Level, Move, TraceResult } from "./sim/types";
+import { Button, style } from "./ui";
+
+/**
+ * title     title screen with Play (Play -> playBreak)
+ * select    level select grid
+ * ready     level on screen, waiting for a tap before play (after Play or any ad)
+ * playing   player is solving; gameplayStart sent on their first input
+ * won       short pause so the lit lanterns register, then complete
+ * complete  level-complete overlay: Next / Levels (commercialBreak here only)
+ * paused    paused overlay: Resume / Levels
+ * busy      waiting on an ad; ignores input
+ */
+type Mode = "title" | "select" | "ready" | "playing" | "won" | "complete" | "paused" | "busy";
+
+const WON_PAUSE_S = 0.7;
+const HUD_H = 96;
+
+export class PlayScene extends Scene {
+  private progress: Progress;
+  private readonly view = new BoardView();
+  private mode: Mode = "title";
+  private level!: Level;
+  private levelIndex = 0;
+  private board: Board = [];
+  private history: Board[] = [];
+  private tr!: TraceResult;
+  private time = 0;
+  private levelTime = 0;
+  private wonTimer = 0;
+  private gameplayOn = false;
+  private sdkReady = false;
+  private hint: Move | undefined;
+  private hintTimer = 0;
+  /** Press in progress on a piece: which one, where it started, and whether it became a drag. */
+  private press: { piece: number; x: number; y: number; drag: boolean } | null = null;
+  private pointer = { x: 0, y: 0 };
+
+  // Screens
+  private readonly titleLayer = new Container();
+  private readonly selectLayer = new Container();
+  private readonly playLayer = new Container();
+  private readonly overlay = new Container();
+  private readonly bg = new Graphics();
+
+  private readonly titleArt = new Graphics();
+  private readonly titleText = new Text({ text: "Beam Blend", style: style(96) });
+  private readonly titleTag = new Text({
+    text: "Turn the mirrors. Mix the light. Light every lantern.",
+    style: style(30, { fontWeight: "500", fill: "#b8d8ee" }),
+  });
+  private readonly playButton = new Button("Play", 280, 96, "#2f7fd0", "none", 44);
+
+  private readonly selectTitle = new Text({ text: "Choose a level", style: style(48) });
+  private readonly selectBack = new Button("", 64, 64, "#2a4a6e", "back");
+  private readonly levelButtons: Button[] = LEVELS.map((_, i) => new Button(String(i + 1), 132, 96, "#2a4a6e", "none", 40));
+  private readonly levelMarks = new Graphics();
+
+  private readonly levelText = new Text({ text: "", style: style(30) });
+  private readonly movesText = new Text({ text: "", style: style(24, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly tipText = new Text({ text: "", style: style(28, { fill: "#ffe7a0" }) });
+  private readonly pauseButton = new Button("", 64, 64, "#2a4a6e", "pause");
+  private readonly undoButton = new Button("", 64, 64, "#2a4a6e", "undo");
+  private readonly restartButton = new Button("", 64, 64, "#2a4a6e", "restart");
+  private readonly hintButton = new Button("Hint", 120, 64, "#6b4fa0", "none", 28);
+
+  private readonly overlayDim = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: style(72) });
+  private readonly overlayBody = new Text({ text: "", style: style(32, { fontWeight: "500", align: "center" }) });
+  private readonly overlayPrompt = new Text({ text: "", style: style(36, { fill: "#7ee0ff" }) });
+  private readonly primaryButton = new Button("Next", 260, 88, "#2f7fd0", "none", 38);
+  private readonly secondaryButton = new Button("Levels", 220, 88, "#2a4a6e", "none", 34);
+
+  private readonly onVisibility = () => {
+    if (document.hidden && this.mode === "playing") this.pause();
+  };
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    /** Dev only: level to open after Play (0-based). */
+    private readonly devLevel?: number,
+  ) {
+    super(game);
+    this.progress = loadProgress(game.storage);
+    this.build();
+  }
+
+  override enter(): void {
+    document.addEventListener("visibilitychange", this.onVisibility);
+    this.showTitle();
+  }
+
+  override exit(): void {
+    document.removeEventListener("visibilitychange", this.onVisibility);
+  }
+
+  /** Call once the portal SDK is initialised; enables Play. */
+  markReady(): void {
+    // Saves may come from the portal's own backend, set just before this call.
+    this.progress = loadProgress(this.game.storage);
+    this.sdkReady = true;
+    this.playButton.enabled = true;
+    this.playButton.setText("Play");
+    this.playButton.draw();
+  }
+
+  /** Dev only: play the solver's solution from the current board. */
+  devSolve(): void {
+    if (this.mode !== "playing") return;
+    for (const m of solve(this.level, this.board).path) this.doMove(m);
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    const input = this.game.input;
+    this.pointer = this.game.toDesign(input.pointer.x, input.pointer.y);
+    const p = this.pointer;
+    const tap = input.pressed;
+    if (this.game.blocked && this.mode === "playing") this.pause();
+
+    switch (this.mode) {
+      case "title":
+        if (tap && this.playButton.hit(p)) void this.onPlay();
+        break;
+
+      case "select":
+        if (!tap) break;
+        if (this.selectBack.hit(p)) this.showTitle();
+        else {
+          const i = this.levelButtons.findIndex((b) => b.hit(p));
+          // Picking a level is the tap that starts play; gameplayStart comes with the first move.
+          if (i >= 0) this.openLevel(i, false);
+        }
+        break;
+
+      case "ready":
+        if (tap) {
+          this.overlay.visible = false;
+          this.mode = "playing";
+          this.startGameplay();
+        }
+        break;
+
+      case "playing":
+        this.levelTime += dt;
+        this.updatePlaying(dt);
+        break;
+
+      case "won":
+        this.wonTimer -= dt;
+        if (this.wonTimer <= 0) this.showComplete();
+        break;
+
+      case "complete":
+        if (!tap) break;
+        if (this.primaryButton.hit(p)) void this.afterComplete(true);
+        else if (this.secondaryButton.hit(p)) void this.afterComplete(false);
+        break;
+
+      case "paused":
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP") || (tap && this.primaryButton.hit(p))) this.resume();
+        else if (tap && this.secondaryButton.hit(p)) void this.toMenuWithBreak();
+        break;
+
+      case "busy":
+        break;
+    }
+
+    if (this.playLayer.visible) this.drawPlay(dt);
+    if (this.titleLayer.visible) this.drawTitleArt();
+    const blink = 0.65 + 0.35 * Math.sin(this.time * 4);
+    if (this.overlay.visible) this.overlayPrompt.alpha = blink;
+    if (this.tipText.visible) this.tipText.alpha = 0.8 + 0.2 * Math.sin(this.time * 3);
+  }
+
+  // --- playing input ----------------------------------------------------
+
+  private updatePlaying(dt: number): void {
+    const input = this.game.input;
+    const p = this.pointer;
+    if (this.hintTimer > 0 && (this.hintTimer -= dt) <= 0) this.hint = undefined;
+
+    if (input.wasPressed("Escape") || input.wasPressed("KeyP")) return this.pause();
+    if (input.wasPressed("KeyZ")) return this.undo();
+    if (input.wasPressed("KeyR")) return this.restart();
+
+    if (input.pressed) {
+      this.startGameplay();
+      if (this.pauseButton.hit(p)) return this.pause();
+      if (this.undoButton.hit(p)) return this.undo();
+      if (this.restartButton.hit(p)) return this.restart();
+      if (this.hintButton.hit(p)) return void this.useHint();
+      const cell = this.view.cellAt(p.x, p.y);
+      const i = cell ? pieceAt(this.board, cell.x, cell.y) : -1;
+      if (i >= 0 && this.level.pieces[i]!.mobility !== "fixed") this.press = { piece: i, x: p.x, y: p.y, drag: false };
+    }
+
+    const press = this.press;
+    if (!press) return;
+    const loose = this.level.pieces[press.piece]!.mobility === "loose";
+    if (input.held && loose && !press.drag && Math.hypot(p.x - press.x, p.y - press.y) > TUNING.dragThreshold) press.drag = true;
+    if (!input.released) return;
+
+    this.press = null;
+    const cell = this.view.cellAt(p.x, p.y);
+    const from = this.board[press.piece]!;
+    if (press.drag) {
+      if (cell && !(cell.x === from.x && cell.y === from.y)) {
+        const move: Move = { kind: "move", piece: press.piece, x: cell.x, y: cell.y };
+        if (isLegal(this.level, this.board, move)) this.doMove(move);
+      }
+    } else if (cell && cell.x === from.x && cell.y === from.y) {
+      this.doMove({ kind: "rotate", piece: press.piece });
+    }
+  }
+
+  private doMove(move: Move): void {
+    if (!isLegal(this.level, this.board, move)) return;
+    this.history.push(this.board);
+    this.board = applyMove(this.board, move);
+    this.hint = undefined;
+    this.tipText.visible = false;
+    const wasLit = this.tr.lit;
+    this.tr = trace(this.level, this.board);
+    // TODO(sound): click on every turn/drop; a chime when a lantern lights (compare wasLit to tr.lit).
+    void wasLit;
+    if (this.tr.solved) this.onSolved();
+  }
+
+  private undo(): void {
+    const prev = this.history.pop();
+    if (!prev) return;
+    this.board = prev;
+    this.view.snap(this.board);
+    this.tr = trace(this.level, this.board);
+    this.hint = undefined;
+  }
+
+  private restart(): void {
+    if (this.history.length === 0) return;
+    this.board = initialBoard(this.level);
+    this.history = [];
+    this.view.snap(this.board);
+    this.tr = trace(this.level, this.board);
+    this.hint = undefined;
+  }
+
+  private async useHint(): Promise<void> {
+    let granted = true;
+    if (this.portal.hasAds) {
+      // Rewarded ad: stop gameplay first, then wait for a tap before play resumes.
+      this.stopGameplay();
+      this.mode = "busy";
+      granted = await this.portal.rewardedBreak();
+    }
+    if (granted) {
+      this.hint = solve(this.level, this.board).path[0];
+      this.hintTimer = TUNING.hintSeconds;
+      recordHint(this.progress, this.level.id);
+      saveProgress(this.game.storage, this.progress);
+    }
+    if (this.portal.hasAds) this.showReady("Tap to continue");
+  }
+
+  // --- flow -------------------------------------------------------------
+
+  private async onPlay(): Promise<void> {
+    if (!this.sdkReady) return;
+    this.mode = "busy";
+    // GameDistribution's mandatory pre-roll; nothing elsewhere.
+    await this.portal.playBreak();
+    const fresh = Object.keys(this.progress.best).length === 0;
+    if (this.devLevel !== undefined) this.openLevel(this.devLevel, true);
+    else if (fresh) this.openLevel(0, true);
+    else this.showSelect();
+  }
+
+  /** Load a level. `gate` shows "Tap to start" first (required after an ad or the Play pre-roll). */
+  private openLevel(index: number, gate: boolean): void {
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, Math.floor(index)));
+    this.level = LEVELS[this.levelIndex]!;
+    this.board = initialBoard(this.level);
+    this.history = [];
+    this.hint = undefined;
+    this.press = null;
+    this.levelTime = 0;
+    this.tr = trace(this.level, this.board);
+    this.layoutBoard();
+    recordAttempt(this.progress, this.level.id);
+    saveProgress(this.game.storage, this.progress);
+
+    this.titleLayer.visible = false;
+    this.selectLayer.visible = false;
+    this.playLayer.visible = true;
+    this.tipText.text = this.level.tip ?? "";
+    this.tipText.visible = !!this.level.tip;
+    if (gate) this.showReady("Tap to start");
+    else {
+      this.overlay.visible = false;
+      this.mode = "playing";
+    }
+  }
+
+  private showReady(prompt: string): void {
+    this.mode = "ready";
+    this.showOverlay("", "", prompt, false);
+    this.overlayDim.alpha = 0.35;
+  }
+
+  private onSolved(): void {
+    this.stopGameplay();
+    this.mode = "won";
+    this.wonTimer = WON_PAUSE_S;
+    this.press = null;
+  }
+
+  private showComplete(): void {
+    const moves = this.history.length;
+    const prevBest = this.progress.best[this.level.id];
+    recordSolve(this.progress, this.level.id, moves, this.levelIndex, LEVELS.length);
+    recordTime(this.progress, this.level.id, this.levelTime);
+    this.levelTime = 0;
+    saveProgress(this.game.storage, this.progress);
+    // TODO(sound): level-complete jingle.
+
+    const par = this.level.par;
+    const perfect = moves <= par;
+    let body = `Solved in ${moves} move${moves === 1 ? "" : "s"}`;
+    body += perfect ? "\nThe fewest possible!" : `\nCan you do it in ${par}?`;
+    if (prevBest !== undefined && moves < prevBest) body += "\nNew best";
+    const last = this.levelIndex === LEVELS.length - 1;
+    this.showOverlay(last ? "All lit!" : "Lit!", body, "", true);
+    this.primaryButton.setText(last ? "Levels" : "Next");
+    this.secondaryButton.setText(last ? "Replay" : "Levels");
+    this.overlayDim.alpha = 1;
+    this.mode = "complete";
+  }
+
+  private async afterComplete(primary: boolean): Promise<void> {
+    const last = this.levelIndex === LEVELS.length - 1;
+    this.mode = "busy";
+    this.overlay.visible = false;
+    // Natural break between levels: the only place for a mid-roll.
+    await this.portal.commercialBreak();
+    const toSelect = last ? primary : !primary;
+    if (toSelect) this.showSelect();
+    else this.openLevel(last ? this.levelIndex : this.levelIndex + 1, true);
+  }
+
+  private pause(): void {
+    this.stopGameplay();
+    this.press = null;
+    this.mode = "paused";
+    this.showOverlay("Paused", this.level.name, "", true);
+    this.primaryButton.setText("Resume");
+    this.secondaryButton.setText("Levels");
+    this.overlayDim.alpha = 1;
+  }
+
+  private resume(): void {
+    // No ad on resume, so the Resume tap itself restarts play.
+    this.overlay.visible = false;
+    this.mode = "playing";
+    this.startGameplay();
+  }
+
+  private async toMenuWithBreak(): Promise<void> {
+    this.mode = "busy";
+    this.overlay.visible = false;
+    recordTime(this.progress, this.level.id, this.levelTime);
+    this.levelTime = 0;
+    saveProgress(this.game.storage, this.progress);
+    await this.portal.commercialBreak();
+    this.showSelect();
+  }
+
+  private showTitle(): void {
+    this.stopGameplay();
+    this.mode = "title";
+    this.titleLayer.visible = true;
+    this.selectLayer.visible = false;
+    this.playLayer.visible = false;
+    this.overlay.visible = false;
+  }
+
+  private showSelect(): void {
+    this.stopGameplay();
+    this.mode = "select";
+    this.titleLayer.visible = false;
+    this.selectLayer.visible = true;
+    this.playLayer.visible = false;
+    this.overlay.visible = false;
+    this.refreshSelect();
+  }
+
+  private startGameplay(): void {
+    if (this.gameplayOn) return;
+    this.gameplayOn = true;
+    this.portal.gameplayStart();
+  }
+
+  private stopGameplay(): void {
+    if (!this.gameplayOn) return;
+    this.gameplayOn = false;
+    this.portal.gameplayStop();
+  }
+
+  // --- building and layout ----------------------------------------------
+
+  private build(): void {
+    this.root.addChild(this.bg, this.titleLayer, this.selectLayer, this.playLayer, this.overlay);
+
+    this.titleText.anchor.set(0.5);
+    this.titleTag.anchor.set(0.5);
+    this.playButton.enabled = false;
+    this.playButton.setText("Loading…");
+    this.playButton.draw();
+    this.titleLayer.addChild(this.titleArt, this.titleText, this.titleTag, this.playButton.root);
+
+    this.selectTitle.anchor.set(0.5, 0);
+    this.selectLayer.addChild(this.selectTitle, this.selectBack.root, ...this.levelButtons.map((b) => b.root), this.levelMarks);
+
+    this.tipText.anchor.set(0.5);
+    this.hintButton.setVideoIcon(this.portal.hasAds);
+    this.playLayer.addChild(
+      this.view.root,
+      this.levelText,
+      this.movesText,
+      this.tipText,
+      this.pauseButton.root,
+      this.undoButton.root,
+      this.restartButton.root,
+      this.hintButton.root,
+    );
+
+    for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
+    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root);
+    this.overlay.visible = false;
+    this.selectLayer.visible = false;
+    this.playLayer.visible = false;
+  }
+
+  override resize(): void {
+    const w = this.game.viewWidth;
+    const h = this.game.designHeight;
+    this.bg.clear().rect(0, 0, w, h).fill("#101820");
+
+    this.titleText.position.set(w / 2, h * 0.3);
+    this.titleTag.position.set(w / 2, h * 0.3 + 86);
+    this.playButton.place(w / 2 - this.playButton.w / 2, h * 0.62);
+
+    this.selectTitle.position.set(w / 2, 36);
+    this.selectBack.place(24, 24);
+    const cols = 5;
+    const bw = 132;
+    const bh = 96;
+    const gx = 28;
+    const gy = 28;
+    const x0 = w / 2 - (cols * bw + (cols - 1) * gx) / 2;
+    this.levelButtons.forEach((b, i) => b.place(x0 + (i % cols) * (bw + gx), 140 + Math.floor(i / cols) * (bh + gy)));
+
+    this.levelText.position.set(24, 18);
+    this.movesText.position.set(24, 56);
+    this.pauseButton.place(w - 88, 18);
+    this.restartButton.place(w - 168, 18);
+    this.undoButton.place(w - 248, 18);
+    this.hintButton.place(w - 384, 18);
+    this.tipText.position.set(w / 2, h - 30);
+
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.75 });
+    this.overlayTitle.position.set(w / 2, h * 0.24);
+    this.overlayBody.position.set(w / 2, h * 0.45);
+    this.overlayPrompt.position.set(w / 2, h * 0.8);
+    this.secondaryButton.place(w / 2 - 250, h * 0.66);
+    this.primaryButton.place(w / 2 + 10, h * 0.66);
+
+    if (this.level) this.layoutBoard();
+  }
+
+  private layoutBoard(): void {
+    const w = this.game.viewWidth;
+    const h = this.game.designHeight;
+    const bottom = this.level.tip ? 60 : 24;
+    this.view.setLevel(this.level, this.board, { x: 40, y: HUD_H, w: w - 80, h: h - HUD_H - bottom });
+  }
+
+  private showOverlay(title: string, body: string, prompt: string, buttons: boolean): void {
+    this.overlayTitle.text = title;
+    this.overlayBody.text = body;
+    this.overlayPrompt.text = prompt;
+    this.primaryButton.visible = buttons;
+    this.secondaryButton.visible = buttons;
+    this.overlay.visible = true;
+  }
+
+  private refreshSelect(): void {
+    const g = this.levelMarks.clear();
+    this.levelButtons.forEach((b, i) => {
+      const id = LEVELS[i]!.id;
+      b.enabled = i <= this.progress.unlocked;
+      b.draw();
+      const best = this.progress.best[id];
+      if (best !== undefined) {
+        // Solved: a small lit lantern; gold ring if solved in the fewest moves.
+        const cx = b.x + b.w - 20;
+        const cy = b.y + 20;
+        g.circle(cx, cy, 10).fill(COLOR_HEX[7]!);
+        if (best <= LEVELS[i]!.par) g.circle(cx, cy, 14).stroke({ color: "#ffd166", width: 3 });
+      }
+      if (i === this.progress.unlocked) g.roundRect(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 18).stroke({ color: "#7ee0ff", width: 4 });
+    });
+  }
+
+  private drawPlay(dt: number): void {
+    const name = `${this.levelIndex + 1}/${LEVELS.length} ·${this.level.name}`;
+    if (this.levelText.text !== name) this.levelText.text = name;
+    const moves = `Moves ${this.history.length}`;
+    if (this.movesText.text !== moves) this.movesText.text = moves;
+    this.undoButton.enabled = this.history.length > 0;
+    this.restartButton.enabled = this.history.length > 0;
+    this.undoButton.draw();
+    this.restartButton.draw();
+
+    const drag = this.press?.drag ? { piece: this.press.piece, x: this.pointer.x, y: this.pointer.y } : undefined;
+    // First level: a hand taps the piece to turn until the player's first move.
+    let hand: { x: number; y: number } | undefined;
+    if (this.levelIndex === 0 && this.history.length === 0 && (this.mode === "playing" || this.mode === "ready")) {
+      const first = this.board[0];
+      if (first) hand = { x: first.x, y: first.y };
+    }
+    this.view.draw(this.board, this.tr, { time: this.time, dt, drag, hint: this.hint, hand });
+  }
+
+  private drawTitleArt(): void {
+    // Three beams meeting in a white lantern, the thumbnail idea in miniature.
+    const g = this.titleArt.clear();
+    const w = this.game.viewWidth;
+    const cx = w / 2;
+    const cy = 640;
+    const ends: Array<[number, number, number]> = [
+      [cx - 420, cy, 1],
+      [cx + 420, cy, 4],
+      [cx, 720, 2],
+    ];
+    for (const [x, y, c] of ends) g.moveTo(x, y).lineTo(cx, cy).stroke({ color: COLOR_HEX[c]!, width: 8, alpha: 0.5 });
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
+    g.circle(cx, cy, 34 + pulse * 4).fill({ color: "#ffffff", alpha: 0.25 }).circle(cx, cy, 24).fill("#ffffff");
+  }
+}

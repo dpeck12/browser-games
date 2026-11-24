@@ -2,7 +2,7 @@ import { Application, Container, Graphics } from "pixi.js";
 import { Input } from "./input";
 import { DESIGN_HEIGHT, DESIGN_WIDTH, expandFit, fitScale } from "./scale";
 import { SceneManager } from "./scene";
-import { SafeStorage } from "./storage";
+import { SafeStorage, type SaveBackend } from "./storage";
 
 export interface GameOptions {
   /** Short id used to namespace save data, e.g. "ragdoll-duel". */
@@ -36,7 +36,8 @@ export class Game {
   /** Everything in design coordinates goes in here. */
   readonly stage = new Container();
   readonly scenes = new SceneManager(this.stage);
-  readonly storage: SafeStorage;
+  /** Save data. Replace the backend with `useSaveBackend` before any scene reads it. */
+  storage: SafeStorage;
   readonly designWidth: number;
   readonly designHeight: number;
   /** Visible width in design units. Equals designWidth unless fit is "expand". */
@@ -82,6 +83,17 @@ export class Game {
       if (!this.paused) this.scenes.update(dt);
       this.input.endFrame();
     });
+  }
+
+  /**
+   * Store saves somewhere other than localStorage, e.g. a portal's own save
+   * module (CrazyGames requires this). Call after `portal.init()` and before
+   * the first scene loads, since anything already read stays as it was.
+   * `undefined` keeps the default.
+   */
+  useSaveBackend(backend: SaveBackend | null | undefined): void {
+    if (backend === undefined) return;
+    this.storage = new SafeStorage(this.options.id, backend);
   }
 
   /** Convert canvas pixel coordinates (e.g. `input.pointer`) to design coordinates. */

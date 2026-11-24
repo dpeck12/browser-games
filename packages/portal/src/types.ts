@@ -4,10 +4,26 @@
  */
 export interface Portal {
   readonly name: string;
+  /**
+   * False where the build shows no ads (itch.io). Rewards are then granted
+   * without an ad, so reward buttons should drop the video icon and wording.
+   */
+  readonly hasAds: boolean;
   /** Load and initialise the portal SDK. Never rejects: games must run even if it fails. */
   init(): Promise<void>;
   /** Loading screen finished; the player can now act. */
   loadingFinished(): void;
+  /**
+   * The player tapped Play on the title screen. Shows a pre-roll ad where the
+   * portal requires one (GameDistribution) and does nothing elsewhere. Call it
+   * from the tap itself, then wait for another tap before play starts.
+   */
+  playBreak(): Promise<void>;
+  /**
+   * Where saves should go, if the portal has its own save module (CrazyGames
+   * requires it). `undefined` means use the default. Valid after `init()`.
+   */
+  saveBackend(): SaveBackend | null | undefined;
   /** Player is actively playing (first input of a level, unpause). */
   gameplayStart(): void;
   /** Player stopped playing (level end, game over, pause, menu). */
@@ -24,8 +40,17 @@ export interface Portal {
   rewardedBreak(): Promise<boolean>;
 }
 
+/** Same shape as `@bg/core`'s SaveBackend: the part of Web Storage saves need. */
+export type SaveBackend = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
 /** Hooks the game provides so ads can pause and mute it. */
 export interface AdHooks {
   onAdStart(): void;
   onAdEnd(): void;
+  /**
+   * The portal's own mute setting changed (CrazyGames' `muteAudio`). It
+   * overrides the game's sound toggle. Called once after init with the
+   * current value, where the portal has such a setting.
+   */
+  onPortalMute?(muted: boolean): void;
 }

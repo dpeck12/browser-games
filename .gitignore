@@ -13,8 +13,11 @@ __pycache__/
 # Local env
 .env
 .env.*
-# Portal build modes hold no secrets, only VITE_PORTAL.
+# Portal build modes hold no secrets: VITE_PORTAL and public portal game ids.
 !.env.poki
+!.env.crazygames
+!.env.gamedistribution
+!.env.itch
 
 # Packaged builds for portal upload
 release/

@@ -1,0 +1,189 @@
+import { Container, Graphics } from "pixi.js";
+import {
+  TUNING,
+  enemyPos,
+  slotAngle,
+  slotPos,
+  waveLanes,
+  type BattleState,
+  type EnemyKind,
+  type MapDef,
+  type TowerKind,
+} from "./sim/battle";
+
+/** One strong colour per type, so a busy phone screen still reads. */
+export const ENEMY_COLOR: Record<EnemyKind, string> = {
+  grunt: "#ff4d5e",
+  runner: "#ffd23f",
+  brute: "#c77dff",
+};
+export const TOWER_COLOR: Record<TowerKind, string> = {
+  cannon: "#ff9f43",
+  frost: "#4cc9f0",
+  bolt: "#9dff8a",
+};
+
+export interface DrawOptions {
+  time: number;
+  /** Slot highlighted for building, or -1. */
+  selected: number;
+  /** Show the next wave's lanes (build phase). */
+  showNext: boolean;
+}
+
+/** Draws the battlefield with plain Graphics. Sim units map to design pixels via `scale`. */
+export class FieldView {
+  readonly root = new Container();
+  private readonly ground = new Graphics();
+  private readonly arcs = new Graphics();
+  private readonly units = new Graphics();
+  private readonly fx = new Graphics();
+  private cx = 640;
+  private cy = 372;
+  private k = 1;
+
+  constructor(private readonly map: MapDef) {
+    this.root.addChild(this.ground, this.arcs, this.units, this.fx);
+  }
+
+  setLayout(cx: number, cy: number, scale: number): void {
+    this.cx = cx;
+    this.cy = cy;
+    this.k = scale;
+    this.root.position.set(cx, cy);
+    this.drawGround();
+  }
+
+  /** Screen (design) position of a slot. */
+  slotScreen(s: BattleState, slot: number): { x: number; y: number } {
+    const p = slotPos(s, slot);
+    return { x: this.cx + p.x * this.k, y: this.cy + p.y * this.k };
+  }
+
+  get center(): { x: number; y: number } {
+    return { x: this.cx, y: this.cy };
+  }
+
+  private drawGround(): void {
+    const k = this.k;
+    const g = this.ground.clear();
+    g.circle(0, 0, TUNING.spawnRadius * k).fill({ color: "#1b2a22" });
+    g.circle(0, 0, TUNING.spawnRadius * k).stroke({ color: "#2e4536", width: 3 });
+    for (const deg of this.map.lanes) {
+      const a = (deg * Math.PI) / 180;
+      g.moveTo(Math.cos(a) * TUNING.keepRadius * k, Math.sin(a) * TUNING.keepRadius * k)
+        .lineTo(Math.cos(a) * TUNING.spawnRadius * k, Math.sin(a) * TUNING.spawnRadius * k)
+        .stroke({ color: "#3b2f22", width: 26, cap: "round" });
+    }
+  }
+
+  draw(s: BattleState, o: DrawOptions): void {
+    const k = this.k;
+
+    // Tower arcs: translucent wedges, the main read of where the ring points.
+    const a = this.arcs.clear();
+    for (let i = 0; i < TUNING.slots; i++) {
+      const kind = s.towers[i];
+      if (!kind) continue;
+      const def = TUNING.towers[kind];
+      const facing = slotAngle(s, i);
+      const reach = (TUNING.ringRadius + def.range) * k;
+      a.moveTo(Math.cos(facing) * TUNING.ringRadius * k, Math.sin(facing) * TUNING.ringRadius * k)
+        .arc(0, 0, reach, facing - def.arc, facing + def.arc)
+        .closePath()
+        .fill({ color: TOWER_COLOR[kind], alpha: 0.1 })
+        .stroke({ color: TOWER_COLOR[kind], alpha: 0.35, width: 2 });
+    }
+
+    // Next wave warnings at the edge.
+    if (o.showNext) {
+      const pulse = 0.55 + 0.45 * Math.sin(o.time * 5);
+      for (const lane of waveLanes(this.map, s.wave)) {
+        const r = (TUNING.spawnRadius - 22) * k;
+        const x = Math.cos(lane.angle) * r;
+        const y = Math.sin(lane.angle) * r;
+        const ax = Math.cos(lane.angle);
+        const ay = Math.sin(lane.angle);
+        // Arrow pointing inward.
+        a.poly([x - ax * 22, y - ay * 22, x + ay * 16 + ax * 6, y - ax * 16 + ay * 6, x - ay * 16 + ax * 6, y + ax * 16 + ay * 6]).fill({
+          color: ENEMY_COLOR[lane.kind],
+          alpha: pulse,
+        });
+      }
+    }
+
+    const u = this.units.clear();
+    // Keep.
+    u.circle(0, 0, TUNING.keepRadius * k).fill("#8d8f99").stroke({ color: "#5c5e68", width: 4 });
+    for (let i = 0; i < 8; i++) {
+      const t = (i * Math.PI) / 4;
+      u.rect(Math.cos(t) * 34 * k - 5, Math.sin(t) * 34 * k - 5, 10, 10).fill("#b5b7c2");
+    }
+    const hpFrac = s.keep / TUNING.keepHp;
+    u.circle(0, 0, 16 * k).fill(hpFrac > 0.5 ? "#9dff8a" : hpFrac > 0.25 ? "#ffd23f" : "#ff4d5e");
+
+    // Ring band and slots.
+    u.circle(0, 0, TUNING.ringRadius * k).stroke({ color: "#d9c27a", width: 12, alpha: 0.85 });
+    for (let i = 0; i < TUNING.slots; i++) {
+      const p = slotPos(s, i);
+      const x = p.x * k;
+      const y = p.y * k;
+      const kind = s.towers[i];
+      if (o.selected === i) u.circle(x, y, 34).stroke({ color: "#ffffff", width: 4, alpha: 0.6 + 0.4 * Math.sin(o.time * 8) });
+      if (!kind) {
+        u.circle(x, y, 22).fill({ color: "#101820", alpha: 0.85 }).stroke({ color: "#d9c27a", width: 3 });
+        u.rect(x - 9, y - 2, 18, 4).rect(x - 2, y - 9, 4, 18).fill({ color: "#d9c27a", alpha: 0.8 });
+      } else {
+        drawTower(u, kind, x, y, 25, slotAngle(s, i));
+      }
+    }
+
+    // Enemies.
+    for (const e of s.enemies) {
+      const p = enemyPos(e);
+      const def = TUNING.enemies[e.kind];
+      const x = p.x * k;
+      const y = p.y * k;
+      const r = def.radius * 1.25;
+      u.circle(x, y, r).fill(ENEMY_COLOR[e.kind]).stroke({ color: "#101820", width: 3 });
+      if (e.kind === "brute") u.circle(x, y, r * 0.55).stroke({ color: "#101820", width: 3 });
+      if (e.slow > 0) u.circle(x, y, r + 4).stroke({ color: TOWER_COLOR.frost, width: 3 });
+      if (e.hp < e.maxHp) {
+        u.rect(x - 14, y - r - 10, 28, 5).fill("#101820");
+        u.rect(x - 14, y - r - 10, (28 * Math.max(0, e.hp)) / e.maxHp, 5).fill("#ffffff");
+      }
+    }
+
+    // Shots and pops.
+    const f = this.fx.clear();
+    for (const fx of s.effects) {
+      const t = 1 - fx.age / TUNING.effectLife;
+      if (fx.kind === "pop") {
+        f.circle(fx.x1 * k, fx.y1 * k, 10 + 24 * (1 - t)).stroke({ color: "#ffffff", width: 3, alpha: t });
+      } else if (fx.kind === "leak") {
+        f.circle(0, 0, TUNING.keepRadius * k + 10 * (1 - t)).stroke({ color: "#ff4d5e", width: 6, alpha: t });
+      } else {
+        const width = fx.kind === "cannon" ? 7 : fx.kind === "bolt" ? 4 : 3;
+        f.moveTo(fx.x1 * k, fx.y1 * k).lineTo(fx.x2 * k, fx.y2 * k).stroke({ color: TOWER_COLOR[fx.kind], width, alpha: t });
+        if (fx.kind === "cannon") f.circle(fx.x2 * k, fx.y2 * k, TUNING.towers.cannon.splash * k * (1.2 - t * 0.4)).fill({ color: TOWER_COLOR.cannon, alpha: 0.35 * t });
+      }
+    }
+  }
+}
+
+/** Tower icon: cannon = square, frost = diamond, bolt = triangle. Also used on build buttons. */
+export function drawTower(g: Graphics, kind: TowerKind, x: number, y: number, size: number, facing = -Math.PI / 2): void {
+  const c = TOWER_COLOR[kind];
+  const ox = Math.cos(facing);
+  const oy = Math.sin(facing);
+  if (kind === "cannon") {
+    g.moveTo(x, y).lineTo(x + ox * size * 1.1, y + oy * size * 1.1).stroke({ color: "#3a2a1a", width: size * 0.45 });
+    g.roundRect(x - size * 0.7, y - size * 0.7, size * 1.4, size * 1.4, 6).fill(c).stroke({ color: "#101820", width: 3 });
+  } else if (kind === "frost") {
+    g.poly([x, y - size, x + size, y, x, y + size, x - size, y]).fill(c).stroke({ color: "#101820", width: 3 });
+    g.circle(x + ox * size * 0.4, y + oy * size * 0.4, size * 0.25).fill("#e8fbff");
+  } else {
+    const p = (a: number, r: number): [number, number] => [x + Math.cos(facing + a) * r, y + Math.sin(facing + a) * r];
+    g.poly([...p(0, size * 1.1), ...p(2.3, size), ...p(-2.3, size)]).fill(c).stroke({ color: "#101820", width: 3 });
+  }
+}

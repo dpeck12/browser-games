@@ -1,0 +1,437 @@
+import { Scene, type Game } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text } from "pixi.js";
+import { formatDuration, formatNumber } from "./format";
+import { loadColony, saveColony } from "./progress";
+import { ColonyView, drawRocket, ROCK, style } from "./render";
+import {
+  advance,
+  BUILDINGS,
+  buy,
+  canAfford,
+  canLaunch,
+  costOf,
+  launch,
+  launchMultiplier,
+  mine,
+  offlineSeconds,
+  ratePerSecond,
+  rockCapacity,
+  tap,
+  type ColonyState,
+} from "./sim/economy";
+
+/**
+ * title     title screen with a Play button (waits for the portal SDK)
+ * welcome   "while you were away" screen: Collect, or Double via a rewarded ad
+ * ready     waiting for a tap before play starts (after Play, an ad or a launch)
+ * playing   colony screen active: gameplayStart has been sent
+ * paused    pause overlay; tap to resume
+ * launch    the rock is mined out and the colony has launched; tap for the new rock
+ * busy      waiting on an ad; ignores input
+ *
+ * The economy keeps running in every mode (it is wall-clock idle time), except
+ * while an ad has the whole game paused.
+ */
+type Mode = "title" | "welcome" | "ready" | "playing" | "paused" | "launch" | "busy";
+
+const SAVE_EVERY_S = 10;
+/** Shorter absences than this are credited silently, without the welcome screen. */
+const WELCOME_MIN_S = 60;
+
+interface Button {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export class PlayScene extends Scene {
+  private state: ColonyState;
+  private mode: Mode = "title";
+  private time = 0;
+  private saveTimer = 0;
+  private sdkReady = false;
+  /** Offline earnings waiting for the welcome screen. */
+  private away: { seconds: number; gained: number } | null = null;
+  private hiddenAt: number | null = null;
+
+  private readonly view = new ColonyView();
+  private readonly hud = new Container();
+  private readonly oreText = new Text({ text: "", style: style(52) });
+  private readonly rateText = new Text({ text: "", style: style(24, { fill: "#d8c8ff", fontWeight: "500" }) });
+  private readonly rockBar = new Graphics();
+  private readonly rockText = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
+  private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#1b1026", width: 6 } }) });
+  private readonly pauseButton = new Graphics();
+  private readonly pauseRect: Button = { x: 1206, y: 18, w: 56, h: 56 };
+
+  private readonly shop = new Graphics();
+  private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
+  private readonly shopRects: Button[] = BUILDINGS.map((_, i) => ({ x: 790, y: 104 + i * 112, w: 460, h: 100 }));
+  private readonly launchRect: Button = { x: 790, y: 560, w: 460, h: 110 };
+  private readonly launchText = new Text({ text: "", style: style(30) });
+  private readonly launchSub = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
+
+  private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
+  private readonly rocket = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: style(72) });
+  private readonly overlayBody = new Text({ text: "", style: style(32, { fontWeight: "500", align: "center" }) });
+  private readonly overlayPrompt = new Text({ text: "", style: style(36, { fill: "#ffd36b" }) });
+  private readonly buttonA = new Graphics();
+  private readonly buttonAText = new Text({ text: "", style: style(34, { fill: "#1b1026" }) });
+  private readonly buttonB = new Graphics();
+  private readonly buttonBText = new Text({ text: "", style: style(30) });
+  private readonly rectA: Button = { x: 440, y: 470, w: 400, h: 96 };
+  private readonly rectB: Button = { x: 440, y: 590, w: 400, h: 80 };
+
+  private readonly onVisibility = () => {
+    if (document.hidden) {
+      this.hiddenAt = Date.now();
+      if (this.mode === "playing") this.pause();
+      this.save();
+    } else if (this.hiddenAt !== null) {
+      // The loop stops while hidden: credit the time away with the same code as offline play.
+      const secs = offlineSeconds(this.hiddenAt, Date.now());
+      this.hiddenAt = null;
+      const gained = advance(this.state, secs);
+      if (this.mode === "paused" && gained > 0 && secs >= WELCOME_MIN_S) {
+        this.overlayBody.text = `Your colony mined +${formatNumber(gained)} ore\nwhile you were away (${formatDuration(secs)})`;
+      }
+      this.save();
+    }
+  };
+  private readonly onPageHide = () => this.save();
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    /** Dev only: time multiplier for the economy (?speed=N). */
+    private readonly speed = 1,
+  ) {
+    super(game);
+    const loaded = loadColony(game.storage);
+    this.state = loaded.state;
+    if (loaded.lastSeen !== null) {
+      // Clock going backwards counts as zero; capped at 8 hours (TUNING.offlineCapSeconds).
+      const seconds = offlineSeconds(loaded.lastSeen, Date.now());
+      const gained = advance(this.state, seconds);
+      if (gained > 0 && seconds >= WELCOME_MIN_S) this.away = { seconds, gained };
+    }
+    this.buildHud();
+    this.root.addChild(this.view.root, this.hud, this.overlay);
+  }
+
+  override enter(): void {
+    document.addEventListener("visibilitychange", this.onVisibility);
+    window.addEventListener("pagehide", this.onPageHide);
+    // Save straight away so offline earnings already credited can't be credited twice.
+    this.save();
+    this.showTitle();
+  }
+
+  override exit(): void {
+    document.removeEventListener("visibilitychange", this.onVisibility);
+    window.removeEventListener("pagehide", this.onPageHide);
+    this.save();
+  }
+
+  /** Call once the portal SDK is initialised; enables the Play button. */
+  markReady(): void {
+    this.sdkReady = true;
+    if (this.mode === "title") this.showTitle();
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    const input = this.game.input;
+    const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+    const click = input.pressed && !input.isDown("Space") ? p : null;
+    const space = input.wasPressed("Space");
+    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (click !== null && inside(click, this.pauseRect));
+
+    if (this.mode !== "launch") advance(this.state, dt * this.speed);
+
+    switch (this.mode) {
+      case "title":
+        if (this.sdkReady && click && inside(click, this.rectA)) void this.onPlay();
+        break;
+
+      case "welcome":
+        if (click && inside(click, this.rectA)) this.startPlaying();
+        else if (click && inside(click, this.rectB)) void this.doubleOffline();
+        break;
+
+      case "ready":
+        if (click || space) {
+          this.startPlaying();
+          if (click) this.handlePlayClick(click);
+        }
+        break;
+
+      case "playing":
+        if (pausePressed) {
+          this.pause();
+          break;
+        }
+        if (space) this.mineTap(ROCK.x, ROCK.y - ROCK.r * 0.6);
+        if (click) this.handlePlayClick(click);
+        break;
+
+      case "paused":
+        if (click || pausePressed || space) this.startPlaying();
+        break;
+
+      case "launch":
+        if (click || space) void this.toNewRock();
+        break;
+
+      case "busy":
+        break;
+    }
+
+    this.saveTimer += dt;
+    if (this.saveTimer >= SAVE_EVERY_S && this.mode !== "title") this.save();
+
+    this.view.draw(this.state, this.time, dt, this.mode === "playing" || this.mode === "ready");
+    this.updateHud();
+  }
+
+  // --- flow -------------------------------------------------------------
+
+  private async onPlay(): Promise<void> {
+    this.mode = "busy";
+    this.overlay.visible = false;
+    // Play tap: GameDistribution's pre-roll (no-op elsewhere).
+    await this.portal.playBreak();
+    if (this.away) this.showWelcome();
+    else this.showReady("Tap the rock to mine");
+  }
+
+  private startPlaying(): void {
+    this.mode = "playing";
+    this.overlay.visible = false;
+    this.hint.visible = false;
+    this.away = null;
+    this.portal.gameplayStart();
+  }
+
+  private pause(): void {
+    this.mode = "paused";
+    this.portal.gameplayStop();
+    this.save();
+    this.showOverlay("Paused", "Your colony keeps mining.", "Tap to resume");
+  }
+
+  private async doubleOffline(): Promise<void> {
+    const away = this.away;
+    if (!away) return;
+    this.mode = "busy";
+    this.overlay.visible = false;
+    const granted = await this.portal.rewardedBreak();
+    if (granted) mine(this.state, away.gained);
+    this.away = null;
+    this.save();
+    // After any ad: wait for a tap before play resumes.
+    this.showReady(granted ? `Doubled! +${formatNumber(away.gained)} more ore` : "Tap to continue");
+  }
+
+  private doLaunch(): void {
+    const bonusBefore = launchMultiplier(this.state.launches);
+    if (!launch(this.state)) return;
+    this.portal.gameplayStop();
+    this.save();
+    this.mode = "launch";
+    // TODO(sound): rocket launch rumble.
+    this.showOverlay(
+      "Colony launched!",
+      `Permanent bonus: x${launchMultiplier(this.state.launches)} production (was x${bonusBefore})\nNext rock: ${formatNumber(rockCapacity(this.state))} ore`,
+      "Tap to land on the new rock",
+    );
+    this.rocket.visible = true;
+  }
+
+  private async toNewRock(): Promise<void> {
+    this.mode = "busy";
+    this.overlay.visible = false;
+    // The one natural break in an idle game: between rocks, never during play.
+    await this.portal.commercialBreak();
+    this.showReady("A new rock! Tap to mine");
+  }
+
+  private handlePlayClick(p: { x: number; y: number }): void {
+    const dx = p.x - ROCK.x;
+    const dy = p.y - ROCK.y;
+    if (dx * dx + dy * dy <= ROCK.r * ROCK.r * 1.1) {
+      this.mineTap(p.x, p.y);
+      return;
+    }
+    for (let i = 0; i < this.shopRects.length; i++) {
+      if (inside(p, this.shopRects[i]!)) {
+        // TODO(sound): purchase "clunk" on success, soft buzz when too expensive.
+        buy(this.state, i);
+        return;
+      }
+    }
+    if (inside(p, this.launchRect) && canLaunch(this.state)) this.doLaunch();
+  }
+
+  private mineTap(x: number, y: number): void {
+    const got = tap(this.state);
+    // TODO(sound): pick "tink", pitch rising a little with quick taps.
+    this.view.tapAt(x, y, got > 0 ? `+${formatNumber(got)}` : "Mined out!");
+  }
+
+  private save(): void {
+    this.saveTimer = 0;
+    saveColony(this.game.storage, this.state, Date.now());
+  }
+
+  // --- screens -----------------------------------------------------------
+
+  private showTitle(): void {
+    this.mode = "title";
+    this.showOverlay("Pebble Colony", "Mine a little rock. Build a little colony.\nLaunch it to the stars.", "");
+    this.setButtons(this.sdkReady ? "Play" : "Loading…", null);
+  }
+
+  private showWelcome(): void {
+    const away = this.away!;
+    this.mode = "welcome";
+    this.showOverlay(
+      "Welcome back!",
+      `While you were away (${formatDuration(away.seconds)})\nyour colony mined +${formatNumber(away.gained)} ore`,
+      "",
+    );
+    // Rewarded is optional: on itch.io (no ads) the double is simply free.
+    this.setButtons("Collect", this.portal.hasAds ? "▶  Watch ad: double it" : "Double it");
+  }
+
+  private showReady(text: string): void {
+    this.mode = "ready";
+    this.overlay.visible = false;
+    this.hint.text = text;
+    this.hint.visible = true;
+  }
+
+  private showOverlay(title: string, body: string, prompt: string): void {
+    this.overlayTitle.text = title;
+    this.overlayBody.text = body;
+    this.overlayPrompt.text = prompt;
+    this.rocket.visible = false;
+    this.setButtons(null, null);
+    this.overlay.visible = true;
+    this.hint.visible = false;
+  }
+
+  private setButtons(a: string | null, b: string | null): void {
+    this.buttonA.visible = this.buttonAText.visible = a !== null;
+    this.buttonB.visible = this.buttonBText.visible = b !== null;
+    if (a !== null) this.buttonAText.text = a;
+    if (b !== null) this.buttonBText.text = b;
+  }
+
+  // --- HUD --------------------------------------------------------------
+
+  private buildHud(): void {
+    this.oreText.position.set(40, 20);
+    this.rateText.position.set(42, 82);
+    this.rockText.anchor.set(0.5, 0);
+    this.rockText.position.set(ROCK.x, 668);
+    this.hint.anchor.set(0.5);
+    this.hint.position.set(ROCK.x, 128);
+
+    const r = this.pauseRect;
+    this.pauseButton
+      .roundRect(r.x, r.y, r.w, r.h, 12)
+      .fill({ color: 0x000000, alpha: 0.3 })
+      .rect(r.x + 18, r.y + 15, 7, 26)
+      .rect(r.x + 31, r.y + 15, 7, 26)
+      .fill(0xffffff);
+
+    this.hud.addChild(this.shop, this.rockBar, this.oreText, this.rateText, this.rockText, this.pauseButton, this.hint);
+    for (const rect of this.shopRects) {
+      const name = new Text({ text: "", style: style(28) });
+      const info = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
+      const cost = new Text({ text: "", style: style(30, { fill: "#ffd36b" }) });
+      name.position.set(rect.x + 22, rect.y + 16);
+      info.position.set(rect.x + 22, rect.y + 56);
+      cost.anchor.set(1, 0.5);
+      cost.position.set(rect.x + rect.w - 22, rect.y + rect.h / 2);
+      this.hud.addChild(name, info, cost);
+      this.shopTexts.push({ name, info, cost });
+    }
+    this.launchText.anchor.set(0.5);
+    this.launchText.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 38);
+    this.launchSub.anchor.set(0.5);
+    this.launchSub.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 78);
+    this.hud.addChild(this.launchText, this.launchSub);
+
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: 0x0c0614, alpha: 0.78 });
+    for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt, this.buttonAText, this.buttonBText]) t.anchor.set(0.5);
+    this.overlayTitle.position.set(640, 170);
+    this.overlayBody.position.set(640, 330);
+    this.overlayPrompt.position.set(640, 560);
+    const a = this.rectA;
+    const b = this.rectB;
+    this.buttonA.roundRect(a.x, a.y, a.w, a.h, 22).fill(0xffd36b);
+    this.buttonAText.position.set(a.x + a.w / 2, a.y + a.h / 2);
+    this.buttonB.roundRect(b.x, b.y, b.w, b.h, 20).fill({ color: 0xffffff, alpha: 0.12 }).stroke({ color: 0xc9a7ff, width: 3 });
+    this.buttonBText.position.set(b.x + b.w / 2, b.y + b.h / 2);
+    this.overlay.addChild(this.overlayDim, this.rocket, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.buttonA, this.buttonAText, this.buttonB, this.buttonBText);
+    this.overlay.visible = false;
+  }
+
+  private updateHud(): void {
+    const s = this.state;
+    setText(this.oreText, `${formatNumber(s.ore)} ore`);
+    const bonus = s.launches > 0 ? `  ·  launch bonus x${launchMultiplier(s.launches)}` : "";
+    setText(this.rateText, `+${formatNumber(ratePerSecond(s))}/s${bonus}`);
+
+    const frac = Math.min(1, s.mined / rockCapacity(s));
+    const bw = 360;
+    const bx = ROCK.x - bw / 2;
+    this.rockBar
+      .clear()
+      .roundRect(bx, 650, bw, 12, 6)
+      .fill({ color: 0x000000, alpha: 0.4 })
+      .roundRect(bx, 650, Math.max(12, bw * frac), 12, 6)
+      .fill(0xffc95c);
+    setText(this.rockText, `Rock ${Math.floor(frac * 100)}% mined`);
+
+    const g = this.shop.clear();
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
+    BUILDINGS.forEach((b, i) => {
+      const r = this.shopRects[i]!;
+      const ok = canAfford(s, i);
+      const owned = s.counts[i] ?? 0;
+      g.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: ok ? 0x3b2a55 : 0x221a30, alpha: 0.92 });
+      if (ok) g.roundRect(r.x, r.y, r.w, r.h, 18).stroke({ color: 0xffd36b, width: owned === 0 ? 3 + pulse * 3 : 3 });
+      const t = this.shopTexts[i]!;
+      setText(t.name, `${b.name}  ×${owned}`);
+      setText(t.info, `+${formatNumber(b.rate * launchMultiplier(s.launches))} ore/s each`);
+      setText(t.cost, formatNumber(costOf(s, i)));
+      t.name.alpha = t.info.alpha = t.cost.alpha = ok ? 1 : 0.55;
+    });
+
+    const lr = this.launchRect;
+    const ready = canLaunch(s);
+    g.roundRect(lr.x, lr.y, lr.w, lr.h, 20).fill({ color: ready ? 0xc9a7ff : 0x221a30, alpha: ready ? 0.6 + 0.4 * pulse : 0.92 });
+    setText(this.launchText, ready ? "LAUNCH COLONY" : "Launch");
+    setText(this.launchSub, ready ? `Permanent bonus → x${launchMultiplier(s.launches + 1)}` : "Mine out the rock to launch");
+    this.launchText.alpha = ready ? 1 : 0.55;
+
+    if (this.hint.visible) this.hint.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+    if (this.overlay.visible) this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+    if (this.rocket.visible) drawRocket(this.rocket, 640, 470 - ((this.time * 40) % 40), Math.abs(Math.sin(this.time * 20)));
+  }
+}
+
+function inside(p: { x: number; y: number }, b: Button): boolean {
+  return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+}
+
+function setText(t: Text, value: string): void {
+  if (t.text !== value) t.text = value;
+}

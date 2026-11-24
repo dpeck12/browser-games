@@ -1,0 +1,99 @@
+import type { SafeStorage } from "@bg/core";
+import { TOWER_KINDS, TUNING, initialState, type BattleState, type TowerKind } from "./sim/battle";
+
+/** A run in progress, saved at the start of each build phase. */
+export interface SavedRun {
+  wave: number;
+  gold: number;
+  keep: number;
+  ring: number;
+  towers: (TowerKind | null)[];
+  goldSpent: number;
+  rewardUsed: boolean;
+}
+
+export interface RunLog {
+  wavesCleared: number;
+  goldSpent: number;
+  won: boolean;
+}
+
+export interface Progress {
+  wins: number;
+  losses: number;
+  /** Most waves cleared in one run. */
+  bestWave: number;
+  /** Run to continue from, or null. */
+  run: SavedRun | null;
+  /** Recent finished runs, kept on the device for smoothing difficulty spikes. */
+  log: RunLog[];
+}
+
+const KEY = "progress-v1";
+const MAX_LOG = 100;
+
+export function loadProgress(storage: SafeStorage): Progress {
+  const p = storage.get<Partial<Progress>>(KEY, {});
+  return {
+    wins: typeof p.wins === "number" ? p.wins : 0,
+    losses: typeof p.losses === "number" ? p.losses : 0,
+    bestWave: typeof p.bestWave === "number" ? p.bestWave : 0,
+    run: validRun(p.run) ? p.run : null,
+    log: Array.isArray(p.log) ? p.log : [],
+  };
+}
+
+export function saveProgress(storage: SafeStorage, p: Progress): void {
+  storage.set(KEY, p);
+}
+
+export function snapshotRun(s: BattleState): SavedRun {
+  return {
+    wave: s.wave,
+    gold: s.gold,
+    keep: s.keep,
+    ring: s.ring,
+    towers: [...s.towers],
+    goldSpent: s.goldSpent,
+    rewardUsed: s.rewardUsed,
+  };
+}
+
+/** A fresh build-phase state from a saved run. */
+export function restoreRun(run: SavedRun): BattleState {
+  const s = initialState();
+  s.wave = run.wave;
+  s.gold = run.gold;
+  s.keep = run.keep;
+  s.ring = run.ring;
+  s.towers = [...run.towers];
+  s.goldSpent = run.goldSpent;
+  s.rewardUsed = run.rewardUsed;
+  return s;
+}
+
+/** Records a finished run and clears the saved one. */
+export function recordEnd(p: Progress, s: BattleState): void {
+  const won = s.phase === "won";
+  if (won) p.wins++;
+  else p.losses++;
+  p.bestWave = Math.max(p.bestWave, s.wave);
+  p.run = null;
+  p.log.push({ wavesCleared: s.wave, goldSpent: s.goldSpent, won });
+  if (p.log.length > MAX_LOG) p.log.splice(0, p.log.length - MAX_LOG);
+}
+
+function validRun(r: unknown): r is SavedRun {
+  if (!r || typeof r !== "object") return false;
+  const run = r as SavedRun;
+  return (
+    typeof run.wave === "number" &&
+    typeof run.gold === "number" &&
+    typeof run.keep === "number" &&
+    run.keep > 0 &&
+    typeof run.ring === "number" &&
+    Array.isArray(run.towers) &&
+    run.towers.length === TUNING.slots &&
+    run.towers.every((t) => t === null || TOWER_KINDS.includes(t))
+  );
+}

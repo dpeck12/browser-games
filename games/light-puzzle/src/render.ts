@@ -1,0 +1,328 @@
+import { Container, Graphics } from "pixi.js";
+import { BLUE, GREEN, PRIMARIES, RED } from "./sim/board";
+import type { Board, Color, Dir, Level, Move, TraceResult } from "./sim/types";
+
+/** Display colour for every mix of primaries. */
+export const COLOR_HEX: Record<number, string> = {
+  1: "#ff5a5a",
+  2: "#4dff8a",
+  4: "#5a8dff",
+  3: "#ffe14d",
+  5: "#c86bff",
+  6: "#4de8ff",
+  7: "#ffffff",
+};
+
+const C = {
+  floorA: "#16222f",
+  floorB: "#1a2836",
+  wall: "#35475a",
+  wallEdge: "#52677d",
+  piece: "#e6f0fa",
+  splitter: "#9fe8ff",
+  tileLoose: "#2d4560",
+  tileRotate: "#3c5a7a",
+  fixed: "#0e161f",
+  bolt: "#7b8a99",
+  hint: "#ffd166",
+  ok: "#7dff9a",
+  bad: "#ff6b6b",
+};
+
+export interface DrawOptions {
+  time: number;
+  dt: number;
+  /** Piece being dragged and where the pointer is (design units). */
+  drag?: { piece: number; x: number; y: number };
+  /** Hint to highlight. */
+  hint?: Move;
+  /** Show a tapping hand on this cell (first level). */
+  hand?: { x: number; y: number };
+}
+
+/**
+ * Draws a level with plain shapes. Beams come straight from `trace`, so what
+ * the player sees is exactly what the solver checks. Beams change instantly;
+ * only the mirror turn is animated (a few frames) so taps feel crisp.
+ */
+export class BoardView {
+  readonly root = new Container();
+  private readonly cells = new Graphics();
+  private readonly beams = new Graphics();
+  private readonly things = new Graphics();
+  private readonly over = new Graphics();
+  private level!: Level;
+  cell = 80;
+  ox = 0;
+  oy = 0;
+  /** Displayed angle per piece, eased toward its real rotation. */
+  private angles: number[] = [];
+
+  constructor() {
+    this.root.addChild(this.cells, this.beams, this.things, this.over);
+  }
+
+  /** Fit the level into the given area (design units) and draw the static grid. */
+  setLevel(level: Level, board: Board, area: { x: number; y: number; w: number; h: number }): void {
+    this.level = level;
+    this.cell = Math.floor(Math.min(area.w / level.width, area.h / level.height, 104));
+    this.ox = Math.round(area.x + (area.w - this.cell * level.width) / 2);
+    this.oy = Math.round(area.y + (area.h - this.cell * level.height) / 2);
+    this.angles = board.map((p) => targetAngle(p.rot));
+    this.drawCells();
+  }
+
+  /** Snap animations (after undo or restart). */
+  snap(board: Board): void {
+    this.angles = board.map((p) => targetAngle(p.rot));
+  }
+
+  cellAt(px: number, py: number): { x: number; y: number } | null {
+    const x = Math.floor((px - this.ox) / this.cell);
+    const y = Math.floor((py - this.oy) / this.cell);
+    if (x < 0 || y < 0 || x >= this.level.width || y >= this.level.height) return null;
+    return { x, y };
+  }
+
+  centre(x: number, y: number): { x: number; y: number } {
+    return { x: this.ox + (x + 0.5) * this.cell, y: this.oy + (y + 0.5) * this.cell };
+  }
+
+  private drawCells(): void {
+    const { level, cell: s } = this;
+    const g = this.cells.clear();
+    g.roundRect(this.ox - 10, this.oy - 10, s * level.width + 20, s * level.height + 20, 16).fill("#0b131c");
+    for (let y = 0; y < level.height; y++)
+      for (let x = 0; x < level.width; x++) {
+        const px = this.ox + x * s;
+        const py = this.oy + y * s;
+        if (level.walls[y * level.width + x]) {
+          g.rect(px + 2, py + 2, s - 4, s - 4).fill(C.wall).rect(px + 2, py + 2, s - 4, s - 4).stroke({ color: C.wallEdge, width: 3 });
+        } else g.rect(px + 1, py + 1, s - 2, s - 2).fill((x + y) % 2 ? C.floorA : C.floorB);
+      }
+  }
+
+  draw(board: Board, tr: TraceResult, o: DrawOptions): void {
+    this.drawBeams(tr, o.time);
+    this.drawThings(board, tr, o);
+    this.drawOver(board, o);
+  }
+
+  // --- beams ------------------------------------------------------------
+
+  private drawBeams(tr: TraceResult, time: number): void {
+    const g = this.beams.clear();
+    const h = this.cell / 2;
+    const toPx = (vx: number, vy: number) => [this.ox + vx * h, this.oy + vy * h] as const;
+    for (const s of tr.segments) {
+      const [x1, y1] = toPx(s.x1, s.y1);
+      const [x2, y2] = toPx(s.x2, s.y2);
+      // Soft glow in the mixed colour underneath.
+      g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: COLOR_HEX[s.color]!, width: this.cell * 0.22, alpha: 0.16, cap: "round" });
+      // Each primary on its own line with its own pattern (colour-blind support):
+      // red solid, green dashed, blue dotted. Side by side when they share a path.
+      const parts = PRIMARIES.filter((p) => s.color & p);
+      const horizontal = y1 === y2;
+      parts.forEach((p, i) => {
+        const off = (i - (parts.length - 1) / 2) * Math.max(5, this.cell * 0.075);
+        const ax = horizontal ? x1 : x1 + off;
+        const ay = horizontal ? y1 + off : y1;
+        const bx = horizontal ? x2 : x2 + off;
+        const by = horizontal ? y2 : y2 + off;
+        drawPatternLine(g, ax, ay, bx, by, p, time, this.cell);
+      });
+    }
+  }
+
+  // --- sources, lanterns, pieces ----------------------------------------
+
+  private drawThings(board: Board, tr: TraceResult, o: DrawOptions): void {
+    const g = this.things.clear();
+    const s = this.cell;
+
+    for (const src of this.level.sources) {
+      const { x, y } = this.centre(src.x, src.y);
+      g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, s * 0.14).fill("#0d1620");
+      g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, s * 0.14).stroke({ color: COLOR_HEX[src.color]!, width: 4 });
+      drawArrow(g, x, y, src.dir, s * 0.26, COLOR_HEX[src.color]!);
+      drawSymbols(g, x, y, src.color, src.color, s * 0.5, true, COLOR_HEX[src.color]!);
+    }
+
+    this.level.lanterns.forEach((l, i) => {
+      const { x, y } = this.centre(l.x, l.y);
+      const r = s * 0.34;
+      const col = COLOR_HEX[l.color]!;
+      if (tr.lit[i]) {
+        const pulse = 0.5 + 0.5 * Math.sin(o.time * 4);
+        g.circle(x, y, r * (1.35 + 0.1 * pulse)).fill({ color: col, alpha: 0.2 });
+        g.circle(x, y, r).fill(col);
+      } else {
+        g.circle(x, y, r).fill("#111b26").circle(x, y, r).stroke({ color: col, width: 4, alpha: 0.75 });
+      }
+      // Wrong colour arriving (an extra primary): a broken white ring.
+      const extra = tr.received[i]! & ~l.color;
+      if (extra) {
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + o.time;
+          g.arc(x, y, r + 7, a, a + 0.4).stroke({ color: "#ffffff", width: 3 });
+        }
+      }
+      drawSymbols(g, x, y, l.color, tr.received[i]!, s * 0.5, tr.lit[i]!, tr.lit[i] ? "#111b26" : col);
+    });
+
+    board.forEach((p, i) => {
+      const def = this.level.pieces[i]!;
+      // Ease the displayed angle forward toward the real one.
+      const target = targetAngle(p.rot);
+      let diff = (((target - this.angles[i]!) % Math.PI) + Math.PI) % Math.PI;
+      if (diff > Math.PI - 1e-3) diff = 0;
+      const step = Math.min(diff, Math.max(diff * Math.min(1, o.dt * 22), o.dt * 4));
+      this.angles[i] = diff < 0.01 ? target : this.angles[i]! + step;
+
+      const dragging = o.drag?.piece === i;
+      const c = dragging ? { x: o.drag!.x, y: o.drag!.y } : this.centre(p.x, p.y);
+      if (dragging) {
+        const home = this.centre(p.x, p.y);
+        g.roundRect(home.x - s * 0.4, home.y - s * 0.4, s * 0.8, s * 0.8, 10).stroke({ color: "#ffffff", alpha: 0.25, width: 2 });
+      }
+      drawPiece(g, c.x, c.y, s * (dragging ? 1.1 : 1), def.kind, def.mobility, this.angles[i]!);
+    });
+  }
+
+  private drawOver(board: Board, o: DrawOptions): void {
+    const g = this.over.clear();
+    const s = this.cell;
+    const pulse = 0.5 + 0.5 * Math.sin(o.time * 6);
+    if (o.drag) {
+      const cell = this.cellAt(o.drag.x, o.drag.y);
+      if (cell) {
+        const p = board[o.drag.piece]!;
+        const free = !(cell.x === p.x && cell.y === p.y) && isEmpty(this.level, board, cell.x, cell.y);
+        const { x, y } = this.centre(cell.x, cell.y);
+        g.roundRect(x - s / 2 + 3, y - s / 2 + 3, s - 6, s - 6, 8).stroke({ color: free ? C.ok : C.bad, width: 4, alpha: 0.8 });
+      }
+    }
+    if (o.hint) {
+      const p = board[o.hint.piece];
+      if (p) {
+        const a = this.centre(p.x, p.y);
+        g.roundRect(a.x - s / 2 + 2, a.y - s / 2 + 2, s - 4, s - 4, 10).stroke({ color: C.hint, width: 5, alpha: 0.5 + 0.5 * pulse });
+        if (o.hint.kind === "move") {
+          const b = this.centre(o.hint.x, o.hint.y);
+          g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: C.hint, width: 4, alpha: 0.6 });
+          g.roundRect(b.x - s / 2 + 6, b.y - s / 2 + 6, s - 12, s - 12, 10).stroke({ color: C.hint, width: 4, alpha: 0.5 + 0.5 * pulse });
+        }
+      }
+    }
+    if (o.hand) {
+      const { x, y } = this.centre(o.hand.x, o.hand.y);
+      const press = Math.max(0, Math.sin(o.time * 4));
+      drawHand(g, x + s * 0.18, y + s * 0.2 + press * 8, s);
+    }
+  }
+}
+
+function targetAngle(rot: 0 | 1): number {
+  // "/" runs bottom-left to top-right: -45 degrees in y-down screen space.
+  return rot === 0 ? -Math.PI / 4 : Math.PI / 4;
+}
+
+function isEmpty(level: Level, board: Board, x: number, y: number): boolean {
+  if (level.walls[y * level.width + x]) return false;
+  if (level.sources.some((s) => s.x === x && s.y === y) || level.lanterns.some((l) => l.x === x && l.y === y)) return false;
+  return !board.some((p) => p.x === x && p.y === y);
+}
+
+function drawPatternLine(g: Graphics, x1: number, y1: number, x2: number, y2: number, p: Color, time: number, cell: number): void {
+  const col = COLOR_HEX[p]!;
+  const w = Math.max(3, cell * 0.055);
+  if (p === RED) {
+    g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: col, width: w, cap: "round" });
+    return;
+  }
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  if (len < 1) return;
+  const ux = (x2 - x1) / len;
+  const uy = (y2 - y1) / len;
+  // Patterns are anchored to world position, so segments join seamlessly.
+  const along0 = x1 * Math.abs(ux) + y1 * Math.abs(uy);
+  if (p === GREEN) {
+    const period = Math.max(14, cell * 0.22);
+    const dash = period * 0.6;
+    const phase = (along0 + time * 20) % period;
+    for (let t = -phase; t < len; t += period) {
+      const a = Math.max(0, t);
+      const b = Math.min(len, t + dash);
+      if (b > a) g.moveTo(x1 + ux * a, y1 + uy * a).lineTo(x1 + ux * b, y1 + uy * b);
+    }
+    g.stroke({ color: col, width: w, cap: "butt" });
+  } else if (p === BLUE) {
+    const period = Math.max(10, cell * 0.14);
+    const phase = (along0 + time * 20) % period;
+    for (let t = period - phase; t < len; t += period) g.circle(x1 + ux * t, y1 + uy * t, w * 0.75);
+    g.fill(col);
+  }
+}
+
+/** Primary symbols (red triangle, green square, blue circle) for colour-blind players. */
+function drawSymbols(g: Graphics, x: number, y: number, want: Color, got: Color, size: number, filled: boolean, ink: string): void {
+  const parts = PRIMARIES.filter((p) => want & p);
+  const r = size * 0.11;
+  const gap = r * 2.6;
+  parts.forEach((p, i) => {
+    const sx = x + (i - (parts.length - 1) / 2) * gap;
+    const on = filled || (got & p) !== 0;
+    if (p === RED) g.poly([sx, y - r, sx + r, y + r * 0.8, sx - r, y + r * 0.8]);
+    else if (p === GREEN) g.rect(sx - r * 0.85, y - r * 0.85, r * 1.7, r * 1.7);
+    else g.circle(sx, y, r);
+    if (on) g.fill(ink);
+    else g.stroke({ color: ink, width: 2 });
+  });
+}
+
+function drawArrow(g: Graphics, x: number, y: number, dir: Dir, len: number, color: string): void {
+  const dx = [1, 0, -1, 0][dir]!;
+  const dy = [0, 1, 0, -1][dir]!;
+  const tipX = x + dx * len * 1.45;
+  const tipY = y + dy * len * 1.45;
+  const bx = x + dx * len * 0.9;
+  const by = y + dy * len * 0.9;
+  g.poly([tipX, tipY, bx - dy * len * 0.45, by + dx * len * 0.45, bx + dy * len * 0.45, by - dx * len * 0.45]).fill(color);
+}
+
+function drawPiece(g: Graphics, x: number, y: number, s: number, kind: "mirror" | "splitter", mobility: string, angle: number): void {
+  const t = s * 0.42;
+  if (mobility === "loose") {
+    g.roundRect(x - t, y - t, t * 2, t * 2, s * 0.12).fill(C.tileLoose).roundRect(x - t, y - t, t * 2, t * 2, s * 0.12).stroke({ color: "#8fb3d9", width: 3 });
+  } else if (mobility === "rotate") {
+    g.circle(x, y, t).fill(C.tileRotate).circle(x, y, t).stroke({ color: "#6f93b8", width: 3 });
+  } else {
+    g.rect(x - t, y - t, t * 2, t * 2).fill(C.fixed);
+    for (const [bx, by] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ])
+      g.circle(x + bx! * t * 0.72, y + by! * t * 0.72, s * 0.04).fill(C.bolt);
+  }
+  const h = s * 0.4;
+  const ex = Math.cos(angle) * h;
+  const ey = Math.sin(angle) * h;
+  if (kind === "mirror") {
+    g.moveTo(x - ex, y - ey).lineTo(x + ex, y + ey).stroke({ color: C.piece, width: s * 0.1, cap: "round" });
+  } else {
+    // Splitter: a thinner, glassy line with a diamond core.
+    g.moveTo(x - ex, y - ey).lineTo(x + ex, y + ey).stroke({ color: C.splitter, width: s * 0.06, cap: "round", alpha: 0.85 });
+    const d = s * 0.09;
+    g.poly([x, y - d, x + d, y, x, y + d, x - d, y]).fill(C.splitter);
+  }
+}
+
+function drawHand(g: Graphics, x: number, y: number, s: number): void {
+  const u = s * 0.12;
+  g.roundRect(x - u * 0.45, y - u * 1.6, u * 0.9, u * 2.2, u * 0.45).fill({ color: "#ffffff", alpha: 0.95 });
+  g.roundRect(x - u * 0.9, y, u * 2.2, u * 1.9, u * 0.6).fill({ color: "#ffffff", alpha: 0.95 });
+  g.roundRect(x - u * 0.45, y - u * 1.6, u * 0.9, u * 2.2, u * 0.45).stroke({ color: "#1a2a3a", width: 2 });
+  g.roundRect(x - u * 0.9, y, u * 2.2, u * 1.9, u * 0.6).stroke({ color: "#1a2a3a", width: 2 });
+}

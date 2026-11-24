@@ -5,6 +5,7 @@ function fakeDriver(opts: { rewardResult?: boolean; adThrows?: boolean } = {}) {
   const calls: string[] = [];
   const driver: PortalDriver = {
     name: "fake",
+    hasAds: true,
     init: async () => void calls.push("init"),
     loadingFinished: () => void calls.push("loadingFinished"),
     gameplayStart: () => void calls.push("gameplayStart"),

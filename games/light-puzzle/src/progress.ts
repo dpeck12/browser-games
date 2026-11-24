@@ -1,0 +1,57 @@
+import type { SafeStorage } from "@bg/core";
+
+/**
+ * Saved progress, kept small (well under the 1 MB portal limit). Attempts,
+ * hints and time per level stay on the device; the plan uses them to re-order
+ * levels after testing.
+ */
+export interface Progress {
+  /** Index of the furthest level the player may play. */
+  unlocked: number;
+  /** Fewest moves each solved level took, by level id. */
+  best: Record<string, number>;
+  /** Times each level was started, by level id. */
+  attempts: Record<string, number>;
+  /** Hints used per level id. */
+  hints: Record<string, number>;
+  /** Seconds spent playing each level id (rounded). */
+  seconds: Record<string, number>;
+}
+
+const KEY = "progress-v1";
+
+export function loadProgress(storage: SafeStorage): Progress {
+  const p = storage.get<Partial<Progress>>(KEY, {});
+  return {
+    unlocked: typeof p.unlocked === "number" ? p.unlocked : 0,
+    best: p.best ?? {},
+    attempts: p.attempts ?? {},
+    hints: p.hints ?? {},
+    seconds: p.seconds ?? {},
+  };
+}
+
+export function saveProgress(storage: SafeStorage, p: Progress): void {
+  storage.set(KEY, p);
+}
+
+export function recordAttempt(p: Progress, levelId: string): void {
+  p.attempts[levelId] = (p.attempts[levelId] ?? 0) + 1;
+}
+
+export function recordHint(p: Progress, levelId: string): void {
+  p.hints[levelId] = (p.hints[levelId] ?? 0) + 1;
+}
+
+export function recordTime(p: Progress, levelId: string, seconds: number): void {
+  p.seconds[levelId] = Math.round((p.seconds[levelId] ?? 0) + seconds);
+}
+
+/** Records a solve and unlocks the next level. Returns true if this beat the previous best. */
+export function recordSolve(p: Progress, levelId: string, moves: number, levelIndex: number, levelCount: number): boolean {
+  p.unlocked = Math.max(p.unlocked, Math.min(levelIndex + 1, levelCount - 1));
+  const prev = p.best[levelId];
+  if (prev !== undefined && prev <= moves) return false;
+  p.best[levelId] = moves;
+  return true;
+}

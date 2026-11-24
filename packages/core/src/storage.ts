@@ -5,13 +5,19 @@
  * localStorage can be missing or throw. Every access is wrapped, and the game
  * falls back to in-memory storage for the session.
  */
+/**
+ * The part of the Web Storage API save data needs. localStorage fits, and so
+ * do portal save modules with the same shape (CrazyGames' `SDK.data`).
+ */
+export type SaveBackend = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
 export class SafeStorage {
   private memory = new Map<string, string>();
-  private readonly backend: Storage | null;
+  private readonly backend: SaveBackend | null;
 
   constructor(
     private readonly namespace: string,
-    backend?: Storage | null,
+    backend?: SaveBackend | null,
   ) {
     this.backend = backend === undefined ? detectLocalStorage() : backend;
   }

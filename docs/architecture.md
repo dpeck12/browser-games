@@ -31,7 +31,17 @@ Packages are TypeScript source consumed directly by Vite (no separate build step
 
 **Load the game before the ads.** Start the portal SDK in parallel with the game and enable play when it's ready; waiting for the SDK first delayed the first frame from about 3 s to 13 s on a throttled phone connection, because the SDK pulls in the ad stack.
 
-**One portal interface.** `VITE_PORTAL=poki` (via `npm run build:poki`) switches the driver. Adding CrazyGames later means one new driver, not changes in five games.
+**One portal interface.** Each game has a build mode per portal (`npm run build:poki`, `build:crazygames`, `build:gamedistribution`, `build:itch`), which sets `VITE_PORTAL` from the game's `.env.<portal>` file. Vite turns that into a constant, so each bundle contains only its own portal's driver and SDK address; portals reject builds that reference other portals or outside domains. Differences between portals live in the drivers, not the games:
+
+| Portal call | Poki | CrazyGames | GameDistribution | itch.io |
+|---|---|---|---|---|
+| `playBreak()` (Play tap) | nothing | nothing | mandatory pre-roll | nothing |
+| `commercialBreak()` | `commercialBreak` | `requestAd("midgame")` | `showAd("interstitial")` | nothing |
+| `rewardedBreak()` | `rewardedBreak` | `requestAd("rewarded")`, true on `adFinished` | `showAd("rewarded")`, true on `SDK_REWARDED_WATCH_COMPLETE` | no ad, always true (`hasAds` false) |
+| `saveBackend()` | localStorage | SDK Data module | none: session-only saves in memory (we assume its data rule bans local saves) | localStorage |
+| `onPortalMute` hook | none | `settings.muteAudio` | none | none |
+
+Games call `game.useSaveBackend(portal.saveBackend())` after `portal.init()` and before the first scene. GameDistribution needs a game id in `.env.gamedistribution` (`VITE_GD_GAME_ID`, public).
 
 ## Performance budgets (phones)
 

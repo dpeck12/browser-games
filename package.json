@@ -12,6 +12,11 @@
     "dev:one-touch": "npm run dev -w games/one-touch",
     "dev:territory": "npm run dev -w games/territory",
     "dev:demolition": "npm run dev -w games/demolition",
+    "dev:orbit-arcade": "npm run dev -w games/orbit-arcade",
+    "dev:light-puzzle": "npm run dev -w games/light-puzzle",
+    "dev:merge-dock": "npm run dev -w games/merge-dock",
+    "dev:ring-defense": "npm run dev -w games/ring-defense",
+    "dev:idle-colony": "npm run dev -w games/idle-colony",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run"

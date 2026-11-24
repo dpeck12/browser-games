@@ -6,6 +6,7 @@ import type { PortalDriver } from "./guarded";
  */
 export class LocalDriver implements PortalDriver {
   readonly name = "local";
+  readonly hasAds = true;
 
   constructor(
     private readonly adMs = 800,

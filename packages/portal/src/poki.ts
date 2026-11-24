@@ -1,4 +1,5 @@
 import type { PortalDriver } from "./guarded";
+import { loadScript } from "./script";
 
 /**
  * Poki SDK driver. API per Poki's HTML5 SDK guide
@@ -26,6 +27,7 @@ declare global {
 
 export class PokiDriver implements PortalDriver {
   readonly name = "poki";
+  readonly hasAds = true;
 
   async init(): Promise<void> {
     if (!window.PokiSDK) await loadScript(POKI_SDK_URL);
@@ -58,15 +60,4 @@ export class PokiDriver implements PortalDriver {
   private sdk(): PokiSDK | undefined {
     return window.PokiSDK;
   }
-}
-
-function loadScript(src: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const el = document.createElement("script");
-    el.src = src;
-    el.async = true;
-    el.onload = () => resolve();
-    el.onerror = () => reject(new Error(`Failed to load ${src}`));
-    document.head.appendChild(el);
-  });
 }
