@@ -348,7 +348,13 @@ export class PlayScene extends Scene {
       g.roundRect(24, 96, 160, 12, 6).fill({ color: "#000000", alpha: 0.3 });
       g.roundRect(24, 96, Math.max(4, 160 * (this.run.car.boosterFuel / 3)), 12, 6).fill("#ffb02e");
     }
+    if (this.mode === "driving" && this.hint.visible) {
+      // Fade the control hint out over the first few seconds of driving.
+      this.hint.alpha = Math.max(0, 1 - this.modeTime / 3);
+      if (this.hint.alpha === 0) this.hint.visible = false;
+    }
     if (this.mode === "ready") {
+      this.hint.alpha = 1;
       // Show the two touch zones until the first press.
       const w = this.game.viewWidth;
       const h = this.game.designHeight;
