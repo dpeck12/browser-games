@@ -1,0 +1,346 @@
+import { FixedStep, Rng, Scene, type Game } from "@bg/core";
+import type { Opponent } from "@bg/ai";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
+import { ArenaView } from "./render";
+import { ACTIONS, RIVALS, createRivalAI, observe } from "./sim/ai";
+import { Match, type Action } from "./sim/match";
+
+/**
+ * intro      rival card, tap to fight (first input → gameplayStart)
+ * banner     "Round N" / "Fight!" for a moment, physics frozen
+ * fighting   round in progress
+ * decided    round won; physics plays the fall out, banner shows how
+ * matchOver  victory/defeat overlay; tap continues (ad break here)
+ * paused     paused overlay
+ * busy       waiting on an ad
+ */
+type Mode = "intro" | "banner" | "fighting" | "decided" | "matchOver" | "paused" | "busy";
+
+const PLAYER_COLOR = "#4a90d9";
+/** Hold longer than this (without a swing in progress) to brace. */
+const BRACE_HOLD_S = 0.2;
+const BANNER_S = 1.1;
+
+const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
+const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
+  fill: "#ffffff",
+  fontFamily: FONT,
+  fontSize: size,
+  fontWeight: "800",
+  stroke: { color: "#2b1d4a", width: 6 },
+  ...extra,
+});
+
+interface Progress {
+  rival: number;
+  wins: number;
+}
+
+export interface PlayOptions {
+  /** Dev: start at this rival (0-based). */
+  startRival?: number;
+  /** Dev: the player's knight is driven by the hardest AI. */
+  autoplay?: boolean;
+}
+
+export class PlayScene extends Scene {
+  private readonly fixed = new FixedStep();
+  private readonly view: ArenaView;
+  private readonly rng = new Rng(Date.now() >>> 0);
+  private match = new Match();
+  private rivalIndex: number;
+  private rival!: Opponent;
+  private autopilot: Opponent | null = null;
+  private progress: Progress;
+  private mode: Mode = "intro";
+  private modeTime = 0;
+  private time = 0;
+  private sdkReady = false;
+  private pressOnButton = false;
+  private queuedSwing = false;
+  private pauseRect = { x: 0, y: 18, w: 54, h: 54 };
+  private resumeTo: Mode = "fighting";
+
+  private readonly hud = new Container();
+  private readonly nameLeft = new Text({ text: "You", style: style(26) });
+  private readonly nameRight = new Text({ text: "", style: style(26) });
+  private readonly bars = new Graphics();
+  private readonly pauseButton = new Graphics();
+  private readonly banner = new Text({ text: "", style: style(84) });
+  private readonly hint = new Text({ text: "", style: style(30, { fontWeight: "700" }) });
+  private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: style(64) });
+  private readonly overlayBody = new Text({ text: "", style: style(30, { fontWeight: "600", align: "center" }) });
+  private readonly overlayPrompt = new Text({ text: "", style: style(34, { fill: "#ffe066" }) });
+
+  private readonly onVisibility = () => {
+    if (document.hidden && (this.mode === "fighting" || this.mode === "banner")) this.pause();
+  };
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    private readonly options: PlayOptions = {},
+  ) {
+    super(game);
+    this.progress = game.storage.get<Progress>("progress-v1", { rival: 0, wins: 0 });
+    this.rivalIndex = clampRival(options.startRival ?? this.progress.rival);
+    this.view = new ArenaView(game.designHeight);
+    this.buildHud();
+    this.root.addChild(this.view.root, this.hud, this.overlay);
+  }
+
+  override enter(): void {
+    document.addEventListener("visibilitychange", this.onVisibility);
+    this.startMatch();
+  }
+
+  override exit(): void {
+    document.removeEventListener("visibilitychange", this.onVisibility);
+  }
+
+  markReady(): void {
+    this.sdkReady = true;
+    if (this.mode === "intro") this.overlayPrompt.text = "Tap to fight";
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    this.modeTime += dt;
+    const input = this.game.input;
+    if (this.game.blocked && (this.mode === "fighting" || this.mode === "banner")) this.pause();
+
+    if (input.pressed) this.pressOnButton = this.pointerOnPauseButton();
+    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnButton);
+    const tap = input.pressed && !this.pressOnButton;
+
+    switch (this.mode) {
+      case "intro":
+        if (this.sdkReady && (tap || this.options.autoplay)) {
+          this.overlay.visible = false;
+          this.portal.gameplayStart();
+          this.showBanner(`Round ${this.match.round}`);
+        }
+        break;
+
+      case "banner":
+        if (pausePressed) return this.pause();
+        if (this.modeTime > BANNER_S) {
+          this.setMode("fighting");
+          this.banner.visible = false;
+        } else if (this.modeTime > BANNER_S * 0.55) {
+          this.banner.text = "Fight!";
+        }
+        break;
+
+      case "fighting":
+      case "decided":
+        if (pausePressed && this.mode === "fighting") return this.pause();
+        if (tap && this.mode === "fighting") this.queuedSwing = true;
+        this.fixed.advance(dt, (step) => this.stepMatch(step));
+        if (this.mode === "fighting" && this.match.result) this.onRoundDecided();
+        if (this.mode === "decided" && this.match.roundFinished) this.afterRound();
+        break;
+
+      case "matchOver":
+        if (tap || (this.options.autoplay && this.modeTime > 2)) void this.continueAfterMatch();
+        break;
+
+      case "paused":
+        if (tap || pausePressed) void this.resume();
+        break;
+
+      case "busy":
+        break;
+    }
+
+    this.view.draw(this.match, [PLAYER_COLOR, RIVALS[this.rivalIndex]!.color], dt);
+    this.updateHud();
+  }
+
+  // --- flow ------------------------------------------------------------------
+
+  private startMatch(): void {
+    const rival = RIVALS[this.rivalIndex]!;
+    this.match = new Match();
+    this.rival = createRivalAI(rival, this.rng.fork());
+    this.autopilot = this.options.autoplay ? createRivalAI(RIVALS[RIVALS.length - 1]!, this.rng.fork()) : null;
+    this.nameRight.text = rival.name;
+    this.showOverlay(
+      `${rival.name}`,
+      `Rival ${this.rivalIndex + 1} of ${RIVALS.length}\n“${rival.motto}”`,
+      this.sdkReady ? "Tap to fight" : "Loading…",
+    );
+    this.hint.text = "Tap to swing · hold to brace";
+    this.hint.visible = true;
+    this.setMode("intro");
+  }
+
+  private stepMatch(dt: number): void {
+    const input = this.game.input;
+    let player: Action = "idle";
+    if (this.autopilot) {
+      player = ACTIONS[this.autopilot.act(observe(this.match, 0))]!;
+    } else if (this.mode === "fighting" && !this.pressOnButton) {
+      // A tap is a one-frame flag but steps run at a fixed 60 Hz, so taps are
+      // queued per frame and consumed by exactly one step (none lost on 144 Hz
+      // screens, none doubled on slow ones).
+      if (this.queuedSwing) player = "swing";
+      else if (input.held && input.holdTime > BRACE_HOLD_S) player = "brace";
+    }
+    this.queuedSwing = false;
+    const rival = ACTIONS[this.rival.act(observe(this.match, 1))]!;
+    this.match.step(dt, [player, rival]);
+  }
+
+  private onRoundDecided(): void {
+    const r = this.match.result!;
+    const youWon = r.winner === 0;
+    const how = r.how === "ringout" ? "Ring out!" : r.how === "knockdown" ? "Knockout!" : "Time!";
+    this.banner.text = how;
+    this.banner.style.fill = youWon ? "#ffe066" : "#ff8f8f";
+    this.banner.visible = true;
+    this.hint.visible = false;
+    this.setMode("decided");
+  }
+
+  private afterRound(): void {
+    this.banner.visible = false;
+    this.banner.style.fill = "#ffffff";
+    const winner = this.match.winner;
+    if (winner === null) {
+      this.match.nextRound();
+      this.showBanner(`Round ${this.match.round}`);
+      return;
+    }
+    this.portal.gameplayStop();
+    const rival = RIVALS[this.rivalIndex]!;
+    const [you, them] = this.match.score;
+    if (winner === 0) {
+      this.progress.wins++;
+      const last = this.rivalIndex === RIVALS.length - 1;
+      this.progress.rival = last ? this.rivalIndex : this.rivalIndex + 1;
+      this.game.storage.set("progress-v1", this.progress);
+      this.showOverlay(
+        last ? "Champion!" : "Victory!",
+        `You beat ${rival.name} ${you}–${them}`,
+        last ? "Tap to defend your title" : `Tap to face ${RIVALS[this.rivalIndex + 1]!.name}`,
+      );
+    } else {
+      this.showOverlay("Flattened!", `${rival.name} wins ${them}–${you}`, "Tap for a rematch");
+    }
+    this.setMode("matchOver");
+  }
+
+  private async continueAfterMatch(): Promise<void> {
+    const won = this.match.winner === 0;
+    this.setMode("busy");
+    await this.portal.commercialBreak();
+    if (won && this.rivalIndex < RIVALS.length - 1) this.rivalIndex++;
+    this.startMatch();
+  }
+
+  private showBanner(text: string): void {
+    this.banner.text = text;
+    this.banner.visible = true;
+    this.fixed.reset();
+    this.setMode("banner");
+  }
+
+  private pause(): void {
+    if (this.mode !== "fighting" && this.mode !== "banner") return;
+    this.resumeTo = this.mode;
+    this.portal.gameplayStop();
+    this.showOverlay("Paused", `vs ${RIVALS[this.rivalIndex]!.name}`, "Tap to resume");
+    this.setMode("paused");
+  }
+
+  private async resume(): Promise<void> {
+    this.setMode("busy");
+    this.overlay.visible = false;
+    await this.portal.commercialBreak();
+    this.fixed.reset();
+    this.portal.gameplayStart();
+    this.setMode(this.resumeTo);
+  }
+
+  private setMode(mode: Mode): void {
+    this.mode = mode;
+    this.modeTime = 0;
+  }
+
+  // --- HUD ---------------------------------------------------------------------
+
+  private buildHud(): void {
+    this.nameLeft.position.set(24, 16);
+    this.nameRight.anchor.set(1, 0);
+    this.banner.anchor.set(0.5);
+    this.banner.visible = false;
+    this.hint.anchor.set(0.5);
+    this.hud.addChild(this.bars, this.nameLeft, this.nameRight, this.pauseButton, this.banner, this.hint);
+    for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
+    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.overlayPrompt);
+  }
+
+  override resize(): void {
+    const w = this.game.viewWidth;
+    const h = this.game.designHeight;
+    this.view.setViewWidth(w);
+    const b = (this.pauseRect = { x: w - 74, y: 18, w: 54, h: 54 });
+    this.pauseButton
+      .clear()
+      .roundRect(b.x, b.y, b.w, b.h, 12)
+      .fill({ color: "#000000", alpha: 0.3 })
+      .rect(b.x + 17, b.y + 14, 7, 26)
+      .rect(b.x + 30, b.y + 14, 7, 26)
+      .fill("#ffffff");
+    this.nameRight.position.set(b.x - 20, 16);
+    this.banner.position.set(w / 2, h * 0.32);
+    this.hint.position.set(w / 2, h * 0.9);
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#140c24", alpha: 0.72 });
+    this.overlayTitle.position.set(w / 2, h * 0.3);
+    this.overlayBody.position.set(w / 2, h * 0.5);
+    this.overlayPrompt.position.set(w / 2, h * 0.74);
+  }
+
+  private showOverlay(title: string, body: string, prompt: string): void {
+    this.overlayTitle.text = title;
+    this.overlayBody.text = body;
+    this.overlayPrompt.text = prompt;
+    this.overlay.visible = true;
+  }
+
+  private updateHud(): void {
+    const w = this.game.viewWidth;
+    const [you, them] = this.match.fighters;
+    const barW = Math.min(360, w * 0.3);
+    const g = this.bars.clear();
+    // Balance bars: drain on hits, refill over time.
+    const drawBar = (x: number, value: number, color: string, alignRight: boolean) => {
+      g.roundRect(x, 58, barW, 14, 7).fill({ color: "#000000", alpha: 0.35 });
+      const fillW = Math.max(6, barW * value);
+      g.roundRect(alignRight ? x + barW - fillW : x, 58, fillW, 14, 7).fill(value < 0.3 ? "#ff6b6b" : color);
+    };
+    drawBar(24, you.balance, PLAYER_COLOR, false);
+    drawBar(this.pauseRect.x - 20 - barW, them.balance, RIVALS[this.rivalIndex]!.color, true);
+    // Round pips.
+    for (let i = 0; i < 2; i++) {
+      g.circle(w / 2 - 50 - i * 26, 40, 9).fill(i < this.match.score[0] ? "#ffe066" : "#00000055");
+      g.circle(w / 2 + 50 + i * 26, 40, 9).fill(i < this.match.score[1] ? "#ffe066" : "#00000055");
+    }
+    if (this.hint.visible) this.hint.alpha = this.mode === "fighting" ? Math.max(0, 1 - this.modeTime / 6) : 0.85;
+    if (this.overlay.visible) this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+  }
+
+  private pointerOnPauseButton(): boolean {
+    const p = this.game.toDesign(this.game.input.pointer.x, this.game.input.pointer.y);
+    const b = this.pauseRect;
+    return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+  }
+}
+
+function clampRival(i: number): number {
+  return Math.max(0, Math.min(RIVALS.length - 1, Math.floor(i)));
+}
