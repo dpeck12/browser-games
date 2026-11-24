@@ -11,7 +11,10 @@ const game = new Game({
   background: "#7ec8e3",
   fit: "expand",
   orientation: "landscape",
-  actionKeys: ["Space", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "KeyD", "KeyA"],
+  // No action keys: `input.held` must mean a finger/mouse press only, so its
+  // screen side picks gas or brake. Keys are read individually in PlayScene.
+  // (Listing ←/A here made them count as a press on the right side = gas.)
+  actionKeys: [],
 });
 const portal = createPortal({
   onAdStart: () => (game.paused = true),
