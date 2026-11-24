@@ -40,11 +40,11 @@ export const TUNING = {
   /** First hazard: after this many seconds, slow, on a ring the ship isn't on. */
   firstSpawnAt: 1.8,
   /** Seconds between spawns at the start and at full difficulty. */
-  spawnGapStart: 2.2,
+  spawnGapStart: 2.0,
   spawnGapEnd: 0.9,
   /** Run time (s) at which difficulty is at its maximum. */
   rampTime: 90,
-  maxHazardsStart: 2,
+  maxHazardsStart: 3,
   maxHazardsEnd: 6,
   /** Never spawn closer than this (rad) to the ship on the ship's own ring. */
   spawnClearance: 1.2,

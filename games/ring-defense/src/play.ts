@@ -15,6 +15,7 @@ import {
   initialState,
   startWave,
   stepBattle,
+  upgrade,
   type BattleState,
   type EnemyKind,
   type TowerKind,
@@ -394,12 +395,20 @@ export class PlayScene extends Scene {
     for (let i = 0; i < TUNING.slots; i++) {
       const sp = this.view.slotScreen(this.state, i);
       const d = Math.hypot(p.x - sp.x, p.y - sp.y);
-      if (d < bestD && this.state.towers[i] === null) {
+      if (d < bestD) {
         bestD = d;
         best = i;
       }
     }
-    this.selected = best;
+    if (best < 0) {
+      this.selected = -1;
+    } else if (this.state.towers[best] === null) {
+      this.selected = best;
+    } else {
+      // Tapping a standing tower upgrades it (between waves, if affordable).
+      this.selected = -1;
+      if (this.mode === "build" && upgrade(this.state, best)) this.saveRun();
+    }
   }
 
   private buildSelected(kind: TowerKind): void {

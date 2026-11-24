@@ -407,12 +407,15 @@ export class PlayScene extends Scene {
   private startGameplay(): void {
     if (this.gameplayOn) return;
     this.gameplayOn = true;
+    // Quiet background drone. A placeholder until the music is chosen by ear.
+    this.audio.setLoop("music", "sine", 110, 0.035);
     this.portal.gameplayStart();
   }
 
   private stopGameplay(): void {
     if (!this.gameplayOn) return;
     this.gameplayOn = false;
+    this.audio.stopLoop("music");
     this.portal.gameplayStop();
   }
 

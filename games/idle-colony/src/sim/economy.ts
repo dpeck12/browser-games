@@ -25,7 +25,7 @@ export const TUNING = {
     { id: "drone", name: "Drone", baseCost: 10, growth: 1.15, rate: 0.5 },
     { id: "smelter", name: "Smelter", baseCost: 150, growth: 1.15, rate: 8 },
     { id: "habitat", name: "Habitat", baseCost: 2_500, growth: 1.12, rate: 150 },
-    { id: "drill", name: "Deep Drill", baseCost: 40_000, growth: 1.08, rate: 2_800 },
+    { id: "drill", name: "Deep Drill", baseCost: 30_000, growth: 1.08, rate: 2_800 },
   ] satisfies BuildingDef[],
   /** Ore in the first rock. Once it is all mined the colony can launch. */
   rockSize: 460_000_000,

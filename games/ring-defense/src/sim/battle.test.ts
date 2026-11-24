@@ -3,8 +3,12 @@ import {
   TUNING,
   angleDiff,
   build,
+  canUpgrade,
   grantReward,
   initialState,
+  levelDamage,
+  upgrade,
+  upgradeCost,
   inArc,
   startWave,
   stepBattle,
@@ -140,5 +144,40 @@ describe("battle", () => {
   it("angleDiff wraps", () => {
     expect(angleDiff(0.1, Math.PI * 2 - 0.1)).toBeCloseTo(0.2);
     expect(angleDiff(-3, 3)).toBeCloseTo(Math.PI * 2 - 6);
+  });
+
+  it("upgrades a standing tower between waves, paying gold and raising its level", () => {
+    const s = initialState();
+    s.gold = 500;
+    const cost = upgradeCost(s, 0);
+    expect(upgrade(s, 0)).toBe(true);
+    expect(s.levels[0]).toBe(2);
+    expect(s.gold).toBe(500 - cost);
+    expect(s.goldSpent).toBe(cost);
+  });
+
+  it("does not upgrade an empty slot, a maxed tower, or anything during a wave", () => {
+    const s = initialState();
+    s.gold = 10_000;
+    expect(upgrade(s, 1)).toBe(false); // empty slot
+    while (upgrade(s, 0)) { /* raise to the cap */ }
+    expect(s.levels[0]).toBe(TUNING.upgrade.maxLevel);
+    expect(canUpgrade(s, 0)).toBe(false);
+    s.phase = "wave";
+    s.levels[0] = 1;
+    expect(canUpgrade(s, 0)).toBe(false);
+  });
+
+  it("scales damage with level", () => {
+    expect(levelDamage(1)).toBe(1);
+    expect(levelDamage(TUNING.upgrade.maxLevel)).toBeCloseTo(1 + (TUNING.upgrade.maxLevel - 1) * TUNING.upgrade.damagePerLevel);
+  });
+
+  it("a newly built tower starts at level 1", () => {
+    const s = initialState();
+    s.gold = 500;
+    s.levels[2] = 3;
+    expect(build(s, 2, "frost")).toBe(true);
+    expect(s.levels[2]).toBe(1);
   });
 });

@@ -31,7 +31,7 @@ export const TUNING = {
   laneJitter: 0.07,
   slowFactor: 0.45,
   /** Enemy hit points grow by this fraction per wave (wave 1 = base). */
-  hpPerWave: 0.06,
+  hpPerWave: 0.3,
   effectLife: 0.22,
   towers: {
     cannon: { cost: 50, damage: 30, reload: 1.1, range: 230, arc: 0.6, splash: 40, slow: 0, chain: 0 },
@@ -40,6 +40,8 @@ export const TUNING = {
   },
   /** Bolt jumps to the next enemy within this distance. */
   chainRange: 80,
+  /** Upgrades: up to maxLevel; each level adds damagePerLevel of base damage. */
+  upgrade: { maxLevel: 3, costFactor: 0.75, damagePerLevel: 0.5 },
   enemies: {
     grunt: { hp: 32, speed: 36, armor: 0, damage: 1, bounty: 6, radius: 11 },
     runner: { hp: 15, speed: 68, armor: 0, damage: 1, bounty: 4, radius: 8 },
@@ -105,6 +107,8 @@ export interface BattleState {
   /** Ring rotation in radians. Slot i faces ring + i * 60 degrees. */
   ring: number;
   towers: (TowerKind | null)[];
+  /** Upgrade level per slot (1 = base). Only meaningful where a tower stands. */
+  levels: number[];
   cooldowns: number[];
   enemies: Enemy[];
   queue: Spawn[];
@@ -125,6 +129,7 @@ export function initialState(): BattleState {
     keep: TUNING.keepHp,
     ring: 0,
     towers,
+    levels: new Array(TUNING.slots).fill(1),
     cooldowns: new Array(TUNING.slots).fill(0),
     enemies: [],
     queue: [],
@@ -166,10 +171,40 @@ export function build(s: BattleState, slot: number, kind: TowerKind): boolean {
   if (!canBuild(s, slot, kind)) return false;
   const cost = TUNING.towers[kind].cost;
   s.towers[slot] = kind;
+  s.levels[slot] = 1;
   s.gold -= cost;
   s.goldSpent += cost;
   return true;
 }
+
+/** Gold to go from the slot's current level to the next. */
+export function upgradeCost(s: BattleState, slot: number): number {
+  const kind = s.towers[slot];
+  if (!kind) return Infinity;
+  return Math.round(TUNING.towers[kind].cost * TUNING.upgrade.costFactor * s.levels[slot]!);
+}
+
+export function canUpgrade(s: BattleState, slot: number): boolean {
+  return (
+    s.phase === "build" &&
+    s.towers[slot] !== null &&
+    s.levels[slot]! < TUNING.upgrade.maxLevel &&
+    s.gold >= upgradeCost(s, slot)
+  );
+}
+
+/** Spend gold to raise a tower one level, between waves only. */
+export function upgrade(s: BattleState, slot: number): boolean {
+  if (!canUpgrade(s, slot)) return false;
+  const cost = upgradeCost(s, slot);
+  s.levels[slot] = s.levels[slot]! + 1;
+  s.gold -= cost;
+  s.goldSpent += cost;
+  return true;
+}
+
+/** Damage multiplier for a tower at this level. */
+export const levelDamage = (level: number): number => 1 + (level - 1) * TUNING.upgrade.damagePerLevel;
 
 /** Reward ad: extra gold, once per map, only between waves. */
 export function grantReward(s: BattleState): boolean {
@@ -306,6 +341,7 @@ function hit(e: Enemy, damage: number): void {
 
 function fire(s: BattleState, slot: number, kind: TowerKind, target: Enemy): void {
   const def = TUNING.towers[kind];
+  const damage = def.damage * levelDamage(s.levels[slot]!);
   const from = slotPos(s, slot);
   const tp = enemyPos(target);
   s.effects.push({ kind, x1: from.x, y1: from.y, x2: tp.x, y2: tp.y, age: 0 });
@@ -313,13 +349,13 @@ function fire(s: BattleState, slot: number, kind: TowerKind, target: Enemy): voi
     for (const e of s.enemies) {
       if (e.hp <= 0) continue;
       const p = enemyPos(e);
-      if (e === target || Math.hypot(p.x - tp.x, p.y - tp.y) <= def.splash) hit(e, def.damage);
+      if (e === target || Math.hypot(p.x - tp.x, p.y - tp.y) <= def.splash) hit(e, damage);
     }
   } else if (kind === "frost") {
-    hit(target, def.damage);
+    hit(target, damage);
     target.slow = def.slow;
   } else {
-    hit(target, def.damage);
+    hit(target, damage);
     const struck = new Set<Enemy>([target]);
     let last = target;
     for (let j = 1; j < def.chain; j++) {
@@ -338,7 +374,7 @@ function fire(s: BattleState, slot: number, kind: TowerKind, target: Enemy): voi
       if (!next) break;
       const np = enemyPos(next);
       s.effects.push({ kind, x1: lp.x, y1: lp.y, x2: np.x, y2: np.y, age: 0 });
-      hit(next, def.damage);
+      hit(next, damage);
       struck.add(next);
       last = next;
     }

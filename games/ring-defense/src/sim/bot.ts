@@ -3,6 +3,8 @@ import {
   angleDiff,
   build,
   initialState,
+  canUpgrade,
+  upgrade,
   startWave,
   stepBattle,
   type BattleState,
@@ -44,12 +46,21 @@ export function botTurn(s: BattleState, dt: number): number {
   return Math.max(-max, Math.min(max, bestD));
 }
 
-/** Buy towers in BOT_BUILD_ORDER while the next one is affordable. */
+/** Buy towers in BOT_BUILD_ORDER while the next one is affordable, then spend the rest on upgrades. */
 export function botBuild(s: BattleState): void {
   for (let i = 1; i < TUNING.slots; i++) {
     if (s.towers[i] !== null) continue;
     const kind = BOT_BUILD_ORDER[i - 1]!;
-    if (!build(s, i, kind)) return;
+    if (!build(s, i, kind)) break;
+  }
+  // Upgrade the lowest-level tower first, as long as it is affordable.
+  for (;;) {
+    let pick = -1;
+    for (let i = 0; i < TUNING.slots; i++) {
+      if (!canUpgrade(s, i)) continue;
+      if (pick < 0 || s.levels[i]! < s.levels[pick]!) pick = i;
+    }
+    if (pick < 0 || !upgrade(s, pick)) break;
   }
 }
 

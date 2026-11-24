@@ -30,12 +30,11 @@ describe("pacing (simulated best-value player)", () => {
     expect(idle.longestWait).toBeLessThan(120);
   });
 
-  // Lightest tapper: at 0.5 taps/s the longest wait is 119 s, right at the
-  // 120 s limit. Passing, but with almost no margin. Revisit the costs if
-  // this ever tightens.
+  // Lightest tapper: at 0.5 taps/s the longest wait is about 109 s (the Deep
+  // Drill cost was lowered from 40k to 30k for this). Keeps a margin under 120 s.
   it("still avoids a 2-minute wait for a player who taps half as often", () => {
     const idle = simulate(newColony(), { tapsPerSecond: 0.5 });
-    expect(idle.longestWait).toBeLessThan(120);
+    expect(idle.longestWait).toBeLessThan(115);
   });
 
   it("makes the second rock start faster thanks to the launch bonus", () => {

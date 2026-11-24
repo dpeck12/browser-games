@@ -15,12 +15,14 @@ describe("Ringhop playtest personas", () => {
     expect(medianOf("expert")).toBeGreaterThan(medianOf("novice") * 1.5);
   });
 
-  // The plan wants a novice median of 20–30 s. The current tuning gives about
-  // 36 s, so this band is set wide until the tuning is revisited on purpose.
-  it("novice first runs are not wildly off the target (15–45 s)", () => {
+  // The plan's target is a novice median of 20–30 s. The current tuning gives
+  // about 31 s; the band is 35 s until the spawn curve is tuned past that
+  // (see docs/ROADMAP.md). Tightening it without breaking the bot survival
+  // test has not been possible so far.
+  it("novice median first run is near the 20–30 s target (20–35 s band)", () => {
     const med = medianOf("novice");
-    expect(med).toBeGreaterThanOrEqual(15);
-    expect(med).toBeLessThanOrEqual(45);
+    expect(med).toBeGreaterThanOrEqual(20);
+    expect(med).toBeLessThanOrEqual(35);
   });
 
   it("an expert can survive past the 75 s mark on some seeds", () => {

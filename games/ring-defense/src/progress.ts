@@ -8,6 +8,8 @@ export interface SavedRun {
   keep: number;
   ring: number;
   towers: (TowerKind | null)[];
+  /** Optional for saves made before upgrades existed; missing means all level 1. */
+  levels?: number[];
   goldSpent: number;
   rewardUsed: boolean;
 }
@@ -54,6 +56,7 @@ export function snapshotRun(s: BattleState): SavedRun {
     keep: s.keep,
     ring: s.ring,
     towers: [...s.towers],
+    levels: [...s.levels],
     goldSpent: s.goldSpent,
     rewardUsed: s.rewardUsed,
   };
@@ -67,6 +70,7 @@ export function restoreRun(run: SavedRun): BattleState {
   s.keep = run.keep;
   s.ring = run.ring;
   s.towers = [...run.towers];
+  if (run.levels) s.levels = [...run.levels];
   s.goldSpent = run.goldSpent;
   s.rewardUsed = run.rewardUsed;
   return s;
@@ -94,6 +98,10 @@ function validRun(r: unknown): r is SavedRun {
     typeof run.ring === "number" &&
     Array.isArray(run.towers) &&
     run.towers.length === TUNING.slots &&
-    run.towers.every((t) => t === null || TOWER_KINDS.includes(t))
+    run.towers.every((t) => t === null || TOWER_KINDS.includes(t)) &&
+    (run.levels === undefined ||
+      (Array.isArray(run.levels) &&
+        run.levels.length === TUNING.slots &&
+        run.levels.every((l) => Number.isInteger(l) && l >= 1 && l <= TUNING.upgrade.maxLevel)))
   );
 }
