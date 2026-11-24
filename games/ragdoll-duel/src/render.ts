@@ -60,6 +60,8 @@ export class ArenaView {
   private readonly rng = new Rng(7);
   private viewWidth = ARENA_WIDTH;
   private shake = 0;
+  /** Word pop-ups and screen shake on hits (off for the store thumbnail, which must have no text). */
+  showPopups = true;
 
   constructor(private readonly height: number) {
     this.arena.addChild(this.ground, this.knights, this.effects, this.popupLayer);
@@ -86,6 +88,11 @@ export class ArenaView {
     const g = this.knights.clear();
     match.fighters.forEach((f, i) => this.drawKnight(g, f, colors[i]!));
     this.updateEffects(dt);
+  }
+
+  /** Where a world point (metres) appears in this view's design coordinates. */
+  toView(xm: number, ym: number): { x: number; y: number } {
+    return { x: this.arena.x + toPixels(xm) * this.arena.scale.x, y: this.arena.y + toPixels(ym) * this.arena.scale.y };
   }
 
   // --- backdrop ------------------------------------------------------------
@@ -193,6 +200,7 @@ export class ArenaView {
         life: this.rng.range(0.8, 1.5),
       });
     }
+    if (!this.showPopups) return;
     const word = e.blocked ? "BLOCK" : e.head ? this.rng.pick(["BONK!", "CLONK!", "DONG!"]) : this.rng.pick(["THWAP!", "FWUMP!", "WHAP!"]);
     const text = new Text({
       text: word,
