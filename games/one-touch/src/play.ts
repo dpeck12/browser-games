@@ -1,0 +1,305 @@
+import { FixedStep, Scene, type Game } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
+import { LEVELS } from "./levels";
+import { loadProgress, recordAttempt, recordCrash, recordFinish, saveProgress, type Progress } from "./progress";
+import { WorldView } from "./render";
+import { initialState, stepFlight, type FlightState } from "./sim/flight";
+import type { Level } from "./sim/types";
+
+/**
+ * ready     kite hovers at the start, waiting for the first press
+ * flying    simulation running
+ * crashed   short pause showing the crash, then back to ready
+ * complete  level clear overlay, tap to continue (ad break here)
+ * paused    paused overlay, tap to resume
+ * resuming  after a pause: frozen in place until the player presses again
+ * busy      waiting on an ad; ignores input
+ */
+type Mode = "ready" | "flying" | "crashed" | "complete" | "paused" | "resuming" | "busy";
+
+const CRASH_PAUSE_S = 0.6;
+const PAUSE_BUTTON = { x: 1280 - 74, y: 18, w: 54, h: 54 };
+
+const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
+const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
+  fill: "#ffffff",
+  fontFamily: FONT,
+  fontSize: size,
+  fontWeight: "700",
+  ...extra,
+});
+
+export class PlayScene extends Scene {
+  private readonly progress: Progress;
+  private readonly fixed = new FixedStep();
+  private readonly view: WorldView;
+  private level!: Level;
+  private levelIndex: number;
+  private state!: FlightState;
+  private mode: Mode = "ready";
+  private time = 0;
+  private crashTimer = 0;
+  /** True if the current press started on a button, so it doesn't fly the kite. */
+  private pressOnButton = false;
+
+  private readonly hud = new Container();
+  private readonly levelText = new Text({ text: "", style: style(28) });
+  private readonly attemptText = new Text({ text: "", style: style(20, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly percentText = new Text({ text: "", style: style(28) });
+  private readonly progressBar = new Graphics();
+  private readonly pauseButton = new Graphics();
+  private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#0f2f52", width: 6 } }) });
+  private readonly overlay = new Container();
+  private readonly overlayTitle = new Text({ text: "", style: style(64) });
+  private readonly overlayBody = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center" }) });
+  private readonly overlayPrompt = new Text({ text: "", style: style(34, { fill: "#4ad0ff" }) });
+
+  private readonly onVisibility = () => {
+    if (document.hidden && this.mode === "flying") this.pause();
+  };
+
+  /** Dev only: decision path flown automatically (one entry per 6 steps). */
+  private autoPath: boolean[] | null = null;
+  private autoStep = 0;
+  private readyTime = 0;
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    startLevel?: number,
+    /** Dev only: returns a winning hold/release path for a level (see sim/solver). */
+    private readonly autopilot?: (level: Level) => boolean[],
+  ) {
+    super(game);
+    this.progress = loadProgress(game.storage);
+    this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
+    this.view = new WorldView(game.designWidth, game.designHeight);
+    this.buildHud();
+    this.root.addChild(this.view.root, this.hud, this.overlay);
+  }
+
+  override enter(): void {
+    document.addEventListener("visibilitychange", this.onVisibility);
+    this.loadLevel(this.levelIndex);
+  }
+
+  override exit(): void {
+    document.removeEventListener("visibilitychange", this.onVisibility);
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    const input = this.game.input;
+
+    if (input.pressed) this.pressOnButton = this.pointerOnPauseButton();
+    const pausePressed =
+      input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnButton);
+    const tap = input.pressed && !this.pressOnButton;
+    const holding = input.held && !this.pressOnButton;
+
+    switch (this.mode) {
+      case "ready":
+        this.readyTime += dt;
+        if (tap || (this.autopilot && this.readyTime > 0.8)) this.startFlight();
+        break;
+
+      case "flying":
+        if (pausePressed) {
+          this.pause();
+          break;
+        }
+        this.fixed.advance(dt, (step) => {
+          const hold = this.autoPath ? (this.autoPath[Math.floor(this.autoStep++ / 6)] ?? false) : holding;
+          stepFlight(this.level, this.state, hold, step);
+        });
+        if (this.state.status === "crashed") this.onCrash();
+        else if (this.state.status === "finished") this.onFinish();
+        break;
+
+      case "crashed":
+        this.crashTimer -= dt;
+        if (this.crashTimer <= 0) this.resetToStart();
+        break;
+
+      case "complete":
+        if (tap) void this.continueToNext();
+        break;
+
+      case "paused":
+        if (tap || pausePressed) void this.resumeFromPause();
+        break;
+
+      case "resuming":
+        if (tap) {
+          this.mode = "flying";
+          this.fixed.reset();
+          this.hint.visible = false;
+          this.portal.gameplayStart();
+        }
+        break;
+
+      case "busy":
+        break;
+    }
+
+    const bob = this.mode === "ready" ? Math.sin(this.time * 3) * 6 : 0;
+    this.view.draw(this.level, this.state, this.time, this.mode === "crashed", bob);
+    this.updateHud();
+  }
+
+  // --- flow -------------------------------------------------------------
+
+  private loadLevel(index: number): void {
+    this.levelIndex = clampLevel(index);
+    this.level = LEVELS[this.levelIndex]!;
+    this.view.setLevel(this.level);
+    this.resetToStart();
+  }
+
+  private resetToStart(): void {
+    this.state = initialState(this.level);
+    this.fixed.reset();
+    this.mode = "ready";
+    this.readyTime = 0;
+    this.overlay.visible = false;
+    this.hint.text = "Hold to rise · let go to fall";
+    this.hint.visible = true;
+  }
+
+  private startFlight(): void {
+    if (this.autopilot) {
+      this.autoPath = this.autopilot(this.level);
+      this.autoStep = 0;
+    }
+    this.mode = "flying";
+    this.hint.visible = false;
+    recordAttempt(this.progress, this.level.id);
+    // Poki: gameplayStart on the player's first input, not on load.
+    this.portal.gameplayStart();
+  }
+
+  private onCrash(): void {
+    this.mode = "crashed";
+    this.crashTimer = CRASH_PAUSE_S;
+    this.portal.gameplayStop();
+    recordCrash(this.progress, this.level.id, this.state.x);
+    saveProgress(this.game.storage, this.progress);
+  }
+
+  private onFinish(): void {
+    this.portal.gameplayStop();
+    const firstClear = recordFinish(this.progress, this.level.id, this.levelIndex, LEVELS.length);
+    saveProgress(this.game.storage, this.progress);
+
+    const onAttempt = this.progress.clearedOnAttempt[this.level.id] ?? 1;
+    const detail = firstClear
+      ? onAttempt === 1
+        ? "First try!"
+        : `Cleared on attempt ${onAttempt}`
+      : `First cleared on attempt ${onAttempt}`;
+    const last = this.levelIndex === LEVELS.length - 1;
+    this.showOverlay(
+      last ? "All clear!" : "Level clear!",
+      `${this.level.name}\n${detail}`,
+      last ? "Tap to play again from level 1" : "Tap for the next level",
+    );
+    this.mode = "complete";
+  }
+
+  private async continueToNext(): Promise<void> {
+    this.mode = "busy";
+    // Natural break between levels: the right place for an ad.
+    await this.portal.commercialBreak();
+    const next = this.levelIndex + 1 >= LEVELS.length ? 0 : this.levelIndex + 1;
+    this.loadLevel(next);
+  }
+
+  private pause(): void {
+    this.mode = "paused";
+    this.portal.gameplayStop();
+    this.showOverlay("Paused", this.level.name, "Tap to resume");
+  }
+
+  private async resumeFromPause(): Promise<void> {
+    this.mode = "busy";
+    this.overlay.visible = false;
+    // Poki: commercialBreak when leaving a pause and heading back into play.
+    await this.portal.commercialBreak();
+    this.mode = "resuming";
+    this.hint.text = "Hold to continue";
+    this.hint.visible = true;
+  }
+
+  // --- HUD --------------------------------------------------------------
+
+  private buildHud(): void {
+    const w = this.game.designWidth;
+    const h = this.game.designHeight;
+
+    this.levelText.position.set(24, 18);
+    this.attemptText.position.set(24, 54);
+    this.percentText.anchor.set(1, 0);
+    this.percentText.position.set(PAUSE_BUTTON.x - 20, 24);
+
+    this.pauseButton
+      .roundRect(PAUSE_BUTTON.x, PAUSE_BUTTON.y, PAUSE_BUTTON.w, PAUSE_BUTTON.h, 12)
+      .fill({ color: "#000000", alpha: 0.25 })
+      .rect(PAUSE_BUTTON.x + 17, PAUSE_BUTTON.y + 14, 7, 26)
+      .rect(PAUSE_BUTTON.x + 30, PAUSE_BUTTON.y + 14, 7, 26)
+      .fill("#ffffff");
+
+    this.hint.anchor.set(0.5);
+    this.hint.position.set(w / 2, h * 0.82);
+
+    this.hud.addChild(this.progressBar, this.levelText, this.attemptText, this.percentText, this.pauseButton, this.hint);
+
+    const dim = new Graphics().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.7 });
+    for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
+    this.overlayTitle.position.set(w / 2, h * 0.3);
+    this.overlayBody.position.set(w / 2, h * 0.5);
+    this.overlayPrompt.position.set(w / 2, h * 0.74);
+    this.overlay.addChild(dim, this.overlayTitle, this.overlayBody, this.overlayPrompt);
+    this.overlay.visible = false;
+  }
+
+  private showOverlay(title: string, body: string, prompt: string): void {
+    this.overlayTitle.text = title;
+    this.overlayBody.text = body;
+    this.overlayPrompt.text = prompt;
+    this.overlay.visible = true;
+  }
+
+  private updateHud(): void {
+    setText(this.levelText, `${this.levelIndex + 1}/${LEVELS.length} · ${this.level.name}`);
+    setText(this.attemptText, `Attempt ${Math.max(1, this.progress.attempts[this.level.id] ?? 1)}`);
+    const p = Math.min(1, this.state.x / this.level.length);
+    setText(this.percentText, `${Math.floor(p * 100)}%`);
+
+    const barW = 360;
+    const x = (this.game.designWidth - barW) / 2;
+    this.progressBar
+      .clear()
+      .roundRect(x, 30, barW, 10, 5)
+      .fill({ color: "#000000", alpha: 0.3 })
+      .roundRect(x, 30, Math.max(10, barW * p), 10, 5)
+      .fill("#ffd166");
+
+    if (this.hint.visible) this.hint.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+    if (this.mode === "complete" || this.mode === "paused") this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+  }
+
+  private pointerOnPauseButton(): boolean {
+    const p = this.game.toDesign(this.game.input.pointer.x, this.game.input.pointer.y);
+    const b = PAUSE_BUTTON;
+    return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+  }
+}
+
+function clampLevel(i: number): number {
+  return Math.max(0, Math.min(LEVELS.length - 1, Math.floor(i)));
+}
+
+function setText(t: Text, value: string): void {
+  if (t.text !== value) t.text = value;
+}

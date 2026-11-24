@@ -6,7 +6,7 @@ Five small browser games built on one shared codebase, aimed at web game portals
 |---|---|---|---|---|
 | 1 | Floppy Knights | [games/ragdoll-duel](games/ragdoll-duel) | Ragdoll physics duels vs trained AI | Planning |
 | 2 | Scrapyard Climb | [games/stunt-builder](games/stunt-builder) | Build-a-car physics stunt driving | Planning |
-| 3 | Gust | [games/one-touch](games/one-touch) | One-touch physics platformer | Planning |
+| 3 | Gust | [games/one-touch](games/one-touch) | One-touch physics platformer | Playable prototype |
 | 4 | Isle Rivals | [games/territory](games/territory) | Territory-conquest strategy vs adaptive AI | Planning |
 | 5 | Topple Crew | [games/demolition](games/demolition) | Physics demolition puzzles | Planning |
 

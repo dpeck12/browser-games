@@ -1,4 +1,4 @@
-import { Application, Container } from "pixi.js";
+import { Application, Container, Graphics } from "pixi.js";
 import { Input } from "./input";
 import { DESIGN_HEIGHT, DESIGN_WIDTH, fitScale } from "./scale";
 import { SceneManager } from "./scene";
@@ -49,6 +49,10 @@ export class Game {
     });
     parent.appendChild(this.app.canvas);
     this.app.stage.addChild(this.stage);
+    // Clip to the design area so nothing draws into the letterbox bars.
+    const mask = new Graphics().rect(0, 0, this.designWidth, this.designHeight).fill("#ffffff");
+    this.stage.addChild(mask);
+    this.stage.mask = mask;
     this.input = new Input(this.app.canvas, this.options.actionKeys);
 
     this.app.renderer.on("resize", () => this.layout());
@@ -60,6 +64,14 @@ export class Game {
       if (!this.paused) this.scenes.update(dt);
       this.input.endFrame();
     });
+  }
+
+  /** Convert canvas pixel coordinates (e.g. `input.pointer`) to design coordinates. */
+  toDesign(x: number, y: number): { x: number; y: number } {
+    return {
+      x: (x - this.stage.position.x) / this.stage.scale.x,
+      y: (y - this.stage.position.y) / this.stage.scale.y,
+    };
   }
 
   private layout(): void {

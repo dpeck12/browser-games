@@ -1,0 +1,193 @@
+import { Rng, hashSeed } from "@bg/core";
+import { Container, Graphics } from "pixi.js";
+import { GROUND_Y, TUNING, barEnds, wallGapCenter, type FlightState } from "./sim/flight";
+import type { Level } from "./sim/types";
+
+/** Kite's fixed position on screen; the world scrolls past it. */
+export const KITE_SCREEN_X = 300;
+
+const COLORS = {
+  skyTop: "#0f2f52",
+  skyBottom: "#2a6a9a",
+  cloud: "#ffffff",
+  wall: "#22364a",
+  wallEdge: "#5f87a8",
+  gustUp: "#8fe3ff",
+  gustDown: "#ffb48a",
+  bar: "#ff6b4a",
+  pivot: "#ffd6cc",
+  ground: "#18301f",
+  grass: "#4caf63",
+  kite: "#4ad0ff",
+  kiteCrashed: "#ff6b4a",
+  kiteEdge: "#e8fbff",
+  tail: "#ffd166",
+  finishA: "#ffffff",
+  finishB: "#1b1b1b",
+};
+
+interface Cloud {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/**
+ * Draws the level with plain shapes. Everything is redrawn each frame from
+ * the simulation state, so what the player sees is exactly what collides.
+ */
+export class WorldView {
+  readonly root = new Container();
+  private readonly sky = new Graphics();
+  private readonly clouds = new Graphics();
+  private readonly world = new Graphics();
+  private readonly kite = new Graphics();
+  private cloudList: Cloud[] = [];
+  private readonly trail: Array<{ x: number; y: number }> = [];
+
+  constructor(
+    private readonly width: number,
+    private readonly height: number,
+  ) {
+    this.drawSky();
+    this.root.addChild(this.sky, this.clouds, this.world, this.kite);
+  }
+
+  setLevel(level: Level): void {
+    const rng = new Rng(hashSeed(level.id));
+    const span = level.length * 0.3 + this.width * 2;
+    this.cloudList = Array.from({ length: Math.ceil(span / 220) }, (_, i) => ({
+      x: i * 220 + rng.range(-60, 60),
+      y: rng.range(40, GROUND_Y - 260),
+      r: rng.range(26, 60),
+    }));
+    this.trail.length = 0;
+  }
+
+  /** `bob` offsets the kite visually while waiting to start. */
+  draw(level: Level, s: FlightState, time: number, crashed: boolean, bob = 0): void {
+    const camX = s.x - KITE_SCREEN_X;
+    this.drawClouds(camX);
+    this.drawWorld(level, s, camX, time);
+    this.drawKite(level, s, camX, crashed, bob);
+  }
+
+  private drawSky(): void {
+    const bands = 12;
+    for (let i = 0; i < bands; i++) {
+      const t = i / (bands - 1);
+      this.sky.rect(0, (this.height / bands) * i, this.width, this.height / bands + 1).fill(mix(COLORS.skyTop, COLORS.skyBottom, t));
+    }
+  }
+
+  private drawClouds(camX: number): void {
+    const g = this.clouds.clear();
+    const px = camX * 0.3;
+    for (const c of this.cloudList) {
+      const x = c.x - px;
+      if (x < -150 || x > this.width + 150) continue;
+      g.circle(x, c.y, c.r).circle(x + c.r * 0.9, c.y + c.r * 0.2, c.r * 0.7).circle(x - c.r * 0.9, c.y + c.r * 0.25, c.r * 0.6);
+    }
+    g.fill({ color: COLORS.cloud, alpha: 0.12 });
+  }
+
+  private drawWorld(level: Level, s: FlightState, camX: number, time: number): void {
+    const g = this.world.clear();
+    const left = camX - 200;
+    const right = camX + this.width + 200;
+
+    for (const h of level.hazards) {
+      if (h.kind !== "gust") continue;
+      if (h.x + h.w < left || h.x > right) continue;
+      const x = h.x - camX;
+      const up = h.force < 0;
+      const color = up ? COLORS.gustUp : COLORS.gustDown;
+      g.rect(x, h.top, h.w, h.bottom - h.top).fill({ color, alpha: 0.08 });
+      // Streaks drifting in the push direction.
+      const drift = ((time * Math.abs(h.force) * 0.25) % 80) * (up ? -1 : 1);
+      for (let sx = x + 20; sx < x + h.w; sx += 55) {
+        for (let sy = h.top - 80; sy < h.bottom + 80; sy += 80) {
+          const y = sy + drift + ((sx * 7) % 40);
+          if (y < h.top || y + 26 > h.bottom) continue;
+          g.moveTo(sx, y).lineTo(sx, y + 26);
+        }
+      }
+      g.stroke({ color, width: 3, alpha: 0.35, cap: "round" });
+    }
+
+    for (const h of level.hazards) {
+      if (h.kind !== "wall") continue;
+      if (h.x + h.w < left || h.x > right) continue;
+      const x = h.x - camX;
+      const c = wallGapCenter(h, s.t);
+      const top = c - h.gapH / 2;
+      const bottom = c + h.gapH / 2;
+      g.roundRect(x, -20, h.w, top + 20, 14).roundRect(x, bottom, h.w, GROUND_Y - bottom + 20, 14);
+      g.fill(COLORS.wall).stroke({ color: COLORS.wallEdge, width: 3 });
+    }
+
+    for (const h of level.hazards) {
+      if (h.kind !== "bar") continue;
+      if (h.x + h.halfLength < left || h.x - h.halfLength > right) continue;
+      const [x1, y1, x2, y2] = barEnds(h, s.t);
+      g.moveTo(x1 - camX, y1).lineTo(x2 - camX, y2).stroke({ color: COLORS.bar, width: TUNING.barThickness, cap: "round" });
+      g.circle(h.x - camX, h.y, 7).fill(COLORS.pivot);
+    }
+
+    // Finish line.
+    const fx = level.length - camX;
+    if (fx > -40 && fx < this.width + 40) {
+      const size = 20;
+      for (let row = 0; row * size < GROUND_Y; row++) {
+        for (let col = 0; col < 2; col++) {
+          g.rect(fx + col * size, row * size, size, size).fill((row + col) % 2 === 0 ? COLORS.finishA : COLORS.finishB);
+        }
+      }
+    }
+
+    // Ground.
+    g.rect(0, GROUND_Y, this.width, this.height - GROUND_Y).fill(COLORS.ground);
+    g.rect(0, GROUND_Y, this.width, 5).fill(COLORS.grass);
+  }
+
+  private drawKite(level: Level, s: FlightState, camX: number, crashed: boolean, bob: number): void {
+    const g = this.kite.clear();
+    const kx = s.x - camX;
+    const ky = s.y + bob;
+
+    // Tail: remember recent world positions and draw them as a ribbon.
+    this.trail.push({ x: s.x, y: ky });
+    if (this.trail.length > 26) this.trail.shift();
+    if (this.trail.length > 1) {
+      const first = this.trail[0]!;
+      g.moveTo(first.x - camX - 14, first.y);
+      this.trail.forEach((p, i) => g.lineTo(p.x - camX - 14 - (this.trail.length - i) * 2, p.y + Math.sin(i * 0.9) * 3));
+      g.stroke({ color: COLORS.tail, width: 3, alpha: 0.8, cap: "round", join: "round" });
+    }
+
+    const angle = crashed ? 1.2 : Math.atan2(s.vy, level.speed) * 0.8;
+    const pts = [
+      [24, 0],
+      [0, -15],
+      [-16, 0],
+      [0, 15],
+    ].flatMap(([px, py]) => rotate(px!, py!, angle, kx, ky));
+    g.poly(pts, true).fill(crashed ? COLORS.kiteCrashed : COLORS.kite).stroke({ color: COLORS.kiteEdge, width: 2 });
+    const [ax, ay] = rotate(24, 0, angle, kx, ky);
+    const [bx, by] = rotate(-16, 0, angle, kx, ky);
+    g.moveTo(ax, ay).lineTo(bx, by).stroke({ color: COLORS.kiteEdge, width: 1.5, alpha: 0.8 });
+  }
+}
+
+function rotate(x: number, y: number, a: number, ox: number, oy: number): [number, number] {
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [ox + x * c - y * s, oy + x * s + y * c];
+}
+
+function mix(a: string, b: string, t: number): string {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (shift: number) => Math.round(((pa >> shift) & 255) * (1 - t) + ((pb >> shift) & 255) * t);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
+}
