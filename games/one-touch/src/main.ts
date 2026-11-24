@@ -1,4 +1,4 @@
-import { Game } from "@bg/core";
+import { Game, GameAudio } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { Rectangle } from "pixi.js";
 import { PlayScene } from "./play";
@@ -21,9 +21,16 @@ if (import.meta.env.DEV && params.has("thumbnail")) {
 
 async function startGame(parent: HTMLElement): Promise<void> {
   const game = new Game({ id: "gust", parent, background: "#0f2f52", fit: "expand", orientation: "landscape" });
+  const audio = new GameAudio(game.storage);
   const portal = createPortal({
-    onAdStart: () => (game.paused = true),
-    onAdEnd: () => (game.paused = false),
+    onAdStart: () => {
+      game.paused = true;
+      audio.setAdPlaying(true);
+    },
+    onAdEnd: () => {
+      game.paused = false;
+      audio.setAdPlaying(false);
+    },
   });
 
   let startLevel: number | undefined;
@@ -42,7 +49,7 @@ async function startGame(parent: HTMLElement): Promise<void> {
   // SDK is ready, because gameplay events must follow loadingFinished.
   const portalReady = portal.init();
   await game.start();
-  const scene = new PlayScene(game, portal, startLevel, autopilot);
+  const scene = new PlayScene(game, portal, audio, startLevel, autopilot);
   await game.scenes.switchTo(scene);
   await portalReady;
   portal.loadingFinished();
