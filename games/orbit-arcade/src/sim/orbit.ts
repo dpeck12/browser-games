@@ -40,7 +40,7 @@ export const TUNING = {
   /** First hazard: after this many seconds, slow, on a ring the ship isn't on. */
   firstSpawnAt: 1.8,
   /** Seconds between spawns at the start and at full difficulty. */
-  spawnGapStart: 2.0,
+  spawnGapStart: 1.75,
   spawnGapEnd: 0.9,
   /** Run time (s) at which difficulty is at its maximum. */
   rampTime: 90,
