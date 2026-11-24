@@ -1,0 +1,201 @@
+import { Container, Graphics } from "pixi.js";
+import type { Body, CircleShape, PolygonShape } from "planck";
+import type { Run } from "./sim/run";
+
+/** Pixels per metre on screen (zoomed in from the shared 50 so the car reads on phones). */
+export const PPM = 58;
+
+const COLORS = {
+  skyTop: "#7ec8e3",
+  skyBottom: "#f6e3b4",
+  farHills: "#b7c9a8",
+  junk: "#9a8f80",
+  dirt: "#7a5a3a",
+  grass: "#6ca03c",
+  rust: "#c8642d",
+  rustDark: "#8a3f1c",
+  cabin: "#5d6b78",
+  helmet: "#f2f2f2",
+  tyre: "#2a2a2a",
+  hub: "#b9b9b9",
+  flame: "#ffb02e",
+  marker: "#ffffff",
+};
+
+/** Draws a run with plain shapes; the camera follows the car. */
+export class RunView {
+  readonly root = new Container();
+  private readonly sky = new Graphics();
+  private readonly far = new Graphics();
+  private readonly world = new Graphics();
+  private width = 1280;
+  private camX = 0;
+  private camY = 0;
+
+  constructor(private readonly height: number) {
+    this.root.addChild(this.sky, this.far, this.world);
+    this.drawSky();
+  }
+
+  setViewWidth(w: number): void {
+    this.width = w;
+    this.drawSky();
+  }
+
+  /** Snap the camera to the car (at the start of a run). */
+  resetCamera(run: Run): void {
+    const p = run.car.position;
+    this.camX = p.x - (this.width * 0.3) / PPM;
+    this.camY = p.y - (this.height * 0.6) / PPM;
+  }
+
+  draw(run: Run, dt: number): void {
+    const p = run.car.position;
+    const k = Math.min(1, dt * 5);
+    this.camX += (p.x - (this.width * 0.3) / PPM - this.camX) * Math.min(1, dt * 8);
+    this.camY += (p.y - (this.height * 0.6) / PPM - this.camY) * k;
+    this.drawFar();
+    const g = this.world.clear();
+    this.drawTerrain(g, run);
+    this.drawCar(g, run);
+  }
+
+  private sx(x: number): number {
+    return (x - this.camX) * PPM;
+  }
+
+  private sy(y: number): number {
+    return (y - this.camY) * PPM;
+  }
+
+  private drawSky(): void {
+    const g = this.sky.clear();
+    const bands = 12;
+    for (let i = 0; i < bands; i++) {
+      g.rect(0, (this.height / bands) * i, this.width, this.height / bands + 1).fill(mix(COLORS.skyTop, COLORS.skyBottom, i / (bands - 1)));
+    }
+  }
+
+  private drawFar(): void {
+    // Parallax hills and junk piles drifting slowly with the camera.
+    const g = this.far.clear();
+    const off = this.camX * PPM * 0.2;
+    const base = this.height * 0.7 - (this.camY * PPM * 0.1) % 80;
+    g.moveTo(0, this.height);
+    for (let x = 0; x <= this.width + 40; x += 40) {
+      const wx = x + off;
+      g.lineTo(x, base - 50 - Math.sin(wx * 0.004) * 50 - Math.sin(wx * 0.011) * 20);
+    }
+    g.lineTo(this.width + 40, this.height).closePath().fill(COLORS.farHills);
+    for (let i = -1; i < this.width / 260 + 2; i++) {
+      const wx = Math.floor(off / 260) * 260 + i * 260;
+      const x = wx - off + ((wx * 37) % 90);
+      const h = 40 + ((wx * 13) % 50);
+      g.poly([x - 70, base + 30, x - 20, base + 30 - h, x + 25, base + 30 - h * 0.7, x + 70, base + 30]).fill(COLORS.junk);
+    }
+  }
+
+  private drawTerrain(g: Graphics, run: Run): void {
+    const pts = run.points;
+    const left = this.camX - 2;
+    const right = this.camX + this.width / PPM + 2;
+    const poly: number[] = [];
+    let first = true;
+    for (const p of pts) {
+      if (p.x < left || p.x > right) continue;
+      if (first) {
+        poly.push(this.sx(p.x), this.height + 10);
+        first = false;
+      }
+      poly.push(this.sx(p.x), this.sy(p.y));
+    }
+    if (poly.length < 4) return;
+    poly.push(poly[poly.length - 2]!, this.height + 10);
+    g.poly(poly, true).fill(COLORS.dirt);
+    g.moveTo(poly[2]!, poly[3]!);
+    for (let i = 4; i < poly.length - 2; i += 2) g.lineTo(poly[i]!, poly[i + 1]!);
+    g.stroke({ color: COLORS.grass, width: 7, join: "round" });
+
+    // Distance markers every 50 m and the finish flag.
+    for (let m = 50; m < run.course.length; m += 50) {
+      if (m < left || m > right) continue;
+      const y = heightNear(pts, m);
+      g.rect(this.sx(m) - 2, this.sy(y) - 46, 4, 46).fill(COLORS.marker);
+      g.rect(this.sx(m) + 2, this.sy(y) - 46, 22, 14).fill("#e94f37");
+    }
+    const fx = run.course.length;
+    if (fx > left && fx < right) {
+      const y = this.sy(heightNear(pts, fx));
+      const x = this.sx(fx);
+      g.rect(x - 3, y - 120, 6, 120).fill("#333333");
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) g.rect(x + 3 + c * 14, y - 120 + r * 14, 14, 14).fill((r + c) % 2 ? "#ffffff" : "#111111");
+    }
+  }
+
+  private drawCar(g: Graphics, run: Run): void {
+    const car = run.car;
+    if (car.boosting) {
+      const a = car.chassis.getAngle();
+      const tail = car.chassis.getWorldPoint({ x: -car.halfLength - 0.1, y: 0 });
+      const flicker = 0.8 + Math.random() * 0.5;
+      g.poly([
+        this.sx(tail.x) + Math.sin(a) * 10, this.sy(tail.y) - Math.cos(a) * 10,
+        this.sx(tail.x) - Math.cos(a) * 55 * flicker, this.sy(tail.y) - Math.sin(a) * 55 * flicker,
+        this.sx(tail.x) - Math.sin(a) * 10, this.sy(tail.y) + Math.cos(a) * 10,
+      ]).fill(COLORS.flame);
+    }
+    // Chassis fixtures: body, cabin, head.
+    for (let f = car.chassis.getFixtureList(); f; f = f.getNext()) {
+      const kind = f.getUserData();
+      const shape = f.getShape();
+      if (shape.getType() === "circle") {
+        const c = shape as CircleShape;
+        const p = car.chassis.getWorldPoint(c.getCenter());
+        g.circle(this.sx(p.x), this.sy(p.y), c.getRadius() * PPM).fill(COLORS.helmet).stroke({ color: "#00000055", width: 2 });
+        const v = car.chassis.getWorldPoint({ x: c.getCenter().x + 0.12, y: c.getCenter().y });
+        g.circle(this.sx(v.x), this.sy(v.y), 4).fill("#1d3557");
+      } else {
+        const pts = polygon(car.chassis, shape as PolygonShape).map((v, i) => (i % 2 ? this.sy(v) : this.sx(v)));
+        const isBody = kind === "chassis" && (shape as PolygonShape).m_vertices[0]!.y > -0.3;
+        g.poly(pts, true).fill(isBody ? COLORS.rust : COLORS.cabin).stroke({ color: COLORS.rustDark, width: 2 });
+      }
+    }
+    for (const w of [car.rear, car.front]) this.drawWheel(g, w, car.wheelRadius);
+  }
+
+  private drawWheel(g: Graphics, w: Body, r: number): void {
+    const p = w.getPosition();
+    const x = this.sx(p.x);
+    const y = this.sy(p.y);
+    const R = r * PPM;
+    g.circle(x, y, R).fill(COLORS.tyre);
+    g.circle(x, y, R * 0.55).fill(COLORS.hub);
+    const a = w.getAngle();
+    for (let i = 0; i < 3; i++) {
+      const t = a + (i * Math.PI * 2) / 3;
+      g.moveTo(x, y).lineTo(x + Math.cos(t) * R * 0.55, y + Math.sin(t) * R * 0.55);
+    }
+    g.stroke({ color: "#555555", width: 3 });
+  }
+}
+
+function polygon(body: Body, shape: PolygonShape): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < shape.m_count; i++) {
+    const v = body.getWorldPoint(shape.m_vertices[i]!);
+    out.push(v.x, v.y);
+  }
+  return out;
+}
+
+function heightNear(pts: Array<{ x: number; y: number }>, x: number): number {
+  const i = Math.max(0, Math.min(pts.length - 1, Math.round(x - pts[0]!.x)));
+  return pts[i]!.y;
+}
+
+function mix(a: string, b: string, t: number): string {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - t) + ((pb >> s) & 255) * t);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
+}
