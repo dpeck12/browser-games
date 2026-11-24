@@ -28,7 +28,7 @@ export const TUNING = {
     { id: "drill", name: "Deep Drill", baseCost: 40_000, growth: 1.08, rate: 2_800 },
   ] satisfies BuildingDef[],
   /** Ore in the first rock. Once it is all mined the colony can launch. */
-  rockSize: 400_000_000,
+  rockSize: 460_000_000,
   /** Each new rock is this many times bigger than the last. */
   rockGrowth: 6,
   /** Permanent production bonus per launch (+100% each). */

@@ -85,3 +85,23 @@ describe("economy", () => {
     expect(s.ore).toBe(0);
   });
 });
+
+describe("offline earnings", () => {
+  it("credits exactly the same ore as live play for the same time", () => {
+    const live = newColony();
+    live.counts = [20, 10, 4, 2];
+    const away = structuredClone(live);
+    advance(live, TUNING.offlineCapSeconds);
+    advance(away, offlineSeconds(0, TUNING.offlineCapSeconds * 1000));
+    expect(away.ore).toBeCloseTo(live.ore, 6);
+  });
+
+  it("never credits more than 8 hours of production, however long away", () => {
+    const eightHours = newColony();
+    eightHours.counts = [20, 10, 4, 2];
+    const month = structuredClone(eightHours);
+    advance(eightHours, TUNING.offlineCapSeconds);
+    advance(month, offlineSeconds(0, 30 * 24 * 3600_000));
+    expect(month.ore).toBeCloseTo(eightHours.ore, 6);
+  });
+});

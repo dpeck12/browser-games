@@ -39,3 +39,16 @@ describe("pacing (simulated best-value player)", () => {
     expect(ratePerSecond(s)).toBeGreaterThan(0);
   });
 });
+
+describe("pacing bands (tuned to the 30-minute first rock)", () => {
+  it("casual player (3 taps/s) mines the first rock in 25 to 33 minutes", () => {
+    const r = simulate(newColony(), { tapsPerSecond: 3 });
+    expect(r.launchAt / 60).toBeGreaterThan(25);
+    expect(r.launchAt / 60).toBeLessThan(33);
+  });
+
+  it("the first 10 minutes give at least 100 purchases for a casual player", () => {
+    const r = simulate(newColony(), { tapsPerSecond: 3, maxSeconds: 600 });
+    expect(r.purchases.length).toBeGreaterThanOrEqual(100);
+  });
+});

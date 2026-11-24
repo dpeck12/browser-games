@@ -21,6 +21,11 @@ describe("Crossroads map", () => {
     expect(r.wavesCleared).toBe(10);
   });
 
+  it("is won with a safety margin, not on a knife edge", () => {
+    const r = runMap(MAP, "bot");
+    expect(r.keep).toBeGreaterThanOrEqual(5);
+  });
+
   it("is lost by doing nothing", () => {
     const r = runMap(MAP, "idle");
     if (REPORT) console.log("idle", r);

@@ -35,6 +35,11 @@ describe("days (bot simulation)", () => {
     });
   }
 
+  it("gets harder: a 2.5 s player wins day 1 but not day 10", () => {
+    expect(simulateDay(DAYS[0]!, sensiblePolicy, 2.5).won).toBe(true);
+    expect(simulateDay(DAYS[DAYS.length - 1]!, sensiblePolicy, 2.5).won).toBe(false);
+  });
+
   it("has ten days with unique ids", () => {
     expect(DAYS).toHaveLength(10);
     expect(new Set(DAYS.map((d) => d.id)).size).toBe(10);
