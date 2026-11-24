@@ -9,6 +9,7 @@
     "build:crazygames": "vite build --mode crazygames",
     "build:gamedistribution": "vite build --mode gamedistribution",
     "build:itch": "vite build --mode itch",
+    "build:y8": "vite build --mode y8",
     "preview": "vite preview"
   },
   "dependencies": {
