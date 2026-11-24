@@ -1,27 +1,28 @@
-import { Game, PlaceholderScene } from "@bg/core";
+import { Game } from "@bg/core";
 import { createPortal } from "@bg/portal";
+import { PlayScene } from "./play";
 
-// Working title: "Topple Crew". See docs/games/ for the plan.
 const parent = document.getElementById("app");
 if (!parent) throw new Error("#app element missing");
 
-const game = new Game({ id: "demolition", parent });
+// Dev only: ?level=7 jumps straight to a level (1-based).
+let startLevel: number | undefined;
+if (import.meta.env.DEV) {
+  const level = new URLSearchParams(location.search).get("level");
+  if (level) startLevel = Number(level) - 1;
+}
+
+const game = new Game({ id: "topple-crew", parent, background: "#8ecae6", fit: "expand", orientation: "landscape", actionKeys: [] });
 const portal = createPortal({
   onAdStart: () => (game.paused = true),
   onAdEnd: () => (game.paused = false),
 });
 
-await portal.init();
+// Load the portal SDK in parallel; enable play once it's ready (see Gust).
+const portalReady = portal.init();
 await game.start();
-await game.scenes.switchTo(
-  new PlaceholderScene(
-    game,
-    {
-      title: "Topple Crew",
-      tagline: "Three charges. One tower. Drop it on the target.",
-      accent: "#c77dff",
-    },
-    () => portal.gameplayStart(),
-  ),
-);
+const scene = new PlayScene(game, portal, startLevel);
+await game.scenes.switchTo(scene);
+await portalReady;
 portal.loadingFinished();
+scene.markReady();
