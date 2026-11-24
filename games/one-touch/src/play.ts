@@ -1,9 +1,9 @@
-import { FixedStep, Scene, type Game } from "@bg/core";
+import { Analytics, consoleSink, FixedStep, GameAudio, Particles, Scene, Shake, type Game } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { LEVELS } from "./levels";
 import { loadProgress, recordAttempt, recordCrash, recordFinish, saveProgress, type Progress } from "./progress";
-import { WorldView } from "./render";
+import { KITE_SCREEN_X, WorldView } from "./render";
 import { initialState, stepFlight, type FlightState } from "./sim/flight";
 import type { Level } from "./sim/types";
 
@@ -41,6 +41,9 @@ export class PlayScene extends Scene {
   private crashTimer = 0;
   /** True if the current press started on a button, so it doesn't fly the kite. */
   private pressOnButton = false;
+  private readonly analytics = new Analytics("gust", import.meta.env.DEV ? [consoleSink] : [], this.game.storage);
+  private readonly shake = new Shake();
+  private readonly particles = new Particles();
 
   private readonly hud = new Container();
   private readonly levelText = new Text({ text: "", style: style(28) });
@@ -70,6 +73,7 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     startLevel?: number,
     /** Dev only: returns a winning hold/release path for a level (see sim/solver). */
     private readonly autopilot?: (level: Level) => boolean[],
@@ -79,7 +83,7 @@ export class PlayScene extends Scene {
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
     this.view = new WorldView(game.viewWidth, game.designHeight);
     this.buildHud();
-    this.root.addChild(this.view.root, this.hud, this.overlay);
+    this.root.addChild(this.view.root, this.particles.root, this.hud, this.overlay);
   }
 
   override enter(): void {
@@ -94,6 +98,10 @@ export class PlayScene extends Scene {
   update(dt: number): void {
     this.time += dt;
     const input = this.game.input;
+    this.shake.update(dt);
+    this.shake.apply(this.view.root);
+    this.particles.update(dt);
+    if (input.wasPressed("KeyM")) this.audio.toggleMute();
     // Phone turned upright mid-flight: pause rather than let the kite crash.
     if (this.game.blocked && this.mode === "flying") this.pause();
 
@@ -187,6 +195,8 @@ export class PlayScene extends Scene {
     this.mode = "flying";
     this.hint.visible = false;
     recordAttempt(this.progress, this.level.id);
+    this.analytics.levelStart(this.level.id, { attempt: this.progress.attempts[this.level.id] ?? 1 });
+    this.audio.play("jump");
     // Poki: gameplayStart on the player's first input, not on load.
     this.portal.gameplayStart();
   }
@@ -195,12 +205,29 @@ export class PlayScene extends Scene {
     this.mode = "crashed";
     this.crashTimer = CRASH_PAUSE_S;
     this.portal.gameplayStop();
+    this.analytics.levelFail(this.level.id, { progress: Math.round((100 * this.state.x) / this.level.length) });
+    this.audio.play("hit");
+    this.shake.add(0.6);
+    this.particles.burst(KITE_SCREEN_X, this.state.y, {
+      count: 22,
+      colors: [0xffd166, 0xff6b6b, 0xffffff],
+      speed: [120, 380],
+    });
     recordCrash(this.progress, this.level.id, this.state.x);
     saveProgress(this.game.storage, this.progress);
   }
 
   private onFinish(): void {
     this.portal.gameplayStop();
+    this.analytics.levelComplete(this.level.id, { attempt: this.progress.attempts[this.level.id] ?? 1 });
+    this.audio.play("win");
+    this.shake.add(0.25);
+    this.particles.burst(KITE_SCREEN_X, this.state.y, {
+      count: 40,
+      colors: [0xffd166, 0x4ad0ff, 0xffffff],
+      speed: [150, 480],
+      gravity: 300,
+    });
     const firstClear = recordFinish(this.progress, this.level.id, this.levelIndex, LEVELS.length);
     saveProgress(this.game.storage, this.progress);
 
@@ -230,6 +257,7 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
+    this.analytics.track("pause", { level: this.level.id });
     this.showOverlay("Paused", this.level.name, "Tap to resume");
   }
 

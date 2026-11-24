@@ -6,3 +6,14 @@ export { FixedStep } from "./loop";
 export { Rng, hashSeed } from "./rng";
 export { SafeStorage, type SaveBackend } from "./storage";
 export { fitScale, expandFit, DESIGN_WIDTH, DESIGN_HEIGHT, type Fit, type ViewFit } from "./scale";
+export { GameAudio, SOUNDS, varyPitch, type SoundName, type SoundSpec } from "./audio";
+export {
+  Analytics,
+  consoleSink,
+  beaconSink,
+  type AnalyticsSink,
+  type GameEvent,
+  type LevelStats,
+  type Summary,
+} from "./analytics";
+export { ease, Tween, Tweens, Shake, HitStop, Particles, type Easing, type BurstOptions } from "./juice";
