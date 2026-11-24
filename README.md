@@ -40,7 +40,11 @@ npm run build                # build every game
 npm run build:poki -w games/one-touch   # Poki build (loads the Poki SDK)
 ```
 
-On Windows, run tests from PowerShell or a `C:/...` path. Git Bash's `/c/...` path makes Vitest load twice and every suite fails with "Cannot read properties of undefined (reading 'config')".
+On Windows:
+
+- Run tests from PowerShell or a `C:/...` path. Git Bash's `/c/...` path makes Vitest load twice and every suite fails with "Cannot read properties of undefined (reading 'config')".
+- If a build fails with `EPERM ... dist\assets`, some process (a shell or `vite preview`) was started inside that `dist` folder and is locking it. Close it and rebuild.
+- Package uploads with forward-slash paths. PowerShell 5.1's `Compress-Archive` writes `assets\file.js`, which some servers unpack wrongly. Packaged zips go in `release/` (git-ignored).
 
 ## Ground rules
 

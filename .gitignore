@@ -15,3 +15,6 @@ __pycache__/
 .env.*
 # Portal build modes hold no secrets, only VITE_PORTAL.
 !.env.poki
+
+# Packaged builds for portal upload
+release/

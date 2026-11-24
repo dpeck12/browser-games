@@ -3,5 +3,8 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["packages/*/src", "games/*/src", "vite.shared.ts", "vitest.config.ts"]
+  "include": [
+    "packages/*/src",
+    "games/*/src"
+  ]
 }

@@ -14,6 +14,8 @@ export abstract class Scene {
   enter(): void | Promise<void> {}
   /** Called every frame with real elapsed seconds. */
   abstract update(dt: number): void;
+  /** Called when the visible area changes (see `game.viewWidth`), and once after enter. */
+  resize(): void {}
   /** Called before the scene is removed. */
   exit(): void {}
 }
@@ -36,6 +38,11 @@ export class SceneManager {
     this.current = next;
     this.stage.addChild(next.root);
     await next.enter();
+    next.resize();
+  }
+
+  resize(): void {
+    this.current?.resize();
   }
 
   update(dt: number): void {

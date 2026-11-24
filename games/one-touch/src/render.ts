@@ -18,10 +18,10 @@ const COLORS = {
   pivot: "#ffd6cc",
   ground: "#18301f",
   grass: "#4caf63",
-  kite: "#4ad0ff",
+  kite: "#ffd23f",
   kiteCrashed: "#ff6b4a",
-  kiteEdge: "#e8fbff",
-  tail: "#ffd166",
+  kiteEdge: "#fff8e1",
+  tail: "#ff8fab",
   finishA: "#ffffff",
   finishB: "#1b1b1b",
 };
@@ -46,11 +46,18 @@ export class WorldView {
   private readonly trail: Array<{ x: number; y: number }> = [];
 
   constructor(
-    private readonly width: number,
+    private width: number,
     private readonly height: number,
   ) {
     this.drawSky();
     this.root.addChild(this.sky, this.clouds, this.world, this.kite);
+  }
+
+  /** Visible width changed (wide phones see further ahead). */
+  setViewWidth(width: number): void {
+    if (width === this.width) return;
+    this.width = width;
+    this.drawSky();
   }
 
   setLevel(level: Level): void {
@@ -64,15 +71,19 @@ export class WorldView {
     this.trail.length = 0;
   }
 
-  /** `bob` offsets the kite visually while waiting to start. */
-  draw(level: Level, s: FlightState, time: number, crashed: boolean, bob = 0): void {
+  /**
+   * `bob` offsets the kite visually while waiting to start. `kiteScale` draws
+   * the kite larger than its collision size (used only for the store thumbnail).
+   */
+  draw(level: Level, s: FlightState, time: number, crashed: boolean, bob = 0, kiteScale = 1): void {
     const camX = s.x - KITE_SCREEN_X;
     this.drawClouds(camX);
     this.drawWorld(level, s, camX, time);
-    this.drawKite(level, s, camX, crashed, bob);
+    this.drawKite(level, s, camX, crashed, bob, kiteScale);
   }
 
   private drawSky(): void {
+    this.sky.clear();
     const bands = 12;
     for (let i = 0; i < bands; i++) {
       const t = i / (bands - 1);
@@ -150,7 +161,7 @@ export class WorldView {
     g.rect(0, GROUND_Y, this.width, 5).fill(COLORS.grass);
   }
 
-  private drawKite(level: Level, s: FlightState, camX: number, crashed: boolean, bob: number): void {
+  private drawKite(level: Level, s: FlightState, camX: number, crashed: boolean, bob: number, k: number): void {
     const g = this.kite.clear();
     const kx = s.x - camX;
     const ky = s.y + bob;
@@ -160,9 +171,9 @@ export class WorldView {
     if (this.trail.length > 26) this.trail.shift();
     if (this.trail.length > 1) {
       const first = this.trail[0]!;
-      g.moveTo(first.x - camX - 14, first.y);
-      this.trail.forEach((p, i) => g.lineTo(p.x - camX - 14 - (this.trail.length - i) * 2, p.y + Math.sin(i * 0.9) * 3));
-      g.stroke({ color: COLORS.tail, width: 3, alpha: 0.8, cap: "round", join: "round" });
+      g.moveTo(first.x - camX - 14 * k, first.y);
+      this.trail.forEach((p, i) => g.lineTo(p.x - camX - 14 * k - (this.trail.length - i) * 2, p.y + Math.sin(i * 0.9) * 3));
+      g.stroke({ color: COLORS.tail, width: 3 * k, alpha: 0.9, cap: "round", join: "round" });
     }
 
     const angle = crashed ? 1.2 : Math.atan2(s.vy, level.speed) * 0.8;
@@ -171,11 +182,13 @@ export class WorldView {
       [0, -15],
       [-16, 0],
       [0, 15],
-    ].flatMap(([px, py]) => rotate(px!, py!, angle, kx, ky));
-    g.poly(pts, true).fill(crashed ? COLORS.kiteCrashed : COLORS.kite).stroke({ color: COLORS.kiteEdge, width: 2 });
-    const [ax, ay] = rotate(24, 0, angle, kx, ky);
-    const [bx, by] = rotate(-16, 0, angle, kx, ky);
-    g.moveTo(ax, ay).lineTo(bx, by).stroke({ color: COLORS.kiteEdge, width: 1.5, alpha: 0.8 });
+    ].flatMap(([px, py]) => rotate(px! * k, py! * k, angle, kx, ky));
+    g.poly(pts, true).fill(crashed ? COLORS.kiteCrashed : COLORS.kite).stroke({ color: COLORS.kiteEdge, width: 2 * k });
+    const [ax, ay] = rotate(24 * k, 0, angle, kx, ky);
+    const [bx, by] = rotate(-16 * k, 0, angle, kx, ky);
+    const [cx, cy] = rotate(0, -15 * k, angle, kx, ky);
+    const [dx, dy] = rotate(0, 15 * k, angle, kx, ky);
+    g.moveTo(ax, ay).lineTo(bx, by).moveTo(cx, cy).lineTo(dx, dy).stroke({ color: "#c98a00", width: 1.5 * k, alpha: 0.8 });
   }
 }
 

@@ -19,7 +19,6 @@ import type { Level } from "./sim/types";
 type Mode = "ready" | "flying" | "crashed" | "complete" | "paused" | "resuming" | "busy";
 
 const CRASH_PAUSE_S = 0.6;
-const PAUSE_BUTTON = { x: 1280 - 74, y: 18, w: 54, h: 54 };
 
 const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
 const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
@@ -50,7 +49,9 @@ export class PlayScene extends Scene {
   private readonly progressBar = new Graphics();
   private readonly pauseButton = new Graphics();
   private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#0f2f52", width: 6 } }) });
+  private pauseRect = { x: 0, y: 18, w: 54, h: 54 };
   private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: style(64) });
   private readonly overlayBody = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center" }) });
   private readonly overlayPrompt = new Text({ text: "", style: style(34, { fill: "#4ad0ff" }) });
@@ -59,6 +60,8 @@ export class PlayScene extends Scene {
     if (document.hidden && this.mode === "flying") this.pause();
   };
 
+  /** False until the portal SDK has loaded; the ready screen shows "Loading…" until then. */
+  private sdkReady = false;
   /** Dev only: decision path flown automatically (one entry per 6 steps). */
   private autoPath: boolean[] | null = null;
   private autoStep = 0;
@@ -74,7 +77,7 @@ export class PlayScene extends Scene {
     super(game);
     this.progress = loadProgress(game.storage);
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
-    this.view = new WorldView(game.designWidth, game.designHeight);
+    this.view = new WorldView(game.viewWidth, game.designHeight);
     this.buildHud();
     this.root.addChild(this.view.root, this.hud, this.overlay);
   }
@@ -91,6 +94,8 @@ export class PlayScene extends Scene {
   update(dt: number): void {
     this.time += dt;
     const input = this.game.input;
+    // Phone turned upright mid-flight: pause rather than let the kite crash.
+    if (this.game.blocked && this.mode === "flying") this.pause();
 
     if (input.pressed) this.pressOnButton = this.pointerOnPauseButton();
     const pausePressed =
@@ -100,6 +105,7 @@ export class PlayScene extends Scene {
 
     switch (this.mode) {
       case "ready":
+        if (!this.sdkReady) break;
         this.readyTime += dt;
         if (tap || (this.autopilot && this.readyTime > 0.8)) this.startFlight();
         break;
@@ -148,6 +154,12 @@ export class PlayScene extends Scene {
     this.updateHud();
   }
 
+  /** Call once the portal SDK is initialised; enables starting a flight. */
+  markReady(): void {
+    this.sdkReady = true;
+    if (this.mode === "ready") this.hint.text = "Hold to rise · let go to fall";
+  }
+
   // --- flow -------------------------------------------------------------
 
   private loadLevel(index: number): void {
@@ -163,7 +175,7 @@ export class PlayScene extends Scene {
     this.mode = "ready";
     this.readyTime = 0;
     this.overlay.visible = false;
-    this.hint.text = "Hold to rise · let go to fall";
+    this.hint.text = this.sdkReady ? "Hold to rise · let go to fall" : "Loading…";
     this.hint.visible = true;
   }
 
@@ -234,33 +246,38 @@ export class PlayScene extends Scene {
   // --- HUD --------------------------------------------------------------
 
   private buildHud(): void {
-    const w = this.game.designWidth;
-    const h = this.game.designHeight;
-
     this.levelText.position.set(24, 18);
     this.attemptText.position.set(24, 54);
     this.percentText.anchor.set(1, 0);
-    this.percentText.position.set(PAUSE_BUTTON.x - 20, 24);
-
-    this.pauseButton
-      .roundRect(PAUSE_BUTTON.x, PAUSE_BUTTON.y, PAUSE_BUTTON.w, PAUSE_BUTTON.h, 12)
-      .fill({ color: "#000000", alpha: 0.25 })
-      .rect(PAUSE_BUTTON.x + 17, PAUSE_BUTTON.y + 14, 7, 26)
-      .rect(PAUSE_BUTTON.x + 30, PAUSE_BUTTON.y + 14, 7, 26)
-      .fill("#ffffff");
-
     this.hint.anchor.set(0.5);
-    this.hint.position.set(w / 2, h * 0.82);
-
     this.hud.addChild(this.progressBar, this.levelText, this.attemptText, this.percentText, this.pauseButton, this.hint);
 
-    const dim = new Graphics().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.7 });
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
+    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.overlayPrompt);
+    this.overlay.visible = false;
+  }
+
+  /** Lay out everything that depends on the visible width. */
+  override resize(): void {
+    const w = this.game.viewWidth;
+    const h = this.game.designHeight;
+    this.view.setViewWidth(w);
+
+    const b = (this.pauseRect = { x: w - 74, y: 18, w: 54, h: 54 });
+    this.pauseButton
+      .clear()
+      .roundRect(b.x, b.y, b.w, b.h, 12)
+      .fill({ color: "#000000", alpha: 0.25 })
+      .rect(b.x + 17, b.y + 14, 7, 26)
+      .rect(b.x + 30, b.y + 14, 7, 26)
+      .fill("#ffffff");
+    this.percentText.position.set(b.x - 20, 24);
+    this.hint.position.set(w / 2, h * 0.82);
+
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.7 });
     this.overlayTitle.position.set(w / 2, h * 0.3);
     this.overlayBody.position.set(w / 2, h * 0.5);
     this.overlayPrompt.position.set(w / 2, h * 0.74);
-    this.overlay.addChild(dim, this.overlayTitle, this.overlayBody, this.overlayPrompt);
-    this.overlay.visible = false;
   }
 
   private showOverlay(title: string, body: string, prompt: string): void {
@@ -277,7 +294,7 @@ export class PlayScene extends Scene {
     setText(this.percentText, `${Math.floor(p * 100)}%`);
 
     const barW = 360;
-    const x = (this.game.designWidth - barW) / 2;
+    const x = (this.game.viewWidth - barW) / 2;
     this.progressBar
       .clear()
       .roundRect(x, 30, barW, 10, 5)
@@ -291,7 +308,7 @@ export class PlayScene extends Scene {
 
   private pointerOnPauseButton(): boolean {
     const p = this.game.toDesign(this.game.input.pointer.x, this.game.input.pointer.y);
-    const b = PAUSE_BUTTON;
+    const b = this.pauseRect;
     return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
   }
 }

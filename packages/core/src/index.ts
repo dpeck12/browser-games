@@ -5,4 +5,4 @@ export { Input } from "./input";
 export { FixedStep } from "./loop";
 export { Rng, hashSeed } from "./rng";
 export { SafeStorage } from "./storage";
-export { fitScale, DESIGN_WIDTH, DESIGN_HEIGHT, type Fit } from "./scale";
+export { fitScale, expandFit, DESIGN_WIDTH, DESIGN_HEIGHT, type Fit, type ViewFit } from "./scale";

@@ -1,6 +1,6 @@
 import { Application, Container, Graphics } from "pixi.js";
 import { Input } from "./input";
-import { DESIGN_HEIGHT, DESIGN_WIDTH, fitScale } from "./scale";
+import { DESIGN_HEIGHT, DESIGN_WIDTH, expandFit, fitScale } from "./scale";
 import { SceneManager } from "./scene";
 import { SafeStorage } from "./storage";
 
@@ -13,12 +13,23 @@ export interface GameOptions {
   designWidth?: number;
   designHeight?: number;
   actionKeys?: readonly string[];
+  /**
+   * "expand": on screens wider than the design, show more world sideways
+   * instead of bars (scenes must lay out to `viewWidth`). "letterbox": always
+   * show exactly the design area. Default "letterbox".
+   */
+  fit?: "expand" | "letterbox";
+  /**
+   * "landscape": on touch devices held upright, show a "turn your device"
+   * message and set `blocked`. Default "any".
+   */
+  orientation?: "landscape" | "any";
 }
 
 /**
  * Bootstraps PixiJS with the conventions every game here shares:
- * a letterboxed 16:9 design stage, unified input, safe save data and a
- * scene manager. Games build scenes on top of this.
+ * a scaled design stage, unified input, safe save data and a scene manager.
+ * Games build scenes on top of this.
  */
 export class Game {
   readonly app = new Application();
@@ -28,14 +39,21 @@ export class Game {
   readonly storage: SafeStorage;
   readonly designWidth: number;
   readonly designHeight: number;
+  /** Visible width in design units. Equals designWidth unless fit is "expand". */
+  viewWidth: number;
   input!: Input;
-  /** Set to true while an ad plays or the game is paused; scenes should freeze. */
+  /** Set to true while an ad plays; scenes are not updated. */
   paused = false;
+  /** True while the device is in the wrong orientation; scenes should pause play. */
+  blocked = false;
+  private readonly mask = new Graphics();
+  private rotateNotice: HTMLElement | null = null;
 
   constructor(private readonly options: GameOptions) {
     this.storage = new SafeStorage(options.id);
     this.designWidth = options.designWidth ?? DESIGN_WIDTH;
     this.designHeight = options.designHeight ?? DESIGN_HEIGHT;
+    this.viewWidth = this.designWidth;
   }
 
   async start(): Promise<void> {
@@ -49,11 +67,11 @@ export class Game {
     });
     parent.appendChild(this.app.canvas);
     this.app.stage.addChild(this.stage);
-    // Clip to the design area so nothing draws into the letterbox bars.
-    const mask = new Graphics().rect(0, 0, this.designWidth, this.designHeight).fill("#ffffff");
-    this.stage.addChild(mask);
-    this.stage.mask = mask;
+    // Clip to the visible area so nothing draws into any letterbox bars.
+    this.stage.addChild(this.mask);
+    this.stage.mask = this.mask;
     this.input = new Input(this.app.canvas, this.options.actionKeys);
+    if (this.options.orientation === "landscape") this.rotateNotice = createRotateNotice(parent);
 
     this.app.renderer.on("resize", () => this.layout());
     this.layout();
@@ -76,8 +94,34 @@ export class Game {
 
   private layout(): void {
     const { width, height } = this.app.screen;
-    const fit = fitScale(width, height, this.designWidth, this.designHeight);
+    const fit =
+      this.options.fit === "expand"
+        ? expandFit(width, height, this.designWidth, this.designHeight)
+        : { ...fitScale(width, height, this.designWidth, this.designHeight), viewWidth: this.designWidth };
+    this.viewWidth = fit.viewWidth;
     this.stage.scale.set(fit.scale);
     this.stage.position.set(fit.offsetX, fit.offsetY);
+    this.mask.clear().rect(0, 0, this.viewWidth, this.designHeight).fill("#ffffff");
+
+    if (this.rotateNotice) {
+      const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+      this.blocked = touch && height > width;
+      this.rotateNotice.style.display = this.blocked ? "flex" : "none";
+    }
+    this.scenes.resize();
   }
+}
+
+function createRotateNotice(parent: HTMLElement): HTMLElement {
+  const el = document.createElement("div");
+  el.setAttribute("role", "status");
+  el.style.cssText =
+    "position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;" +
+    "gap:16px;background:#0f2f52;color:#fff;font:700 22px system-ui,sans-serif;text-align:center;padding:24px;z-index:10";
+  el.innerHTML =
+    '<div style="width:44px;height:72px;border:4px solid #fff;border-radius:10px;transform:rotate(90deg)"></div>' +
+    "<div>Turn your device sideways to play</div>";
+  if (getComputedStyle(parent).position === "static") parent.style.position = "relative";
+  parent.appendChild(el);
+  return el;
 }

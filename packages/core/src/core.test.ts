@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FixedStep } from "./loop";
 import { Rng, hashSeed } from "./rng";
-import { fitScale } from "./scale";
+import { expandFit, fitScale } from "./scale";
 import { SafeStorage } from "./storage";
 
 describe("Rng", () => {
@@ -64,6 +64,30 @@ describe("fitScale", () => {
     const f = fitScale(640, 1000);
     expect(f.scale).toBe(0.5);
     expect(f.offsetY).toBe((1000 - 360) / 2);
+  });
+});
+
+describe("expandFit", () => {
+  it("widens the view on a wide phone instead of showing bars", () => {
+    // 19.5:9 phone in landscape, 844x390 CSS px.
+    const f = expandFit(844, 390);
+    expect(f.scale).toBeCloseTo(390 / 720);
+    expect(f.viewWidth).toBeCloseTo(844 / (390 / 720));
+    expect(f.offsetX).toBeCloseTo(0);
+    expect(f.offsetY).toBe(0);
+  });
+
+  it("caps the widening at the max aspect and centres the rest", () => {
+    const f = expandFit(4000, 720);
+    expect(f.viewWidth).toBeCloseTo(720 * (21 / 9));
+    expect(f.offsetX).toBeCloseTo((4000 - 1680) / 2);
+  });
+
+  it("behaves like fitScale on narrower screens", () => {
+    const f = expandFit(1024, 768);
+    expect(f.viewWidth).toBe(1280);
+    expect(f.scale).toBeCloseTo(0.8);
+    expect(f.offsetY).toBeCloseTo((768 - 576) / 2);
   });
 });
 

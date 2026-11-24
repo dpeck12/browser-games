@@ -25,6 +25,12 @@ Packages are TypeScript source consumed directly by Vite (no separate build step
 
 **Debug-draw first, art later.** Prototypes render physics outlines and simple shapes. Art only after a game passes Poki's player fit test.
 
+**PixiJS's prebuilt bundle, not its source.** `vite.shared.ts` aliases `pixi.js` to `pixi.js/dist/pixi.min.mjs`. Bundling Pixi from source with Vite 8 (Rolldown) split its lazily loaded renderer code into chunks that broke text in production builds only (dev was fine). The prebuilt file has no lazy imports, gives one ~230 KB (gzip) game file, and is used in dev too so what we test is what ships. Revisit when upgrading Vite or Pixi.
+
+**Fill the screen on phones.** `Game` option `fit: "expand"` keeps the 720-unit height and widens the visible area on screens wider than 16:9 (up to 21:9), so wide phones show no side bars; scenes lay out to `game.viewWidth` in `resize()`. `orientation: "landscape"` shows a "turn your device" screen on upright touch devices and sets `game.blocked` so scenes can pause.
+
+**Load the game before the ads.** Start the portal SDK in parallel with the game and enable play when it's ready; waiting for the SDK first delayed the first frame from about 3 s to 13 s on a throttled phone connection, because the SDK pulls in the ad stack.
+
 **One portal interface.** `VITE_PORTAL=poki` (via `npm run build:poki`) switches the driver. Adding CrazyGames later means one new driver, not changes in five games.
 
 ## Performance budgets (phones)
