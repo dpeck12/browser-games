@@ -23,6 +23,8 @@ export class Input {
   private pointerDown = false;
   private actionKeyDown = false;
   private wasHeld = false;
+  /** A press started and ended between two `update()` calls; reported as a one-frame press. */
+  private tapSinceUpdate = false;
   private readonly cleanup: Array<() => void> = [];
 
   constructor(
@@ -32,6 +34,7 @@ export class Input {
   ) {
     this.listen(target, "pointerdown", (e) => {
       this.pointerDown = true;
+      this.tapSinceUpdate = true;
       this.setPointer(e as PointerEvent);
     });
     this.listen(target, "pointermove", (e) => this.setPointer(e as PointerEvent));
@@ -44,7 +47,10 @@ export class Input {
       if (PAGE_SCROLL_KEYS.has(ev.code)) ev.preventDefault();
       if (!this.keys.has(ev.code)) this.keysPressed.add(ev.code);
       this.keys.add(ev.code);
-      if (this.actionKeys.includes(ev.code)) this.actionKeyDown = true;
+      if (this.actionKeys.includes(ev.code)) {
+        this.actionKeyDown = true;
+        this.tapSinceUpdate = true;
+      }
     });
     this.listen(window, "keyup", (e) => {
       const ev = e as KeyboardEvent;
@@ -58,7 +64,10 @@ export class Input {
 
   /** Call once per frame before game logic reads input. */
   update(dtSeconds: number): void {
-    const now = this.pointerDown || this.actionKeyDown;
+    // A tap shorter than one frame would otherwise vanish: pointerup clears
+    // pointerDown before the frame samples it. Latch it for one frame.
+    const now = this.pointerDown || this.actionKeyDown || this.tapSinceUpdate;
+    this.tapSinceUpdate = false;
     this.pressed = now && !this.wasHeld;
     this.released = !now && this.wasHeld;
     this.held = now;

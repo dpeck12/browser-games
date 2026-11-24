@@ -1,4 +1,4 @@
-﻿import { Scene, type Game } from "@bg/core";
+﻿import { Scene, type Game, type GameAudio } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { LEVELS } from "./levels";
@@ -86,6 +86,7 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     /** Dev only: level to open after Play (0-based). */
     private readonly devLevel?: number,
   ) {
@@ -190,6 +191,7 @@ export class PlayScene extends Scene {
     if (this.hintTimer > 0 && (this.hintTimer -= dt) <= 0) this.hint = undefined;
 
     if (input.wasPressed("Escape") || input.wasPressed("KeyP")) return this.pause();
+    if (input.wasPressed("KeyM")) this.audio.toggleMute();
     if (input.wasPressed("KeyZ")) return this.undo();
     if (input.wasPressed("KeyR")) return this.restart();
 
@@ -229,10 +231,10 @@ export class PlayScene extends Scene {
     this.board = applyMove(this.board, move);
     this.hint = undefined;
     this.tipText.visible = false;
-    const wasLit = this.tr.lit;
+    const litBefore = this.tr.lit.filter(Boolean).length;
     this.tr = trace(this.level, this.board);
-    // TODO(sound): click on every turn/drop; a chime when a lantern lights (compare wasLit to tr.lit).
-    void wasLit;
+    this.audio.play("click");
+    if (this.tr.lit.filter(Boolean).length > litBefore) this.audio.play("coin");
     if (this.tr.solved) this.onSolved();
   }
 
@@ -330,7 +332,7 @@ export class PlayScene extends Scene {
     recordTime(this.progress, this.level.id, this.levelTime);
     this.levelTime = 0;
     saveProgress(this.game.storage, this.progress);
-    // TODO(sound): level-complete jingle.
+    this.audio.play("win");
 
     const par = this.level.par;
     const perfect = moves <= par;

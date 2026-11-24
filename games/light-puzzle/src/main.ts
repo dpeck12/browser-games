@@ -1,4 +1,4 @@
-﻿import { Game } from "@bg/core";
+﻿import { Game, GameAudio } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
 
@@ -13,12 +13,18 @@ if (!parent) throw new Error("#app element missing");
 const params = new URLSearchParams(location.search);
 
 const game = new Game({ id: "beam-blend", parent, fit: "expand", orientation: "landscape" });
+const audio = new GameAudio(game.storage);
 const portal = createPortal({
-  onAdStart: () => (game.paused = true),
-  onAdEnd: () => (game.paused = false),
+  onAdStart: () => {
+    game.paused = true;
+    audio.setAdPlaying(true);
+  },
+  onAdEnd: () => {
+    game.paused = false;
+    audio.setAdPlaying(false);
+  },
   // CrazyGames' mute setting overrides the in-game sound toggle.
-  // TODO(sound): wire to the audio mixer once the game has sound.
-  onPortalMute: () => undefined,
+  onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
 });
 
 let devLevel: number | undefined;
@@ -30,7 +36,7 @@ if (import.meta.env.DEV) {
 // Load the portal SDK in parallel with the game; Play is enabled once it's ready.
 const portalReady = portal.init();
 await game.start();
-const scene = new PlayScene(game, portal, devLevel);
+const scene = new PlayScene(game, portal, audio, devLevel);
 await game.scenes.switchTo(scene);
 await portalReady;
 // CrazyGames saves through its Data module; other portals keep localStorage.
