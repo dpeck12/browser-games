@@ -18,3 +18,5 @@ __pycache__/
 
 # Packaged builds for portal upload
 release/
+
+dist-web/

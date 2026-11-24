@@ -170,9 +170,13 @@ export class WorldView {
     this.trail.push({ x: s.x, y: ky });
     if (this.trail.length > 26) this.trail.shift();
     if (this.trail.length > 1) {
-      const first = this.trail[0]!;
-      g.moveTo(first.x - camX - 14 * k, first.y);
-      this.trail.forEach((p, i) => g.lineTo(p.x - camX - 14 * k - (this.trail.length - i) * 2, p.y + Math.sin(i * 0.9) * 3));
+      const n = this.trail.length;
+      this.trail.forEach((p, i) => {
+        const x = p.x - camX - 14 * k - (n - i) * 2;
+        const y = p.y + Math.sin(i * 0.9) * 3;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      });
       g.stroke({ color: COLORS.tail, width: 3 * k, alpha: 0.9, cap: "round", join: "round" });
     }
 
