@@ -1,6 +1,7 @@
-import { Game, GameAudio } from "@bg/core";
+import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene, type Autopilot } from "./play";
+import { theme } from "./theme";
 import { solve } from "./sim/solver";
 import type { Board } from "./sim/grid";
 
@@ -12,7 +13,7 @@ if (!parent) throw new Error("#app element missing");
 // Dev-only URL option (stripped from production builds): ?autopilot walks each level with the solver's route.
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "wet-paint", parent, background: "#1b1040", fit: "expand", orientation: "landscape" });
+const game = new Game({ id: "wet-paint", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape" });
 const audio = new GameAudio(game.storage);
 // Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
 void audio.loadSample("step", "./sfx/step.ogg");
@@ -47,6 +48,7 @@ if (import.meta.env.DEV && params.has("autopilot")) {
 
 const portalReady = portal.init();
 await game.start();
+await loadThemeFonts(theme);
 await portalReady;
 // Save backend first, so the scene reads its save from the portal's storage.
 game.useSaveBackend(portal.saveBackend());
