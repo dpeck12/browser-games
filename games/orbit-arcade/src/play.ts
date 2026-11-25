@@ -1,4 +1,5 @@
-import { FixedStep, Scene, hashSeed, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { CommandBuffer } from "./cmd-buffer";
+import { FixedStep, MuteButton, Scene, hashSeed, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { loadProgress, recordRun, saveProgress, type Progress } from "./progress";
@@ -20,6 +21,8 @@ import { Button, style } from "./ui";
 type Mode = "title" | "ready" | "playing" | "crashed" | "offer" | "over" | "paused" | "resuming" | "busy";
 
 const CRASH_PAUSE_S = 0.7;
+/** playBreak() taking longer than this means an ad played, so the next tap must be a fresh one. */
+const AD_GATE_MS = 250;
 /** A run must last this long before "Continue?" is offered. */
 const CONTINUE_MIN_TIME = 15;
 
@@ -27,6 +30,8 @@ export class PlayScene extends Scene {
   private readonly progress: Progress;
   private readonly fixed = new FixedStep();
   private readonly tapHold = new TapHold();
+  private readonly cmdBuffer = new CommandBuffer();
+  private readonly muteButton: MuteButton;
   private readonly view: WorldView;
   private state: OrbitState;
   private mode: Mode = "title";
@@ -80,6 +85,7 @@ export class PlayScene extends Scene {
     this.progress = loadProgress(game.storage);
     this.state = initialState(this.nextSeed());
     this.view = new WorldView(game.viewWidth, game.designHeight);
+    this.muteButton = new MuteButton(audio);
     this.buildHud();
     this.root.addChild(this.view.root, this.hopArrow, this.hud, this.overlay);
   }
@@ -106,8 +112,17 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    if (input.pressed) this.pressOnButton = this.pauseVisible() && this.onPause(p);
-    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnButton);
+    let pauseTapped = false;
+    // A new press (pointer or key) starts clean; only a pointer press can land on a button.
+    if (input.pressed) this.pressOnButton = false;
+    if (input.pointerPressed) {
+      const onMute = this.pauseVisible() && this.muteButton.contains(p);
+      if (onMute) this.muteButton.toggle();
+      pauseTapped = this.pauseVisible() && this.onPause(p);
+      this.pressOnButton = onMute || pauseTapped;
+    }
+    if (input.wasPressed("KeyM")) this.muteButton.toggle();
+    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && pauseTapped);
     const tap = input.pressed && !this.pressOnButton;
     const confirm = input.wasPressed("Enter") || input.wasPressed("Space");
     const auto = this.autopilot && this.modeTime > 1;
@@ -186,13 +201,13 @@ export class PlayScene extends Scene {
   // --- flow -------------------------------------------------------------
 
   private stepWith(first: Command, dt: number): void {
-    let cmd = first;
     const hopsBefore = this.state.hops;
     const dustBefore = this.state.dustCollected;
-    this.fixed.advance(dt, (step) => {
+    // The buffer holds a command until a step consumes it (a frame can run zero steps).
+    // Render interpolation (the returned alpha) is not used: render.ts draws the raw state.
+    this.cmdBuffer.advance(this.fixed, first, dt, (cmd, step) => {
       const c = this.autopilot ? this.autopilot(this.state) : cmd;
       stepOrbit(this.state, c, step);
-      cmd = 0; // a command applies once, on the first step of the frame
     });
     if (this.state.hops > hopsBefore) this.sfx("hop", "click", 0.4);
     if (this.state.dustCollected > dustBefore) this.sfx("stardust", "coin", 0.5);
@@ -220,8 +235,16 @@ export class PlayScene extends Scene {
     this.setMode("busy");
     this.overlay.visible = false;
     // GameDistribution's mandatory pre-roll; nothing elsewhere. Then wait for a tap.
+    const t0 = performance.now();
     await this.portal.playBreak();
+    const adShown = performance.now() - t0 > AD_GATE_MS;
     this.toReady();
+    if (!adShown) {
+      // No pre-roll: the Play tap starts the run directly (ship orbiting, "Tap to hop out").
+      this.startRun();
+      this.tapHold.cancel(); // the Play press must not count as a hop or hold
+    }
+    // After an ad the next tap is required (fresh gesture), so stay in "ready".
   }
 
   private toReady(): void {
@@ -241,6 +264,7 @@ export class PlayScene extends Scene {
   private toPlaying(): void {
     this.setMode("playing");
     this.fixed.reset();
+    this.cmdBuffer.clear();
     // First input of a run or after a pause.
     this.portal.gameplayStart();
   }
@@ -317,7 +341,7 @@ export class PlayScene extends Scene {
     this.dustText.position.set(28, 104);
     this.hint.anchor.set(0.5);
     this.subHint.anchor.set(0.5);
-    this.hud.addChild(this.scoreText, this.bestText, this.dustText, this.pauseButton, this.hint, this.subHint);
+    this.hud.addChild(this.scoreText, this.bestText, this.dustText, this.pauseButton, this.muteButton.root, this.hint, this.subHint);
 
     this.overlayTitle.anchor.set(0.5);
     this.overlayBody.anchor.set(0.5);
@@ -338,6 +362,7 @@ export class PlayScene extends Scene {
       .rect(b.x + 19, b.y + 16, 8, 28)
       .rect(b.x + 33, b.y + 16, 8, 28)
       .fill("#ffffff");
+    this.muteButton.place(w - 156, 20);
     this.hint.position.set(w / 2, h - 76);
     this.subHint.position.set(w / 2, h - 34);
 
@@ -380,10 +405,14 @@ export class PlayScene extends Scene {
     setText(this.dustText, `◆ ${this.state.dustCollected}`);
     this.scoreText.visible = this.bestText.visible = this.dustText.visible = inRun;
     this.pauseButton.visible = this.pauseVisible();
+    this.muteButton.root.visible = this.pauseVisible();
 
     let hint = "";
     let sub = "";
-    if (this.mode === "ready") {
+    if (this.mode === "playing" && this.state.hops === 0 && this.state.time < 6) {
+      hint = "Tap to hop out";
+      sub = "Tap: out  ·  Hold: in";
+    } else if (this.mode === "ready") {
       hint = "Tap to hop out";
       sub = "Hold to drop in  ·  ↑ / ↓ or Space on a keyboard";
     } else if (this.mode === "resuming") {

@@ -12,7 +12,7 @@ if (!parent) throw new Error("#app element missing");
 //   ?reset      start a fresh colony
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "pebble-colony", parent, background: "#140b22" });
+const game = new Game({ id: "pebble-colony", parent, background: "#140b22", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
 
 // GamePix build: no CrazyGames wording in the footer.
 if (import.meta.env.VITE_PORTAL === "gamepix") {

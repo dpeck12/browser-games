@@ -26,8 +26,10 @@ void audio.loadSample("build", "./sfx/build.ogg");
 void audio.loadSample("upgrade", "./sfx/upgrade.ogg");
 void audio.loadSample("win", "./sfx/win.ogg");
 void audio.loadSample("lose", "./sfx/lose.ogg");
+let scene: PlayScene | null = null;
 const portal = createPortal({
   onAdStart: () => {
+    scene?.noteAdStarted();
     game.paused = true;
     audio.setAdPlaying(true);
   },
@@ -43,7 +45,7 @@ await portal.init();
 // CrazyGames saves through its Data module; other portals keep localStorage.
 game.useSaveBackend(portal.saveBackend());
 await game.start();
-const scene = new PlayScene(game, portal, audio, autopilot);
+scene = new PlayScene(game, portal, audio, autopilot);
 await game.scenes.switchTo(scene);
 portal.loadingFinished();
 scene.markReady();

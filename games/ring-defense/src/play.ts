@@ -1,4 +1,4 @@
-﻿import { FixedStep, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+﻿import { FixedStep, MuteButton, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { MAP } from "./map";
@@ -75,6 +75,7 @@ export class PlayScene extends Scene {
   private pressButton: Button | null = null;
   private pressStart = { x: 0, y: 0 };
   private dragging = false;
+  private pressOnMute = false;
   private lastAngle = 0;
   private pendingTurn = 0;
 
@@ -91,6 +92,12 @@ export class PlayScene extends Scene {
   private readonly hint = new Text({ text: "", style: style(32, { stroke: { color: "#101820", width: 6 } }) });
   private readonly pauseButton = new Graphics();
   private pauseRect = { x: 0, y: 18, w: 58, h: 58 };
+  private readonly muteButton: MuteButton;
+  /** True once an ad actually played in the Play-tap break; only then is a separate "Tap to begin" needed. */
+  private adPlayed = false;
+  private lastShotAt = 0;
+  private lastPopAt = 0;
+  private lastLeakAt = 0;
   private readonly buttons: Button[] = [];
   private readonly startBtn: Button;
   private readonly speedBtn: Button;
@@ -117,6 +124,7 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.progress = loadProgress(game.storage);
+    this.muteButton = new MuteButton(audio);
 
     this.startBtn = this.makeButton("Start wave", 30, "#2f9e5a", () => this.beginWave());
     this.speedBtn = this.makeButton("1x", 30, "#34495e", () => (this.speed = this.speed === 1 ? 2 : 1));
@@ -155,15 +163,21 @@ export class PlayScene extends Scene {
     if (input.pressed) {
       this.pressButton = this.buttonAt(p.x, p.y);
       this.pressStart = { ...p };
+      this.pressOnMute = this.muteButton.contains(p);
       this.dragging = false;
       this.lastAngle = this.pointerAngle(p);
       if (this.pressButton) this.pressButton.onPress();
     }
+    if (input.wasPressed("KeyM")) {
+      this.muteButton.toggle();
+    }
+    const onMute = input.pressed && this.muteButton.contains(p);
+    if (onMute) this.muteButton.toggle();
     const onPause = input.pressed && this.pointerOnPause(p);
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || onPause;
-    if (input.held && !this.pressButton && !onPause) this.trackDrag(p);
-    if (input.released && !this.pressButton && !this.dragging) tapped = this.pressStart;
-    const tap = input.pressed && !this.pressButton && !onPause;
+    if (input.held && !this.pressButton && !onPause && !onMute) this.trackDrag(p);
+    if (input.released && !this.pressButton && !this.dragging && !this.pressOnMute) tapped = this.pressStart;
+    const tap = input.pressed && !this.pressButton && !onPause && !onMute;
 
     let keyDir = 0;
     if (input.isDown("KeyA") || input.isDown("ArrowLeft")) keyDir -= 1;
@@ -175,11 +189,7 @@ export class PlayScene extends Scene {
         break;
 
       case "tapToStart":
-        if (tap || input.wasPressed("Space") || input.wasPressed("Enter") || (this.autopilot && this.modeTime > 0.8)) {
-          this.portal.gameplayStart();
-          this.hint.visible = false;
-          this.setMode(this.state.phase === "wave" ? "wave" : "build");
-        }
+        if (tap || input.wasPressed("Space") || input.wasPressed("Enter") || (this.autopilot && this.modeTime > 0.8)) this.beginPlay();
         break;
 
       case "build":
@@ -202,6 +212,7 @@ export class PlayScene extends Scene {
           const t = Math.max(-TUNING.maxTurnPerStep, Math.min(TUNING.maxTurnPerStep, this.pendingTurn));
           this.pendingTurn -= t;
           stepBattle(MAP, this.state, turn + t, step);
+          this.soundEffects();
         });
         if (keyDir !== 0) this.hasSpun = true;
         this.afterStep();
@@ -253,8 +264,49 @@ export class PlayScene extends Scene {
     this.setMode("busy");
     this.overlay.visible = false;
     if (fresh || !this.progress.run) this.newRun();
+    this.adPlayed = false;
     await this.portal.playBreak();
-    this.waitForTap("Tap to begin");
+    // The Play tap already counts as the gesture. Only gate on another tap after an ad actually played.
+    if (this.adPlayed) this.waitForTap("Tap to begin");
+    else this.beginPlay();
+  }
+
+  private beginPlay(): void {
+    this.portal.gameplayStart();
+    this.hint.visible = false;
+    this.setMode(this.state.phase === "wave" ? "wave" : "build");
+  }
+
+  /** Called by main.ts when an ad starts, so the scene knows whether a break really played. */
+  noteAdStarted(): void {
+    this.adPlayed = true;
+  }
+
+  /** Throttled shot / pop / leak sounds from this step's new effects (age 0). */
+  private soundEffects(): void {
+    let shot = false;
+    let pop = false;
+    let leak = false;
+    for (const fx of this.state.effects) {
+      if (fx.age !== 0) continue;
+      if (fx.kind === "pop") pop = true;
+      else if (fx.kind === "leak") leak = true;
+      else shot = true;
+    }
+    if (!shot && !pop && !leak) return;
+    const now = performance.now();
+    if (shot && now - this.lastShotAt >= 80) {
+      this.lastShotAt = now;
+      this.audio.play("click", { volume: 0.5, pitch: 0.55 + Math.random() * 0.1 });
+    }
+    if (pop && now - this.lastPopAt >= 90) {
+      this.lastPopAt = now;
+      this.audio.play("hit", { volume: 0.45 });
+    }
+    if (leak && now - this.lastLeakAt >= 250) {
+      this.lastLeakAt = now;
+      this.audio.play("explode", { volume: 0.5 });
+    }
   }
 
   private newRun(): void {
@@ -280,6 +332,7 @@ export class PlayScene extends Scene {
     if (startWave(MAP, this.state)) {
       this.selected = -1;
       this.setMode("wave");
+      this.audio.play("whoosh", { volume: 0.8 });
     }
   }
 
@@ -492,6 +545,7 @@ export class PlayScene extends Scene {
       this.rewardBtn.root,
       ...this.buildBtns.map((b) => b.root),
       this.pauseButton,
+      this.muteButton.root,
       this.hint,
     );
     for (const t of [this.overlayTitle, this.overlayBody]) t.anchor.set(0.5);
@@ -513,6 +567,8 @@ export class PlayScene extends Scene {
       .rect(b.x + 18, b.y + 15, 8, 28)
       .rect(b.x + 32, b.y + 15, 8, 28)
       .fill("#ffffff");
+
+    this.muteButton.place(b.x - 18 - 60, b.y - 1);
 
     // Left panel: status. Right panel: building and wave controls.
     this.waveText.position.set(24, 20);
@@ -618,6 +674,7 @@ export class PlayScene extends Scene {
     // Video icon only where an ad actually plays.
     setText(this.rewardBtn.label, this.portal.hasAds ? `▶ +${TUNING.rewardGold} gold` : `+${TUNING.rewardGold} gold`);
     this.pauseButton.visible = building || this.mode === "wave";
+    this.muteButton.root.visible = this.pauseButton.visible;
 
     if (!this.hasSpun && (building || this.mode === "wave") && s.wave <= 1) {
       this.hint.text = "Drag anywhere to spin the ring  ·  A / D";

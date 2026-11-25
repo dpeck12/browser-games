@@ -55,6 +55,29 @@ describe("Input press latching", () => {
   });
 });
 
+describe("Input pointerPressed", () => {
+  beforeEach(() => {
+    (globalThis as { window?: EventTarget }).window = new EventTarget();
+  });
+
+  it("is false for an action-key press and true for a pointer press", () => {
+    const { input, target } = makeInput();
+    input.update(1 / 60);
+    window.dispatchEvent(Object.assign(new Event("keydown"), { code: "Space" }));
+    window.dispatchEvent(Object.assign(new Event("keyup"), { code: "Space" }));
+    input.update(1 / 60);
+    expect(input.pressed).toBe(true);
+    expect(input.pointerPressed).toBe(false);
+
+    fire(target, "pointerdown", 1);
+    fire(window, "pointerup", 1);
+    input.update(1 / 60);
+    expect(input.pointerPressed).toBe(true);
+    input.update(1 / 60);
+    expect(input.pointerPressed).toBe(false);
+  });
+});
+
 describe("Input multi-touch", () => {
   beforeEach(() => {
     (globalThis as { window?: EventTarget }).window = new EventTarget();

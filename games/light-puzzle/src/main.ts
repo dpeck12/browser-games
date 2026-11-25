@@ -18,8 +18,10 @@ const audio = new GameAudio(game.storage);
 void audio.loadSample("move", "./sfx/move.ogg");
 void audio.loadSample("lantern", "./sfx/lantern.ogg");
 void audio.loadSample("win", "./sfx/win.ogg");
+let adsStarted = 0;
 const portal = createPortal({
   onAdStart: () => {
+    adsStarted++;
     game.paused = true;
     audio.setAdPlaying(true);
   },
@@ -40,7 +42,7 @@ if (import.meta.env.DEV) {
 // Load the portal SDK in parallel with the game; Play is enabled once it's ready.
 const portalReady = portal.init();
 await game.start();
-const scene = new PlayScene(game, portal, audio, devLevel);
+const scene = new PlayScene(game, portal, audio, devLevel, () => adsStarted);
 await game.scenes.switchTo(scene);
 await portalReady;
 // CrazyGames saves through its Data module; other portals keep localStorage.

@@ -1,4 +1,4 @@
-import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { MuteButton, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { formatDuration, formatNumber } from "./format";
@@ -65,6 +65,7 @@ export class PlayScene extends Scene {
   private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#1b1026", width: 6 } }) });
   private readonly pauseButton = new Graphics();
   private readonly pauseRect: Button = { x: 1206, y: 18, w: 56, h: 56 };
+  private readonly mute: MuteButton;
 
   private readonly shop = new Graphics();
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
@@ -120,6 +121,7 @@ export class PlayScene extends Scene {
       const gained = advance(this.state, seconds);
       if (gained > 0 && seconds >= WELCOME_MIN_S) this.away = { seconds, gained };
     }
+    this.mute = new MuteButton(audio, 56);
     this.buildHud();
     this.root.addChild(this.view.root, this.hud, this.overlay);
   }
@@ -147,8 +149,15 @@ export class PlayScene extends Scene {
   update(dt: number): void {
     this.time += dt;
     const input = this.game.input;
+    if (this.game.blocked && this.mode === "playing") this.pause();
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const click = input.pressed && !input.isDown("Space") ? p : null;
+    let click = input.pressed && !input.isDown("Space") ? p : null;
+    // Mute button / M key: never counts as a mining tap or a "tap to resume".
+    if (click && this.mute.contains(click)) {
+      this.mute.toggle();
+      click = null;
+    }
+    if (input.wasPressed("KeyM")) this.mute.toggle();
     const space = input.wasPressed("Space");
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (click !== null && inside(click, this.pauseRect));
 
@@ -207,7 +216,7 @@ export class PlayScene extends Scene {
     // Play tap: GameDistribution's pre-roll (no-op elsewhere).
     await this.portal.playBreak();
     if (this.away) this.showWelcome();
-    else this.showReady("Tap the rock to mine");
+    else this.showReady("Tap the rock to mine" + "\n" + "(or press Space)");
   }
 
   private startPlaying(): void {
@@ -356,7 +365,8 @@ export class PlayScene extends Scene {
       .rect(r.x + 31, r.y + 15, 7, 26)
       .fill(0xffffff);
 
-    this.hud.addChild(this.shop, this.rockBar, this.oreText, this.rateText, this.rockText, this.pauseButton, this.hint);
+    this.hud.addChild(this.shop, this.rockBar, this.oreText, this.rateText, this.rockText, this.pauseButton, this.mute.root, this.hint);
+    this.mute.place(this.pauseRect.x - 56 - 12, this.pauseRect.y);
     for (const rect of this.shopRects) {
       const name = new Text({ text: "", style: style(28) });
       const info = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });

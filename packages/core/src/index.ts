@@ -6,6 +6,7 @@ export { FixedStep } from "./loop";
 export { Rng, hashSeed } from "./rng";
 export { SafeStorage, type SaveBackend } from "./storage";
 export { fitScale, expandFit, DESIGN_WIDTH, DESIGN_HEIGHT, type Fit, type ViewFit } from "./scale";
+export { MuteButton } from "./mute-button";
 export { GameAudio, SOUNDS, varyPitch, type SoundName, type SoundSpec } from "./audio";
 export {
   Analytics,

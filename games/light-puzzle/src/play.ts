@@ -1,4 +1,4 @@
-﻿import { Scene, type Game, type GameAudio } from "@bg/core";
+﻿import { MuteButton, Scene, type Game, type GameAudio } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { LEVELS } from "./levels";
@@ -25,7 +25,7 @@ const WON_PAUSE_S = 0.7;
 /** Background loop: a short synthesised arpeggio, one note every MUSIC_STEP_MS. Plays only via audio.play, so mute and ad/portal rules apply. */
 const MUSIC_STEP_MS = 500;
 const MUSIC_NOTES = [220, 262, 330, 262, 196, 262, 330, 294];
-const HUD_H = 96;
+const HUD_H = 116;
 
 export class PlayScene extends Scene {
   private progress: Progress;
@@ -72,10 +72,11 @@ export class PlayScene extends Scene {
   private readonly levelText = new Text({ text: "", style: style(30) });
   private readonly movesText = new Text({ text: "", style: style(24, { fill: "#b8d8ee", fontWeight: "500" }) });
   private readonly tipText = new Text({ text: "", style: style(28, { fill: "#ffe7a0" }) });
-  private readonly pauseButton = new Button("", 64, 64, "#2a4a6e", "pause");
-  private readonly undoButton = new Button("", 64, 64, "#2a4a6e", "undo");
-  private readonly restartButton = new Button("", 64, 64, "#2a4a6e", "restart");
-  private readonly hintButton = new Button("Hint", 120, 64, "#6b4fa0", "none", 28);
+  private readonly pauseButton = new Button("", 88, 88, "#2a4a6e", "pause");
+  private readonly undoButton = new Button("", 88, 88, "#2a4a6e", "undo");
+  private readonly restartButton = new Button("", 88, 88, "#2a4a6e", "restart");
+  private readonly mute: MuteButton;
+  private readonly hintButton = new Button("Hint", 140, 88, "#6b4fa0", "none", 30);
 
   private readonly overlayDim = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: style(72) });
@@ -94,8 +95,11 @@ export class PlayScene extends Scene {
     private readonly audio: GameAudio,
     /** Dev only: level to open after Play (0-based). */
     private readonly devLevel?: number,
+    /** Number of ads that have actually started so far (a tap is only needed to resume after one). */
+    private readonly adsStarted: () => number = () => 0,
   ) {
     super(game);
+    this.mute = new MuteButton(audio, 88);
     this.progress = loadProgress(game.storage);
     this.build();
   }
@@ -196,13 +200,19 @@ export class PlayScene extends Scene {
     if (this.hintTimer > 0 && (this.hintTimer -= dt) <= 0) this.hint = undefined;
 
     if (input.wasPressed("Escape") || input.wasPressed("KeyP")) return this.pause();
-    if (input.wasPressed("KeyM")) this.audio.toggleMute();
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
     if (input.wasPressed("KeyZ")) return this.undo();
     if (input.wasPressed("KeyR")) return this.restart();
 
     if (input.pressed) {
       this.startGameplay();
+    }
+    if (input.pointerPressed) {
       if (this.pauseButton.hit(p)) return this.pause();
+      if (this.mute.contains(p)) return void this.mute.toggle();
       if (this.undoButton.hit(p)) return this.undo();
       if (this.restartButton.hit(p)) return this.restart();
       if (this.hintButton.hit(p)) return void this.useHint();
@@ -265,6 +275,7 @@ export class PlayScene extends Scene {
 
   private async useHint(): Promise<void> {
     let granted = true;
+    const adsBefore = this.adsStarted();
     if (this.portal.hasAds) {
       // Rewarded ad: stop gameplay first, then wait for a tap before play resumes.
       this.stopGameplay();
@@ -277,7 +288,9 @@ export class PlayScene extends Scene {
       recordHint(this.progress, this.level.id);
       saveProgress(this.game.storage, this.progress);
     }
-    if (this.portal.hasAds) this.showReady("Tap to continue");
+    // Only an ad that really played needs the tap to resume; otherwise carry straight on.
+    if (this.adsStarted() > adsBefore) this.showReady("Tap to continue");
+    else this.mode = "playing";
   }
 
   // --- flow -------------------------------------------------------------
@@ -286,14 +299,16 @@ export class PlayScene extends Scene {
     if (!this.sdkReady) return;
     this.mode = "busy";
     // GameDistribution's mandatory pre-roll; nothing elsewhere.
+    const adsBefore = this.adsStarted();
     await this.portal.playBreak();
+    const gate = this.adsStarted() > adsBefore;
     const fresh = Object.keys(this.progress.best).length === 0;
-    if (this.devLevel !== undefined) this.openLevel(this.devLevel, true);
-    else if (fresh) this.openLevel(0, true);
+    if (this.devLevel !== undefined) this.openLevel(this.devLevel, gate);
+    else if (fresh) this.openLevel(0, gate);
     else this.showSelect();
   }
 
-  /** Load a level. `gate` shows "Tap to start" first (required after an ad or the Play pre-roll). */
+  /** Load a level. `gate` shows "Tap to start" first (used only after an ad actually played: browsers need a tap to resume audio). */
   private openLevel(index: number, gate: boolean): void {
     this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, Math.floor(index)));
     this.level = LEVELS[this.levelIndex]!;
@@ -359,10 +374,12 @@ export class PlayScene extends Scene {
     this.mode = "busy";
     this.overlay.visible = false;
     // Natural break between levels: the only place for a mid-roll.
+    const adsBefore = this.adsStarted();
     await this.portal.commercialBreak();
+    const gate = this.adsStarted() > adsBefore;
     const toSelect = last ? primary : !primary;
     if (toSelect) this.showSelect();
-    else this.openLevel(last ? this.levelIndex : this.levelIndex + 1, true);
+    else this.openLevel(last ? this.levelIndex : this.levelIndex + 1, gate);
   }
 
   private pause(): void {
@@ -465,6 +482,7 @@ export class PlayScene extends Scene {
       this.movesText,
       this.tipText,
       this.pauseButton.root,
+      this.mute.root,
       this.undoButton.root,
       this.restartButton.root,
       this.hintButton.root,
@@ -498,10 +516,11 @@ export class PlayScene extends Scene {
 
     this.levelText.position.set(24, 18);
     this.movesText.position.set(24, 56);
-    this.pauseButton.place(w - 88, 18);
-    this.restartButton.place(w - 168, 18);
-    this.undoButton.place(w - 248, 18);
-    this.hintButton.place(w - 384, 18);
+    this.pauseButton.place(w - 104, 12);
+    this.mute.place(w - 204, 12);
+    this.restartButton.place(w - 304, 12);
+    this.undoButton.place(w - 404, 12);
+    this.hintButton.place(w - 564, 12);
     this.tipText.position.set(w / 2, h - 30);
 
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.75 });

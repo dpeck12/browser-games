@@ -13,6 +13,12 @@ export class Input {
   pressed = false;
   /** True only on the frame the press ended. */
   released = false;
+  /**
+   * Like `pressed`, but only for pointer (mouse or touch) presses, never action
+   * keys. Use it to hit-test buttons: a Space press has no meaningful pointer
+   * position, so a stale one must not trigger whatever it last rested on.
+   */
+  pointerPressed = false;
   /** Seconds the current press has lasted (0 when not held). */
   holdTime = 0;
   /** Last pointer position in canvas pixels. */
@@ -24,6 +30,8 @@ export class Input {
   private readonly activePointers = new Set<number>();
   private actionKeyDown = false;
   private wasHeld = false;
+  private wasPointerHeld = false;
+  private pointerTapSinceUpdate = false;
   /** A press started and ended between two `update()` calls; reported as a one-frame press. */
   private tapSinceUpdate = false;
   private readonly cleanup: Array<() => void> = [];
@@ -37,6 +45,7 @@ export class Input {
       this.activePointers.add((e as PointerEvent).pointerId);
       this.pointerDown = true;
       this.tapSinceUpdate = true;
+      this.pointerTapSinceUpdate = true;
       this.setPointer(e as PointerEvent);
     });
     this.listen(target, "pointermove", (e) => this.setPointer(e as PointerEvent));
@@ -80,6 +89,10 @@ export class Input {
     this.held = now;
     this.holdTime = now ? this.holdTime + dtSeconds : 0;
     this.wasHeld = now;
+    const pointerNow = this.pointerDown || this.pointerTapSinceUpdate;
+    this.pointerTapSinceUpdate = false;
+    this.pointerPressed = pointerNow && !this.wasPointerHeld;
+    this.wasPointerHeld = pointerNow;
   }
 
   /** Call at the end of the frame to clear one-frame key events. */

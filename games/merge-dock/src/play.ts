@@ -1,4 +1,4 @@
-import { FixedStep, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { FixedStep, MuteButton, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { DAYS } from "./days";
@@ -11,7 +11,7 @@ import { deliver, initialState, merge, move, stepDay, type DayState } from "./si
  * ready     day laid out, waiting for a tap to start (after Play's ad, or any ad)
  * playing   simulation running; drags merge, move and deliver crates
  * paused    paused overlay, tap to resume
- * dayEnd    day won or lost; buttons for next/retry and the optional reward
+ * dayEnd    day won or lost; on a win the reward offer comes first, then Next day
  * busy      waiting on an ad; ignores input
  */
 type Mode = "title" | "ready" | "playing" | "paused" | "dayEnd" | "busy";
@@ -50,6 +50,12 @@ export class PlayScene extends Scene {
   private lastCoins = 0;
   private rewardUsed = false;
   private pressOnPause = false;
+  private pressOnMute = false;
+  /** Day-end win screen: the rewarded offer is shown alone; Next day (the ad break) comes after. */
+  private rewardStage = false;
+  /** Day 1 hint stays up until the first merge. */
+  private teachMerge = false;
+  private readonly mute: MuteButton;
 
   private readonly hud = new Container();
   private readonly dayText = new Text({ text: "", style: style(30, { stroke: { color: "#3a2410", width: 5 } }) });
@@ -81,6 +87,7 @@ export class PlayScene extends Scene {
     super(game);
     this.progress = loadProgress(game.storage);
     this.dayIndex = clampDay(startDay ?? this.progress.unlocked);
+    this.mute = new MuteButton(audio);
     this.primary = makeButton("", 340, 84, "#3fbf6a");
     this.secondary = makeButton("", 400, 70, "#2b8fc4");
     this.prevDay = makeButton("<", 70, 70, "#8a5a32");
@@ -111,14 +118,21 @@ export class PlayScene extends Scene {
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
     if (this.game.blocked && this.mode === "playing") this.pause();
 
-    if (input.pressed) this.pressOnPause = hit(this.pauseRect, p);
+    // A new press (pointer or key) starts clean; only a pointer press can land on a button.
+    if (input.pressed) this.pressOnPause = this.pressOnMute = false;
+    if (input.pointerPressed) {
+      this.pressOnPause = hit(this.pauseRect, p);
+      this.pressOnMute = this.hud.visible && this.mute.contains(p);
+      if (this.pressOnMute) this.mute.toggle();
+    }
+    if (input.wasPressed("KeyM")) this.mute.toggle();
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
-    const tap = input.pressed && !this.pressOnPause;
+    const tap = input.pressed && !this.pressOnPause && !this.pressOnMute;
     let dropAt: { x: number; y: number } | null = null;
 
     switch (this.mode) {
       case "title":
-        if (!this.sdkReady || !input.pressed) break;
+        if (!this.sdkReady || !input.pressed || this.pressOnMute) break;
         if (hit(this.primary.rect, p)) void this.play();
         else if (this.prevDay.root.visible && hit(this.prevDay.rect, p)) this.pickDay(-1);
         else if (this.nextDay.root.visible && hit(this.nextDay.rect, p)) this.pickDay(1);
@@ -144,9 +158,11 @@ export class PlayScene extends Scene {
         break;
 
       case "dayEnd":
-        if (!input.pressed) break;
-        if (hit(this.primary.rect, p)) void this.continueAfterDay();
-        else if (this.secondary.root.visible && hit(this.secondary.rect, p)) void this.claimReward();
+        if (!input.pressed || this.pressOnMute) break;
+        if (this.rewardStage) {
+          if (hit(this.primary.rect, p)) this.showNextStage();
+          else if (this.secondary.root.visible && hit(this.secondary.rect, p)) void this.claimReward();
+        } else if (hit(this.primary.rect, p)) void this.continueAfterDay();
         break;
 
       case "busy":
@@ -164,7 +180,7 @@ export class PlayScene extends Scene {
   private handleDrag(p: { x: number; y: number }): { x: number; y: number } | null {
     const input = this.game.input;
     const view = this.view;
-    if (input.pressed && !this.pressOnPause) {
+    if (input.pressed && !this.pressOnPause && !this.pressOnMute) {
       const slot = slotAt(p.x, p.y);
       if (slot >= 0 && this.state.slots[slot]) view.drag = { slot, x: p.x, y: p.y };
     }
@@ -189,6 +205,8 @@ export class PlayScene extends Scene {
     } else if (target >= 0 && target !== from) {
       if (merge(s, from, target)) {
         done = true;
+        this.teachMerge = false;
+        this.hint.visible = false;
         this.sfx("merge", "coin", 0.6);
       } else if (move(s, from, target)) {
         done = true;
@@ -233,22 +251,35 @@ export class PlayScene extends Scene {
   private async play(): Promise<void> {
     this.mode = "busy";
     // GameDistribution's pre-roll; a no-op on other portals.
-    await this.portal.playBreak();
-    this.toReady();
+    const gated = await this.adRan(() => this.portal.playBreak());
+    this.toReady(gated);
   }
 
-  /** Lay out the day and wait for a tap: play never starts straight after an ad. */
-  private toReady(): void {
+  /** Runs an ad call and reports whether it took long enough to have shown an ad. */
+  private async adRan(call: () => Promise<void>): Promise<boolean> {
+    const t0 = performance.now();
+    await call();
+    return performance.now() - t0 > 400;
+  }
+
+  /** Lay out the day. Starts at once, unless an ad just played: then wait for a tap. */
+  private toReady(afterAd: boolean): void {
     this.loadDay(this.dayIndex);
     this.overlay.visible = false;
+    if (!afterAd) {
+      this.startDay();
+      return;
+    }
     this.mode = "ready";
-    this.hint.text = this.dayIndex === 0 ? "Drag a crate onto a matching one to merge it.\nTap to start the day" : "Tap to start the day";
+    this.hint.text = "Tap to start the day";
     this.hint.visible = true;
   }
 
   private startDay(): void {
     this.mode = "playing";
-    this.hint.visible = false;
+    this.teachMerge = this.dayIndex === 0;
+    this.hint.text = "Drag a crate onto a matching one to merge it";
+    this.hint.visible = this.teachMerge;
     this.fixed.reset();
     recordPlay(this.progress, DAYS[this.dayIndex]!.id);
     this.portal.gameplayStart();
@@ -274,9 +305,15 @@ export class PlayScene extends Scene {
         last ? "Harbour done!" : "Day clear!",
         `${day.name}: all ${s.orders.length} ships sailed full.\n+${s.coins} coins${best ? " · best yet" : ""}`,
       );
-      this.setButton(this.primary, last ? "Play day 1" : "Next day", W / 2, H * 0.66);
-      this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.82, this.portal.hasAds);
-      this.secondary.root.visible = s.coins > 0;
+      this.rewardStage = s.coins > 0;
+      if (this.rewardStage) {
+        // Rewarded offer alone first; "Next day" (which fires the midgame ad) only appears afterwards.
+        this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.66, this.portal.hasAds);
+        this.setButton(this.primary, "No thanks", W / 2, H * 0.82);
+      } else {
+        this.secondary.root.visible = false;
+        this.showNextStage();
+      }
     } else {
       recordLoss(this.progress, day.id, s.lossReason ?? "dock-full");
       this.showOverlay(
@@ -285,6 +322,7 @@ export class PlayScene extends Scene {
           ? `A ship sailed without its cargo.\nShips filled: ${s.shipsDone} of ${s.orders.length}`
           : `No room for the next crate. Merge early to keep space.\nShips filled: ${s.shipsDone} of ${s.orders.length}`,
       );
+      this.rewardStage = false;
       this.setButton(this.primary, "Try again", W / 2, H * 0.7);
       this.secondary.root.visible = false;
     }
@@ -294,13 +332,21 @@ export class PlayScene extends Scene {
     this.mode = "dayEnd";
   }
 
+  /** Leave the reward offer: show the Next day button alone. */
+  private showNextStage(): void {
+    this.rewardStage = false;
+    this.secondary.root.visible = false;
+    const last = this.dayIndex === DAYS.length - 1;
+    this.setButton(this.primary, last ? "Play day 1" : "Next day", W / 2, H * 0.7);
+  }
+
   private async continueAfterDay(): Promise<void> {
     this.mode = "busy";
     const won = this.state.status === "won";
-    // End of day: the natural break for an ad.
-    await this.portal.commercialBreak();
+    // Midgame ad only after a win; never after a loss.
+    const gated = won ? await this.adRan(() => this.portal.commercialBreak()) : false;
     if (won) this.dayIndex = this.dayIndex + 1 >= DAYS.length ? 0 : this.dayIndex + 1;
-    this.toReady();
+    this.toReady(gated);
   }
 
   private async claimReward(): Promise<void> {
@@ -312,9 +358,9 @@ export class PlayScene extends Scene {
       addBonusCoins(this.progress, DAYS[this.dayIndex]!.id, this.lastCoins);
       saveProgress(this.game.storage, this.progress);
       this.overlayBody.text += `\nDoubled: +${this.lastCoins} more`;
-      this.secondary.root.visible = false;
     }
-    // Back to the day-end screen; its Next button is the tap before play.
+    // Rewarded used or declined by the ad: now the Next day button.
+    this.showNextStage();
     this.mode = "dayEnd";
   }
 
@@ -340,7 +386,8 @@ export class PlayScene extends Scene {
     this.dayText.position.set(24, 20);
     this.shipText.position.set(24, 60);
     this.coinText.anchor.set(1, 0);
-    this.coinText.position.set(this.pauseRect.x - 24, 26);
+    this.coinText.position.set(W - 172, 26);
+    this.mute.place(W - 156, 20);
     this.hint.anchor.set(0.5);
     this.hint.position.set(W / 2 + 140, H - 44);
     const b = this.pauseRect;
@@ -350,7 +397,7 @@ export class PlayScene extends Scene {
       .rect(b.x + 18, b.y + 15, 8, 28)
       .rect(b.x + 32, b.y + 15, 8, 28)
       .fill("#ffffff");
-    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hint);
+    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.mute.root, this.hint);
 
     this.overlayDim.rect(0, 0, W, H).fill({ color: "#10283a", alpha: 0.78 });
     this.overlayTitle.anchor.set(0.5);
