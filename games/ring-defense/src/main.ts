@@ -1,6 +1,7 @@
-﻿import { Game, GameAudio } from "@bg/core";
+﻿import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import { theme } from "./theme";
 
 // Working title: "Ring Keep". Plan: docs/games/ring-defense.md
 // Portals: CrazyGames, GameDistribution, itch.io (see docs/second-set.md).
@@ -13,7 +14,7 @@ const params = new URLSearchParams(location.search);
 const autopilot = import.meta.env.DEV && params.has("autopilot");
 
 // actionKeys: [] so Space doesn't count as a pointer tap; Space/Enter start a wave instead.
-const game = new Game({ id: "ring-keep", parent, background: "#101820", fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape", actionKeys: [] });
+const game = new Game({ id: "ring-keep", parent, background: theme.colors.bg, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape", actionKeys: [] });
 
 // Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
 // GamePix names itself; every other portal gets a neutral line.
@@ -49,6 +50,7 @@ await portal.init();
 // CrazyGames saves through its Data module; other portals keep localStorage.
 game.useSaveBackend(portal.saveBackend());
 await game.start();
+await loadThemeFonts(theme);
 const scene = new PlayScene(game, portal, audio, autopilot);
 await game.scenes.switchTo(scene);
 portal.loadingFinished();

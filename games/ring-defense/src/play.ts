@@ -1,4 +1,4 @@
-import { FixedStep, HitStop, MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, themeCase, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
@@ -6,6 +6,7 @@ import { MAP, MAPS, QUICK_WAVES, mapOf, otherMapsOpen, pickSeed, recordKey } fro
 import { hashSeed } from "@bg/core";
 import { loadProgress, recordEnd, restoreRun, saveProgress, snapshotRun, type Progress } from "./progress";
 import { ENEMY_COLOR, FieldView, drawTower } from "./render";
+import { theme } from "./theme";
 import { botBuild, botTurn } from "./sim/bot";
 import {
   TOWER_KINDS,
@@ -39,14 +40,13 @@ import {
  */
 type Mode = "title" | "tapToStart" | "build" | "wave" | "paused" | "ended" | "busy";
 
-const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
-const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
-  fill: "#ffffff",
-  fontFamily: FONT,
-  fontSize: size,
-  fontWeight: "700",
-  ...extra,
-});
+const C = theme.colors;
+const M = theme.materials;
+/** Display font (HUD numbers, titles, buttons) and body font (sentences, hints, captions), in the theme's colours. */
+const display = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => displayStyle(theme, size, extra);
+const body = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => bodyStyle(theme, size, extra);
+/** Hex "#rrggbb" to the number Particles wants. */
+const num = (hex: string): number => Number.parseInt(hex.slice(1), 16);
 
 /** Pointer travel (design px) before a press counts as a drag rather than a tap. */
 const DRAG_THRESHOLD = 12;
@@ -56,7 +56,7 @@ const TAP = 88;
 
 /** Floating "+6" gold texts: a small pool, so a late wave can't allocate or flood the screen. */
 const FLOATERS = 14;
-const COLOR_HEX: Record<EnemyKind, number> = { grunt: 0xff4d5e, runner: 0xffd23f, brute: 0xc77dff, armored: 0x9aa7b8, splitter: 0x5ee6a8 };
+const COLOR_HEX = Object.fromEntries((Object.keys(ENEMY_COLOR) as EnemyKind[]).map((k) => [k, num(ENEMY_COLOR[k])])) as Record<EnemyKind, number>;
 
 interface Floater {
   text: Text;
@@ -66,7 +66,24 @@ interface Floater {
   y: number;
 }
 
-interface Button {
+/** A themed core Button plus its hit rectangle, label text and press handler. */
+interface Btn {
+  ui: Button;
+  root: Container;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  enabled: boolean;
+  onPress: () => void;
+}
+
+/**
+ * The compact tower pick buttons (icon plus two-line label, 131 wide) are too narrow for the core Button's 40 px label,
+ * so they follow the same button shape (radius, outline, lip, shadow) with a caption-size label.
+ */
+interface PickBtn {
   root: Container;
   bg: Graphics;
   label: Text;
@@ -77,6 +94,12 @@ interface Button {
   enabled: boolean;
   onPress: () => void;
 }
+
+/** Overlay and Start/Reward button widths. */
+const OVERLAY_W = 560;
+const SIDE_W = 270;
+/** Reward button: wider than the side column (it grows leftwards) so the video icon clears the label. */
+const REWARD_W = 350;
 
 export class PlayScene extends Scene {
   private readonly progress: Progress;
@@ -93,7 +116,7 @@ export class PlayScene extends Scene {
   private hasSpun = false;
 
   // Pointer gesture.
-  private pressButton: Button | null = null;
+  private pressButton: Btn | PickBtn | null = null;
   private pressStart = { x: 0, y: 0 };
   private dragging = false;
   private pressOnMute = false;
@@ -101,16 +124,17 @@ export class PlayScene extends Scene {
   private pendingTurn = 0;
 
   private readonly hud = new Container();
-  private readonly waveText = new Text({ text: "", style: style(30) });
-  private readonly goldText = new Text({ text: "", style: style(30, { fill: "#ffd23f" }) });
-  private readonly keepText = new Text({ text: "", style: style(26, { fill: "#b8d8c4" }) });
+  private readonly waveText = new Text({ text: "", style: display(30) });
+  private readonly goldText = new Text({ text: "", style: display(30, { fill: C.accent }) });
+  private readonly keepText = new Text({ text: "", style: body(24, { fill: C.textMuted }) });
+  private readonly statusPlate = new Graphics();
   private readonly keepBar = new Graphics();
-  private readonly nextText = new Text({ text: "", style: style(26, { fontWeight: "600", lineHeight: 34 }) });
+  private readonly nextText = new Text({ text: "", style: body(24, { lineHeight: 34 }) });
   private readonly nextDots = new Graphics();
   /** One level/upgrade-cost label per slot, shown under each standing tower in the build phase. */
-  private readonly levelLabels: Text[] = Array.from({ length: TUNING.slots }, () => new Text({ text: "", style: style(25, { fill: "#ffd23f", stroke: { color: "#101820", width: 4 }, align: "center", lineHeight: 28 }) }));
-  private readonly sideHint = new Text({ text: "", style: style(26, { fontWeight: "600", fill: "#b8d8c4", align: "center", wordWrap: true, wordWrapWidth: 270 }) });
-  private readonly hint = new Text({ text: "", style: style(32, { stroke: { color: "#101820", width: 6 } }) });
+  private readonly levelLabels: Text[] = Array.from({ length: TUNING.slots }, () => new Text({ text: "", style: body(24, { fill: C.accent, stroke: { color: C.ink, width: 5 }, align: "center", lineHeight: 28 }) }));
+  private readonly sideHint = new Text({ text: "", style: body(24, { fill: C.textMuted, align: "center", wordWrap: true, wordWrapWidth: SIDE_W }) });
+  private readonly hint = new Text({ text: "", style: body(30, { stroke: { color: C.ink, width: 6 } }) });
   private readonly pauseButton = new Graphics();
   private pauseRect = { x: 0, y: 12, w: TAP, h: TAP };
   private readonly muteButton: MuteButton;
@@ -132,27 +156,28 @@ export class PlayScene extends Scene {
   private readonly flash = new Graphics();
   private flashT = 0;
   private readonly floaters: Floater[] = Array.from({ length: FLOATERS }, () => ({
-    text: new Text({ text: "", style: style(26, { fill: "#ffd23f", stroke: { color: "#101820", width: 4 } }) }),
+    text: new Text({ text: "", style: display(26, { fill: C.accent, stroke: { color: C.ink, width: 4 } }) }),
     age: 99,
     life: 0.8,
     x: 0,
     y: 0,
   }));
-  private readonly banner = new Text({ text: "", style: style(64, { stroke: { color: "#101820", width: 8 } }) });
+  private readonly banner = new Text({ text: "", style: display(64, { fill: C.accent, stroke: { color: C.ink, width: 8, join: "round" } }) });
   private bannerT = 0;
-  private readonly buttons: Button[] = [];
-  private readonly startBtn: Button;
-  private readonly speedBtn: Button;
-  private readonly rewardBtn: Button;
-  private readonly buildBtns: Button[];
+  private readonly buttons: (Btn | PickBtn)[] = [];
+  private readonly startBtn: Btn;
+  private readonly speedBtn: Btn;
+  private readonly rewardBtn: Btn;
+  private readonly buildBtns: PickBtn[];
 
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly overlayTitle = new Text({ text: "", style: style(72) });
-  private readonly overlayBody = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center" }) });
-  private readonly overlayBtnA: Button;
-  private readonly overlayBtnB: Button;
-  private readonly overlayBtnC: Button;
+  private readonly overlayPanel = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: display(theme.scale.title, { fill: C.accent, stroke: { color: C.ink, width: theme.shape.outline * 2, join: "round" } }) });
+  private readonly overlayBody = new Text({ text: "", style: body(theme.scale.body, { align: "center", wordWrap: true, wordWrapWidth: 680 }) });
+  private readonly overlayBtnA: Btn;
+  private readonly overlayBtnB: Btn;
+  private readonly overlayBtnC: Btn;
 
   private readonly onVisibility = () => {
     if (document.hidden && (this.mode === "build" || this.mode === "wave")) this.pause();
@@ -169,13 +194,13 @@ export class PlayScene extends Scene {
     this.progress = loadProgress(game.storage);
     this.muteButton = new MuteButton(audio, TAP);
 
-    this.startBtn = this.makeButton("Start wave", 30, "#2f9e5a", () => this.beginWave());
-    this.speedBtn = this.makeButton("1x", 30, "#34495e", () => (this.speed = this.speed === 1 ? 2 : 1));
-    this.rewardBtn = this.makeButton("", 26, "#8a5cd1", () => void this.claimReward());
-    this.buildBtns = TOWER_KINDS.map((kind) => this.makeButton("", 25, "#22313f", () => this.buildSelected(kind)));
-    this.overlayBtnA = this.makeButton("", 34, "#2f9e5a", () => undefined);
-    this.overlayBtnB = this.makeButton("", 28, "#34495e", () => undefined);
-    this.overlayBtnC = this.makeButton("", 28, "#34495e", () => undefined);
+    this.startBtn = this.makeButton("Start wave", "primary", SIDE_W, 100, () => this.beginWave());
+    this.speedBtn = this.makeButton("1x", "secondary", 110, TAP, () => (this.speed = this.speed === 1 ? 2 : 1));
+    this.rewardBtn = this.makeButton("", "secondary", REWARD_W, TAP, () => void this.claimReward());
+    this.buildBtns = TOWER_KINDS.map((kind) => this.makePick(() => this.buildSelected(kind)));
+    this.overlayBtnA = this.makeButton("", "primary", OVERLAY_W, 96, () => undefined);
+    this.overlayBtnB = this.makeButton("", "secondary", OVERLAY_W, TAP, () => undefined);
+    this.overlayBtnC = this.makeButton("", "secondary", OVERLAY_W, TAP, () => undefined);
 
     this.buildHud();
     this.world.addChild(this.view.root, this.particles.root, this.flash, ...this.floaters.map((f) => f.text));
@@ -300,7 +325,7 @@ export class PlayScene extends Scene {
         const big = kind === "brute";
         this.particles.burst(fx.x1 * k, fx.y1 * k, {
           count: big ? 14 : 6,
-          colors: [COLOR_HEX[kind], 0xffffff],
+          colors: [COLOR_HEX[kind], num(C.text)],
           speed: [70, big ? 260 : 190],
           life: [0.25, 0.5],
           size: [3, big ? 7 : 5],
@@ -312,13 +337,13 @@ export class PlayScene extends Scene {
           this.hitStop.trigger(0.05);
         }
       } else if (fx.kind === "leak") {
-        this.particles.burst(fx.x1 * k, fx.y1 * k, { count: 10, colors: [0xff4d5e, 0xffffff], speed: [90, 260], life: [0.3, 0.6], gravity: 0 });
+        this.particles.burst(fx.x1 * k, fx.y1 * k, { count: 10, colors: [num(C.danger), num(C.text)], speed: [90, 260], life: [0.3, 0.6], gravity: 0 });
         this.shake.add(fx.enemy === "brute" ? 0.6 : 0.35);
         this.hitStop.trigger(0.06);
         this.flashT = 0.35;
       } else if (fx.kind === "cannon") {
         // Cannon impact: a little dust at the target (other towers draw their own beam).
-        this.particles.burst(fx.x2 * k, fx.y2 * k, { count: 3, colors: [0xff9f43, 0xffe0b0], speed: [40, 130], life: [0.15, 0.3], size: [2, 4], gravity: 0 });
+        this.particles.burst(fx.x2 * k, fx.y2 * k, { count: 3, colors: [num(M.wood!), num(M.bone!)], speed: [40, 130], life: [0.15, 0.3], size: [2, 4], gravity: 0 });
       }
     }
   }
@@ -357,7 +382,7 @@ export class PlayScene extends Scene {
     const c = this.view.center;
     this.flashT = Math.max(0, this.flashT - dt);
     this.flash.clear();
-    if (this.flashT > 0) this.flash.circle(c.x, c.y, TUNING.keepRadius * k).fill({ color: "#ff4d5e", alpha: this.flashT * 1.2 });
+    if (this.flashT > 0) this.flash.circle(c.x, c.y, TUNING.keepRadius * k).fill({ color: C.danger, alpha: this.flashT * 1.2 });
 
     // Wave banner.
     if (this.bannerT > 0) {
@@ -372,7 +397,7 @@ export class PlayScene extends Scene {
   }
 
   private showBanner(text: string): void {
-    this.banner.text = text;
+    this.banner.text = themeCase(theme, text);
     this.bannerT = 1.4;
   }
 
@@ -407,7 +432,7 @@ export class PlayScene extends Scene {
     const bestWaves = this.progress.bestByMap[key] ?? (key === "crossroads" ? this.progress.bestWave : 0);
     const best = bestWaves > 0 ? `
 ${this.map.name}: best ${bestWaves} waves cleared` : "";
-    const goal = "Enemies march on your keep.\nSpin the ring to aim the towers. Survive every wave.";
+    const goal = "Enemies march on your keep.\nSpin the ring to aim the towers.\nSurvive every wave.";
     const fresh = this.progress.wins + this.progress.losses === 0;
     const full = `Full run · ${MAP.waves.length} waves`;
     const quick = `Quick run · ${QUICK_WAVES} waves`;
@@ -431,8 +456,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     }
     if (!this.sdkReady) opts = [["Loading…", () => undefined]];
     this.showOverlay("Ring Keep", `${goal}${best}`, opts);
-    this.overlayBtnA.enabled = this.sdkReady;
-    this.paintButton(this.overlayBtnA);
+    this.enableButton(this.overlayBtnA, this.sdkReady);
   }
 
   /** Title screen: switch the chosen map to the next one. */
@@ -693,12 +717,12 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     if (this.mode === "build" || this.mode === "wave") out.push({ ...this.pauseRect, label: "pause" });
     for (const b of this.buttons) {
       if (!b.root.visible || !b.enabled || !b.root.parent?.visible) continue;
-      out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.label.text });
+      out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: "label" in b ? b.label.text : b.text });
     }
     return out;
   }
 
-  private buttonAt(x: number, y: number): Button | null {
+  private buttonAt(x: number, y: number): Btn | PickBtn | null {
     for (const b of this.buttons) {
       if (!b.root.visible || !b.enabled || !b.root.parent?.visible) continue;
       if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;
@@ -714,37 +738,68 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
 
   // --- HUD --------------------------------------------------------------
 
-  private makeButton(text: string, size: number, color: string, onPress: () => void): Button {
-    const root = new Container();
-    const bg = new Graphics();
-    const label = new Text({ text, style: style(size) });
-    label.anchor.set(0.5);
-    root.addChild(bg, label);
-    const b: Button = { root, bg, label, x: 0, y: 0, w: 0, h: 0, enabled: true, onPress };
-    (b as Button & { color: string }).color = color;
+  private makeButton(text: string, kind: ButtonKind, w: number, h: number, onPress: () => void): Btn {
+    const ui = new Button(theme, text, kind, w, h);
+    const b: Btn = { ui, root: ui.root, text: themeCase(theme, text), x: 0, y: 0, w, h: Math.max(h, theme.shape.buttonHeight), enabled: true, onPress };
     this.buttons.push(b);
     return b;
   }
 
-  private placeButton(b: Button, x: number, y: number, w: number, h: number): void {
+  /** A compact tower pick button; painted by paintPick. */
+  private makePick(onPress: () => void): PickBtn {
+    const root = new Container();
+    const bg = new Graphics();
+    const label = new Text({ text: "", style: display(24, { align: "center", lineHeight: 28 }) });
+    label.anchor.set(0.5);
+    root.addChild(bg, label);
+    const b: PickBtn = { root, bg, label, x: 0, y: 0, w: 0, h: 0, enabled: true, onPress };
+    this.buttons.push(b);
+    return b;
+  }
+
+  private setLabel(b: Btn, text: string): void {
+    const t = themeCase(theme, text);
+    if (b.text === t) return;
+    b.text = t;
+    b.ui.setText(text);
+  }
+
+  private enableButton(b: Btn, on: boolean): void {
+    b.enabled = on;
+    b.ui.setEnabled(on);
+  }
+
+  private placeButton(b: Btn, x: number, y: number): void {
+    b.x = x;
+    b.y = y;
+    b.ui.place(x + b.w / 2, y + b.h / 2);
+  }
+
+  private placePick(b: PickBtn, x: number, y: number, w: number, h: number): void {
     b.x = x;
     b.y = y;
     b.w = w;
     b.h = h;
-    this.paintButton(b);
   }
 
-  private paintButton(b: Button): void {
-    const color = (b as Button & { color: string }).color;
-    b.bg.clear().roundRect(b.x, b.y, b.w, b.h, 14).fill({ color, alpha: b.enabled ? 1 : 0.35 }).stroke({ color: "#ffffff", width: 2, alpha: 0.25 });
-    b.label.position.set(b.x + b.w / 2, b.y + b.h / 2);
-    b.label.alpha = b.enabled ? 1 : 0.5;
+  /** Same shape language as the core Button: shadow, lip, fill, ink outline. */
+  private paintPick(b: PickBtn): void {
+    const s = theme.shape;
+    const fill = C.secondary;
+    const g = b.bg.clear();
+    g.roundRect(b.x + s.shadow, b.y + s.shadow, b.w, b.h, s.radius).fill({ color: "#000000", alpha: 0.45 });
+    g.roundRect(b.x, b.y + s.lip, b.w, b.h, s.radius).fill(darken(fill, 0.3));
+    g.roundRect(b.x, b.y, b.w, b.h, s.radius).fill(fill);
+    g.roundRect(b.x, b.y, b.w, b.h, s.radius).stroke({ color: C.ink, width: s.outline });
+    b.label.position.set(b.x + 34 + (b.w - 34) / 2, b.y + b.h / 2);
+    b.root.alpha = b.enabled ? 1 : 0.5;
   }
 
   private buildHud(): void {
     this.hint.anchor.set(0.5);
     this.sideHint.anchor.set(0.5, 0);
     this.hud.addChild(
+      this.statusPlate,
       this.keepBar,
       this.waveText,
       this.goldText,
@@ -766,6 +821,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     for (const t of [this.overlayTitle, this.overlayBody]) t.anchor.set(0.5);
     this.overlay.addChild(
       this.overlayDim,
+      this.overlayPanel,
       this.overlayTitle,
       this.overlayBody,
       this.overlayBtnA.root,
@@ -793,7 +849,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       .fill({ color: "#000000", alpha: 0.35 })
       .rect(b.x + 18 * s, b.y + 15 * s, 8 * s, 28 * s)
       .rect(b.x + 32 * s, b.y + 15 * s, 8 * s, 28 * s)
-      .fill("#ffffff");
+      .fill(C.text);
 
     this.muteButton.place(b.x - 12 - TAP, b.y);
 
@@ -803,40 +859,56 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     this.keepText.position.set(24, 104);
     this.nextText.position.set(24, 172);
     // The right panel is 270 wide so two tower buttons (131 each) have room for a 25 px name beside the icon.
-    const right = w - 24 - 270;
-    this.sideHint.position.set(right + 135, 110);
-    // Five towers in two columns of 121 px (each still TAP tall), so the panel keeps room for Reward and Start.
-    this.buildBtns.forEach((btn, i) => this.placeButton(btn, right + (i % 2) * 139, 160 + Math.floor(i / 2) * 96, 131, TAP));
-    this.placeButton(this.rewardBtn, right, h - 238, 270, TAP);
-    this.placeButton(this.startBtn, right, h - 138, 270, 108);
-    this.placeButton(this.speedBtn, 24, h - 124, 110, TAP);
+    const right = w - 24 - SIDE_W;
+    this.sideHint.position.set(right + SIDE_W / 2, 110);
+    // Five towers in two columns of 131 px (each still TAP tall), so the panel keeps room for Reward and Start.
+    this.buildBtns.forEach((btn, i) => this.placePick(btn, right + (i % 2) * 139, 160 + Math.floor(i / 2) * 96, 131, TAP));
+    this.placeButton(this.rewardBtn, right + SIDE_W - REWARD_W, h - 238);
+    this.rewardBtn.ui.setVideoIcon(this.portal.hasAds);
+    this.placeButton(this.startBtn, right, h - 138);
+    this.placeButton(this.speedBtn, 24, h - 124);
     this.hint.position.set(w / 2, h - 50);
 
-    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.78 });
-    this.overlayTitle.position.set(w / 2, h * 0.19);
-    this.overlayBody.position.set(w / 2, h * 0.35);
-    // Up to three stacked buttons, each at least TAP tall.
-    this.placeButton(this.overlayBtnA, w / 2 - 200, h * 0.48, 400, 96);
-    this.placeButton(this.overlayBtnB, w / 2 - 200, h * 0.48 + 108, 400, TAP);
-    this.placeButton(this.overlayBtnC, w / 2 - 200, h * 0.48 + 108 + 100, 400, TAP);
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: C.overlay, alpha: 0.75 });
+    this.layoutOverlay(this.overlayBtnC.root.visible ? 3 : this.overlayBtnB.root.visible ? 2 : 1);
+  }
+
+  /** Title / pause / end panel, sized to its content: title, body, then one to three stacked buttons. */
+  private layoutOverlay(count: number): void {
+    const w = this.game.viewWidth;
+    const top = 28;
+    const panelW = OVERLAY_W + 140;
+    this.overlayTitle.position.set(w / 2, top + 84);
+    this.overlayBody.position.set(w / 2, top + 218);
+    const firstY = top + 290;
+    const btns = [this.overlayBtnA, this.overlayBtnB, this.overlayBtnC];
+    let bottom = firstY;
+    btns.forEach((btn, i) => {
+      const y = firstY + i * 104;
+      this.placeButton(btn, w / 2 - OVERLAY_W / 2, y);
+      if (i < count) bottom = y + btn.h + theme.shape.lip;
+    });
+    const panelH = bottom + 30 - top;
+    this.overlayPanel.clear();
+    drawPanel(this.overlayPanel, theme, w / 2 - panelW / 2, top, panelW, panelH);
   }
 
   private showOverlay(
     title: string,
-    body: string,
+    bodyText: string,
     /** One to three stacked buttons, label and handler each. */
     options: [string, () => void][],
   ): void {
-    this.overlayTitle.text = title;
-    this.overlayBody.text = body;
+    this.overlayTitle.text = themeCase(theme, title);
+    this.overlayBody.text = bodyText;
     [this.overlayBtnA, this.overlayBtnB, this.overlayBtnC].forEach((btn, i) => {
       const opt = options[i];
       btn.root.visible = opt !== undefined;
-      btn.label.text = opt?.[0] ?? "";
+      this.setLabel(btn, opt?.[0] ?? "");
       btn.onPress = opt?.[1] ?? (() => undefined);
-      btn.enabled = true;
-      this.paintButton(btn);
+      this.enableButton(btn, true);
     });
+    this.layoutOverlay(options.length);
     this.overlay.visible = true;
   }
 
@@ -844,24 +916,24 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     const s = this.state;
     const inPlay = this.mode !== "title";
     this.hud.visible = inPlay;
-    if (!inPlay) {
-      this.paintButton(this.overlayBtnA);
-      return;
-    }
+    if (!inPlay) return;
     const building = this.mode === "build";
     const total = totalWaves(this.map);
     setText(this.waveText, total === null ? `Wave ${s.wave + 1}` : `Wave ${Math.min(s.wave + 1, total)}/${total}`);
     setText(this.goldText, `Gold ${s.gold}`);
     setText(this.keepText, `Keep ${s.keep}/${TUNING.keepHp}`);
-    this.keepBar.clear().roundRect(24, 140, 220, 14, 7).fill({ color: "#000000", alpha: 0.4 }).roundRect(24, 140, (220 * s.keep) / TUNING.keepHp, 14, 7).fill(s.keep > 6 ? "#9dff8a" : "#ff4d5e");
+    this.keepBar.clear().roundRect(24, 140, 220, 14, 7).fill({ color: C.ink, alpha: 0.6 }).roundRect(24, 140, (220 * s.keep) / TUNING.keepHp, 14, 7).fill(s.keep > 6 ? C.positive : C.danger);
 
     // Next wave preview (build phase), one coloured dot per enemy type.
     const next = s.phase === "build" ? waveCounts(this.map, s.wave) : [];
     this.nextDots.clear();
     const lines = next.map(([kind, n]) => `     ${n} ${kind}${n === 1 ? "" : "s"}`);
     setText(this.nextText, lines.length ? ["Next wave", ...lines].join("\n") : "");
-    next.forEach(([kind], i) => this.nextDots.circle(36, 223 + i * 34, 10).fill(ENEMY_COLOR[kind]));
+    next.forEach(([kind], i) => this.nextDots.circle(36, 223 + i * 34, 10).fill(ENEMY_COLOR[kind]).stroke({ color: C.ink, width: 2 }));
     this.nextDots.visible = this.nextText.visible = building;
+    // Status plate behind the wave, gold, keep and next-wave text.
+    const plateH = lines.length ? 172 + 34 * (lines.length + 1) + 6 : 168;
+    drawPanel(this.statusPlate.clear(), theme, 10, 10, 252, plateH - 10);
 
     // Tower level and next upgrade cost, under each standing tower (build phase only).
     this.levelLabels.forEach((label, i) => {
@@ -882,9 +954,8 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       const kind = TOWER_KINDS[i]!;
       btn.root.visible = showBuild;
       btn.enabled = showBuild && canBuild(s, this.selected, kind);
-      setText(btn.label, `${cap(kind)}\n${TUNING.towers[kind].cost}g`);
-      this.paintButton(btn);
-      btn.label.position.x = btn.x + 34 + (btn.w - 34) / 2;
+      setText(btn.label, `${themeCase(theme, cap(kind))}\n${TUNING.towers[kind].cost}G`);
+      this.paintPick(btn);
       if (showBuild) drawTower(btn.bg, kind, btn.x + 22, btn.y + btn.h / 2, 13);
     });
     setText(
@@ -901,10 +972,10 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
 
     this.startBtn.root.visible = building;
     this.speedBtn.root.visible = building || this.mode === "wave";
-    setText(this.speedBtn.label, `${this.speed}x`);
+    this.setLabel(this.speedBtn, `${this.speed}x`);
     this.rewardBtn.root.visible = building && !s.rewardUsed;
-    // Video icon only where an ad actually plays.
-    setText(this.rewardBtn.label, this.portal.hasAds ? `▶ +${TUNING.rewardGold} gold` : `+${TUNING.rewardGold} gold`);
+    // The video icon (set in resize) shows only where an ad actually plays.
+    this.setLabel(this.rewardBtn, `+${TUNING.rewardGold} gold`);
     this.pauseButton.visible = building || this.mode === "wave";
 
     if (building && this.buildHintOn()) {
