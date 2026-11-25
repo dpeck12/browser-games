@@ -2,6 +2,7 @@ import { createPortal } from "@bg/portal";
 import { LEVELS, levelAt, rateRun } from "./levels";
 import { Renderer } from "./render";
 import { STEP, WobbleSim } from "./sim";
+import { installTestHook, noteScreen } from "./test-hook";
 
 type Screen = "title" | "select" | "playing" | "crashed" | "result";
 
@@ -15,6 +16,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
+installTestHook();
 const appEl = $("app");
 const renderer = new Renderer(appEl);
 
@@ -83,6 +85,7 @@ function buildLevelButtons(): void {
 
 function show(next: Screen): void {
   screen = next;
+  noteScreen(next);
   $("title").classList.toggle("hidden", next !== "title");
   $("select").classList.toggle("hidden", next !== "select");
   $("result").classList.toggle("hidden", next !== "result");
