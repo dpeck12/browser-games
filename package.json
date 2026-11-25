@@ -27,9 +27,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
     "perf:bundle": "node scripts/bundle-size.mjs",
-    "test:frame-rates": "vitest run --config scripts/vitest.perf.config.ts"
+    "test:frame-rates": "vitest run --config scripts/vitest.perf.config.ts",
+    "test:display": "playwright test --project=chromium",
+    "test:display:all": "playwright test",
+    "test:display:shots": "node e2e/run-shots.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/node": "^24.19.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",

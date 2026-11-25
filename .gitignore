@@ -22,3 +22,7 @@ release/
 
 dist-web/
 engine-lab/tools/
+
+# Playwright display tests
+test-results/
+playwright-report/

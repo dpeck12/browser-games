@@ -1,0 +1,34 @@
+import { defineConfig } from "@playwright/test";
+
+const PORT = Number(process.env.DISPLAY_TEST_PORT ?? 4399);
+
+/**
+ * Display tests: every built game x a matrix of screen sizes.
+ * Build first (npm run build), then npm run test:display.
+ * Env: GAMES=a,b  DEVICES=quick|all|phone,tablet,...  See docs/display-testing.md.
+ */
+export default defineConfig({
+  testDir: "e2e",
+  testMatch: "**/*.spec.ts",
+  outputDir: "test-results/artifacts",
+  fullyParallel: true,
+  // Games render with software WebGL in headless Chromium; more workers than
+  // about a third of the cores makes heavy games time out.
+  workers: process.env.CI ? 2 : 4,
+  retries: process.env.CI ? 1 : 0,
+  reporter: [["list"], ["html", { outputFolder: "test-results/report", open: "never" }]],
+  timeout: 60_000,
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    trace: "retain-on-failure",
+  },
+  webServer: {
+    command: `node e2e/serve.mjs ${PORT}`,
+    url: `http://127.0.0.1:${PORT}/`,
+    reuseExistingServer: !process.env.CI,
+  },
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    { name: "webkit", use: { browserName: "webkit" } },
+  ],
+});
