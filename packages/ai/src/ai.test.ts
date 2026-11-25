@@ -101,3 +101,12 @@ describe("Opponent", () => {
     );
   });
 });
+
+describe("Mlp input normalisation checks", () => {
+  it("rejects a mean without a std", () => {
+    expect(() => new Mlp({ ...identity2, inputMean: [0, 0] })).toThrow(/together/);
+  });
+  it("rejects normalisation arrays of the wrong length", () => {
+    expect(() => new Mlp({ ...identity2, inputMean: [0], inputStd: [1] })).toThrow(/expected 2/);
+  });
+});

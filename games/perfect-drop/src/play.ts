@@ -161,7 +161,7 @@ export class PlayScene extends Scene {
     this.state = initialStack(this.nextSeed());
     this.portal.gameplayStop();
     this.overlay.visible = true;
-    this.showOverlay("Perfect Drop", "Drop each block onto the one below.\nA perfect drop keeps the block's width. Every block shrinks a little.");
+    this.showOverlay("Perfect Drop", "Drop each block onto the one below.\nA perfect drop scores a bonus and cuts nothing. Every block shrinks a little.");
     this.showButtons([this.playButton]);
     this.drawTower();
     this.moving.clear();
@@ -221,6 +221,7 @@ export class PlayScene extends Scene {
 
   private pause(): void {
     this.mode = "paused";
+    this.portal.gameplayStop();
     this.overlay.visible = true;
     this.showOverlay("Paused", "Tap to resume");
     this.showButtons([]);
@@ -228,6 +229,7 @@ export class PlayScene extends Scene {
 
   private resume(): void {
     this.mode = "playing";
+    this.portal.gameplayStart();
     this.overlay.visible = false;
   }
 
@@ -239,16 +241,15 @@ export class PlayScene extends Scene {
     this.hint.position.set(640, 80);
     this.legal.anchor.set(0.5, 1);
     this.legal.position.set(640, 718);
-    // A dark strip keeps the Terms line readable when the tower reaches the bottom of the screen.
-    const strip = new Graphics().rect(0, 694, 1280, 26).fill({ color: "#1b1040", alpha: 0.85 });
-    this.hud.addChild(strip, this.scoreText, this.bestText, this.hint, this.legal);
+    this.hud.addChild(this.scoreText, this.bestText, this.hint);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
     this.title.anchor.set(0.5);
     this.title.position.set(640, 170);
     this.body.anchor.set(0.5);
     this.body.position.set(640, 300);
-    this.overlay.addChild(this.overlayDim, this.title, this.body);
+    // Legal lives in the overlay so it shows on the title screen (the HUD is hidden there).
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) {
       this.overlay.addChild(b.root);
     }

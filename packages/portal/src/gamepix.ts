@@ -1,5 +1,5 @@
 import type { PortalDriver } from "./guarded";
-import { loadScript, timeout } from "./script";
+import { loadScript, timeout, withTimeout } from "./script";
 
 /**
  * GamePix HTML5 SDK driver. API per
@@ -109,7 +109,7 @@ export class GamePixDriver implements PortalDriver {
     const adCall = Promise.resolve()
       .then(call)
       .catch(() => undefined);
-    return Promise.race([adCall, timeout(AD_TIMEOUT_MS, undefined)]).finally(() => {
+    return withTimeout<AdResult | undefined>(adCall, AD_TIMEOUT_MS, undefined).finally(() => {
       this.onBreakStart = null;
     });
   }

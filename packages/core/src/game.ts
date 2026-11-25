@@ -93,7 +93,7 @@ export class Game {
    */
   useSaveBackend(backend: SaveBackend | null | undefined): void {
     if (backend === undefined) return;
-    this.storage = new SafeStorage(this.options.id, backend);
+    this.storage.useBackend(backend);
   }
 
   /** Convert canvas pixel coordinates (e.g. `input.pointer`) to design coordinates. */

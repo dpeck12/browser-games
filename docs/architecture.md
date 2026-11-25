@@ -4,12 +4,12 @@
 
 | Package | What it does | Used by |
 |---|---|---|
-| `@bg/core` | PixiJS bootstrap with a letterboxed 1280x720 stage; scenes; unified mouse/touch/keyboard input with one-touch helpers; fixed-timestep loop; seeded RNG; save data that survives incognito | All |
+| `@bg/core` | PixiJS bootstrap with a letterboxed 1280x720 stage; scenes; unified mouse/touch/keyboard input with one-touch helpers; fixed-timestep loop; seeded RNG; save data that survives incognito; `GameAudio` (synth effects, `.ogg` samples, mute, ad/portal mute); `juice` (tweens, particles, screen shake); `Analytics` (local event summary) | All |
 | `@bg/portal` | `Portal` interface over portal SDKs. `GuardedPortal` enforces QA rules: no double gameplay events, gameplay stopped before ads, game paused and muted during ads, ad failures never block play | All |
 | `@bg/physics` | planck (Box2D) world with repo defaults, metre/pixel units, y-down axis matching PixiJS, debug renderer for prototypes | Floppy Knights, Scrapyard Climb, Topple Crew |
 | `@bg/ai` | Small neural-net inference in TypeScript, and an `Opponent` with difficulty dials (temperature, reaction delay, mistake rate) and a hand-written fallback policy | Floppy Knights, Isle Rivals |
 
-Packages are TypeScript source consumed directly by Vite (no separate build step). Games depend on them as npm workspaces.
+Wobble Wheels is the exception: it renders with Three.js and cannon-es and uses `@bg/portal` only. Packages are TypeScript source consumed directly by Vite (no separate build step). Games depend on them as npm workspaces.
 
 ## Decisions
 
@@ -31,7 +31,9 @@ Packages are TypeScript source consumed directly by Vite (no separate build step
 
 **Load the game before the ads.** Start the portal SDK in parallel with the game and enable play when it's ready; waiting for the SDK first delayed the first frame from about 3 s to 13 s on a throttled phone connection, because the SDK pulls in the ad stack.
 
-**One portal interface.** Each game has a build mode per portal (`npm run build:poki`, `build:crazygames`, `build:gamedistribution`, `build:itch`), which sets `VITE_PORTAL` from the game's `.env.<portal>` file. Vite turns that into a constant, so each bundle contains only its own portal's driver and SDK address; portals reject builds that reference other portals or outside domains. Differences between portals live in the drivers, not the games:
+**One portal interface.** Each game has a build mode per portal (`npm run build:poki`, `build:crazygames`, `build:gamedistribution`, `build:itch` and others), which sets `VITE_PORTAL` from the game's `.env.<portal>` file. Vite turns that into a constant, so each bundle contains only its own portal's driver and SDK address; portals reject builds that reference other portals or outside domains. Differences between portals live in the drivers, not the games:
+
+Y8, GameMonetize and GamePix also have drivers (`packages/portal/src/y8.ts`, `gamemonetize.ts`, `gamepix.ts`, each with tests) and `build:y8`, `build:gamemonetize`, `build:gamepix` scripts; GameMonetize shows banner ads only and its builds are flat (assets at the zip root). The table below covers the four main portals; see each driver file for the rest.
 
 | Portal call | Poki | CrazyGames | GameDistribution | itch.io |
 |---|---|---|---|---|
@@ -50,7 +52,7 @@ Games call `game.useSaveBackend(portal.saveBackend())` after `portal.init()` and
 - AI decision: under 1 ms. A 2x64 network is a few thousand multiply-adds.
 - 60 fps on a mid-range phone; never below 30.
 
-## AI training pipeline (planned)
+## AI training pipeline (planned, not started; the shipped opponents are hand-written)
 
 1. Each AI game exposes its simulation headlessly (no PixiJS), stepping with `FixedStep` and `Rng`.
 2. A Node bridge or a Python port of the simulation feeds observations and actions to the trainer.

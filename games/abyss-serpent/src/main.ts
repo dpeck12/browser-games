@@ -1,6 +1,7 @@
 import { Game, GameAudio } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import type { Dir, SerpentState } from "./sim/serpent";
 
 // Abyss Serpent. Plan: docs/plan-itch-third-set.md
 // Portals: itch.io first; others after the itch.io page is live.
@@ -28,11 +29,18 @@ const portal = createPortal({
   onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
 });
 
-const portalReady = portal.init();
-await game.start();
-const scene = new PlayScene(game, portal, audio);
-await game.scenes.switchTo(scene);
-await portalReady;
+// Dev-only URL option (stripped from production builds): ?autopilot lets the bot play and click through the menus.
+let autopilot: ((s: SerpentState) => Dir | null) | undefined;
+if (import.meta.env.DEV && new URLSearchParams(location.search).has("autopilot")) {
+  const { chooseDir } = await import("./sim/bot");
+  autopilot = chooseDir;
+}
+
+await portal.init();
+// Point saves at the portal's backend before the scene reads them.
 game.useSaveBackend(portal.saveBackend());
+await game.start();
+const scene = new PlayScene(game, portal, audio, autopilot);
+await game.scenes.switchTo(scene);
 portal.loadingFinished();
 scene.markReady();

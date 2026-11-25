@@ -1,6 +1,8 @@
 import { Game, GameAudio } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import type { AutopilotAction } from "./sim/player";
+import type { Farm } from "./sim/farm";
 
 // Sprout Empire. Plan: docs/plan-itch-third-set.md
 // Portals: itch.io first; others after the itch.io page is live.
@@ -27,11 +29,18 @@ const portal = createPortal({
   onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
 });
 
-const portalReady = portal.init();
-await game.start();
-const scene = new PlayScene(game, portal, audio);
-await game.scenes.switchTo(scene);
-await portalReady;
+// Dev-only URL option (stripped from production builds): ?autopilot plays the farm for you.
+let autopilot: ((f: Farm) => AutopilotAction) | undefined;
+if (import.meta.env.DEV && new URLSearchParams(location.search).has("autopilot")) {
+  const { autopilotAction } = await import("./sim/player");
+  autopilot = autopilotAction;
+}
+
+await portal.init();
+// Some portals save through their own SDK. Must happen before the scene reads its save.
 game.useSaveBackend(portal.saveBackend());
+await game.start();
+const scene = new PlayScene(game, portal, audio, autopilot);
+await game.scenes.switchTo(scene);
 portal.loadingFinished();
 scene.markReady();

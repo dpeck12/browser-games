@@ -54,6 +54,12 @@ export class Mlp {
       return out;
     });
     this.outputSize = cols;
+    if (Boolean(spec.inputMean) !== Boolean(spec.inputStd)) {
+      throw new Error("Mlp: inputMean and inputStd must be given together");
+    }
+    for (const [name, v] of [["inputMean", spec.inputMean], ["inputStd", spec.inputStd]] as const) {
+      if (v && v.length !== spec.inputSize) throw new Error(`Mlp: ${name} has ${v.length} values, expected ${spec.inputSize}`);
+    }
     this.mean = spec.inputMean ? Float32Array.from(spec.inputMean) : null;
     this.std = spec.inputStd ? Float32Array.from(spec.inputStd) : null;
   }

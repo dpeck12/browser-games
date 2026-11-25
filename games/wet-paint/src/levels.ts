@@ -34,13 +34,19 @@ function rng(seed: number): () => number {
   };
 }
 
+/** Endless-level bounds: keep worst-case generation well under 100 ms on a phone (see levels.test.ts). */
+export const MIN_FLOOR = 12;
+export const MIN_WALLS = 3;
+const MAX_ATTEMPTS = 40;
+const SOLVE_BUDGET = 3_000;
+
 /**
  * Endless levels: random boards, kept only if the solver finds a full route.
  * Deterministic for a given seed. Returns the first solvable board found.
  */
 export function generateLevel(seed: number): Level {
   const random = rng(seed);
-  for (let attempt = 0; attempt < 200; attempt++) {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const w = 4 + Math.floor(random() * 3);
     const h = 4 + Math.floor(random() * 3);
     const wallChance = 0.1 + random() * 0.15;
@@ -53,12 +59,13 @@ export function generateLevel(seed: number): Level {
     // Place the start on a random floor tile.
     const floorTiles: [number, number][] = [];
     rows.forEach((row, r) => [...row].forEach((ch, c) => ch === "." && floorTiles.push([r, c])));
-    if (floorTiles.length < 10) continue;
+    const walls = w * h - floorTiles.length;
+    if (floorTiles.length < MIN_FLOOR || walls < MIN_WALLS) continue;
     const [sr, sc] = floorTiles[Math.floor(random() * floorTiles.length)]!;
     rows[sr] = rows[sr]!.slice(0, sc) + "S" + rows[sr]!.slice(sc + 1);
     const board: Board = parseLevel(rows);
-    if (solve(board, 50_000)) return { id: `g${seed}`, rows };
+    if (solve(board, SOLVE_BUDGET)) return { id: `g${seed}`, rows };
   }
-  // Fallback that is always solvable (a snake). Practically never reached.
-  return { id: `g${seed}`, rows: ["S..", "...", "..."] };
+  // Fallback: campaign level 8 (solvable, has walls). Practically never reached.
+  return { id: `g${seed}`, rows: [...CAMPAIGN[7]!.rows] };
 }

@@ -21,6 +21,7 @@ export class Input {
   private readonly keys = new Set<string>();
   private readonly keysPressed = new Set<string>();
   private pointerDown = false;
+  private readonly activePointers = new Set<number>();
   private actionKeyDown = false;
   private wasHeld = false;
   /** A press started and ended between two `update()` calls; reported as a one-frame press. */
@@ -33,13 +34,19 @@ export class Input {
     private readonly actionKeys: readonly string[] = ["Space"],
   ) {
     this.listen(target, "pointerdown", (e) => {
+      this.activePointers.add((e as PointerEvent).pointerId);
       this.pointerDown = true;
       this.tapSinceUpdate = true;
       this.setPointer(e as PointerEvent);
     });
     this.listen(target, "pointermove", (e) => this.setPointer(e as PointerEvent));
-    this.listen(window, "pointerup", () => (this.pointerDown = false));
-    this.listen(window, "pointercancel", () => (this.pointerDown = false));
+    // Hold stays on until every finger is up, so a second touch lifting does not drop it.
+    const release = (e: Event) => {
+      this.activePointers.delete((e as PointerEvent).pointerId);
+      this.pointerDown = this.activePointers.size > 0;
+    };
+    this.listen(window, "pointerup", release);
+    this.listen(window, "pointercancel", release);
     this.listen(window, "blur", () => this.clearAll());
 
     this.listen(window, "keydown", (e) => {
@@ -100,6 +107,7 @@ export class Input {
   }
 
   private clearAll(): void {
+    this.activePointers.clear();
     this.pointerDown = false;
     this.actionKeyDown = false;
     this.keys.clear();

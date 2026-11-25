@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { advance, floorGoal, floorSize, newRun, relicOnDeath, RELICS, tick, tickSeconds, turn, type SerpentState } from "./serpent";
-import { playRun } from "./bot";
+import { chooseDir, noviceDriver, playRun, type Driver } from "./bot";
 
 /** A run with no spikes and food placed where the test wants it. */
 function clearRun(seed = 1, relics: SerpentState["relics"] = []): SerpentState {
@@ -153,15 +153,134 @@ describe("Abyss Serpent", () => {
     expect(relicOnDeath(s)).toBeNull();
   });
 
-  it("the run is deterministic for a seed", () => {
-    const a = newRun(42);
-    const b = newRun(42);
-    for (let i = 0; i < 300; i++) {
-      tick(a);
-      tick(b);
+  it("the run is deterministic for a seed (bot-driven, full state)", () => {
+    const drive = (seed: number) => {
+      const s = newRun(seed);
+      for (let frame = 0; frame < 60 * 120 && s.status === "playing"; frame++) {
+        const d = chooseDir(s);
+        if (d) turn(s, d);
+        advance(s, 1 / 60);
+      }
+      const { rng: _rng, ...rest } = s;
+      return rest;
+    };
+    const a = drive(42);
+    expect(a.floor).toBeGreaterThanOrEqual(2);
+    expect(a.foodEaten).toBeGreaterThan(5);
+    expect(drive(42)).toEqual(a);
+    expect(drive(43)).not.toEqual(a);
+  });
+
+  const HEADINGS = [
+    ["left", [{ x: 4, y: 4 }, { x: 5, y: 4 }, { x: 6, y: 4 }], { x: 3, y: 4 }],
+    ["up", [{ x: 4, y: 4 }, { x: 4, y: 5 }, { x: 4, y: 6 }], { x: 4, y: 3 }],
+    ["down", [{ x: 4, y: 2 }, { x: 4, y: 1 }, { x: 4, y: 0 }], { x: 4, y: 3 }],
+  ] as const;
+  for (const [dir, cells, food] of HEADINGS) {
+    it(`clearing a floor while heading ${dir} keeps the heading and survives the next ticks`, () => {
+      const s = clearRun();
+      s.body = cells.map((c) => ({ ...c }));
+      s.dir = dir;
+      s.food = { ...food };
+      s.floorFood = floorGoal(0) - 1;
+      tick(s);
+      expect(s.floor).toBe(1);
+      expect(s.dir).toBe(dir);
+      s.spikes = [];
+      s.pickup = null;
+      for (let i = 0; i < 2; i++) {
+        s.food = { x: 0, y: 0 };
+        tick(s);
+        expect(s.status).toBe("playing");
+      }
+    });
+  }
+
+  describe("relic pickups", () => {
+    /** A run that has just cleared floor `floor - 1` and entered `floor`. */
+    function enterFloor(seed: number, floor: number, relics: SerpentState["relics"] = []): SerpentState {
+      const s = newRun(seed, relics);
+      s.floor = floor - 1;
+      s.spikes = [];
+      s.body = [{ x: 4, y: 4 }, { x: 3, y: 4 }, { x: 2, y: 4 }];
+      s.dir = "right";
+      s.food = { x: 5, y: 4 };
+      s.floorFood = floorGoal(s.floor) - 1;
+      tick(s);
+      expect(s.floor).toBe(floor);
+      return s;
     }
-    expect(a.body).toEqual(b.body);
-    expect(a.food).toEqual(b.food);
+    const withPickup = () => {
+      for (let seed = 1; seed < 200; seed++) {
+        const s = enterFloor(seed, 1);
+        if (s.pickup) return s;
+      }
+      throw new Error("no seed with a pickup");
+    };
+
+    it("never appears on the first floor", () => {
+      for (let seed = 1; seed < 100; seed++) expect(newRun(seed).pickup).toBeNull();
+    });
+
+    it("appears on some later floors, deterministically from the seed", () => {
+      const key = (seed: number) => {
+        const p = enterFloor(seed, 1).pickup;
+        return p ? `${p.x},${p.y},${p.relic}` : null;
+      };
+      const seeds = Array.from({ length: 40 }, (_, i) => i + 1);
+      const first = seeds.map(key);
+      expect(first.some((r) => r !== null)).toBe(true);
+      expect(first.some((r) => r === null)).toBe(true);
+      expect(seeds.map(key)).toEqual(first);
+    });
+
+    it("picking it up grants the relic for the rest of the run, with a counter for the chime", () => {
+      const s = withPickup();
+      const pickup = s.pickup!;
+      expect(s.relics).not.toContain(pickup.relic);
+      s.spikes = [];
+      s.body = [{ x: pickup.x - 1, y: pickup.y }, { x: pickup.x - 2, y: pickup.y }, { x: pickup.x - 3, y: pickup.y }];
+      s.dir = "right";
+      s.food = { x: pickup.x, y: pickup.y === 0 ? 1 : 0 };
+      s.nextDir = null;
+      tick(s);
+      expect(s.status).toBe("playing");
+      expect(s.gotRelic).toBe(true);
+      expect(s.pickedUp).toBe(1);
+      expect(s.relics).toContain(pickup.relic);
+      expect(s.pickup).toBeNull();
+      tick(s);
+      expect(s.gotRelic).toBe(false);
+    });
+
+    it("glide picked up in a run saves a wall hit, and doesn't touch the kept relics", () => {
+      const s = clearRun(1);
+      s.pickup = { x: 5, y: 4, relic: "glide" };
+      s.body = [{ x: 4, y: 4 }, { x: 3, y: 4 }, { x: 2, y: 4 }];
+      s.food = { x: 0, y: 0 };
+      tick(s);
+      expect(s.glideLeft).toBe(1);
+      s.body = [{ x: s.size - 1, y: 0 }, { x: s.size - 2, y: 0 }];
+      s.dir = "right";
+      tick(s);
+      expect(s.status).toBe("playing");
+      expect(s.saved).toBe(true);
+      expect(s.kept).toEqual([]);
+    });
+
+    it("the saved relic list passed in is not mutated, and death still keeps one relic", () => {
+      const kept: SerpentState["relics"] = ["ballast"];
+      const s = newRun(3, kept);
+      s.relics.push("glide");
+      expect(kept).toEqual(["ballast"]);
+      const r = relicOnDeath(s);
+      expect(r).not.toBeNull();
+      expect(r).not.toBe("ballast");
+    });
+
+    it("no pickup spawns when every relic is already owned", () => {
+      for (let seed = 1; seed < 60; seed++) expect(enterFloor(seed, 1, [...RELICS]).pickup).toBeNull();
+    });
   });
 });
 
@@ -171,6 +290,27 @@ describe("Abyss Serpent bot", () => {
 
   it("the bot clears at least one floor on most seeds", () => {
     expect(results.filter((r) => r.floor >= 1).length).toBeGreaterThanOrEqual(14);
+  });
+
+  it("difficulty band: expert bot median floors and run length over 30 seeds, well above a novice", () => {
+    const seeds = Array.from({ length: 30 }, (_, i) => i + 1);
+    const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]!;
+    const run = (driver?: (seed: number) => Driver) => seeds.map((seed) => playRun(seed, [], driver?.(seed)));
+    const expert = run();
+    const novice = run(noviceDriver);
+    const eFloors = median(expert.map((r) => r.floor));
+    const eSecs = median(expert.map((r) => r.seconds));
+    const nFloors = median(novice.map((r) => r.floor));
+    const nSecs = median(novice.map((r) => r.seconds));
+    // Measured: expert median 5 floors / ~51 s; novice median 1 floor / ~5 s.
+    expect(eFloors).toBeGreaterThanOrEqual(4);
+    expect(eFloors).toBeLessThanOrEqual(8);
+    expect(eSecs).toBeGreaterThanOrEqual(30);
+    expect(eSecs).toBeLessThanOrEqual(120);
+    expect(nFloors).toBeLessThanOrEqual(2);
+    expect(nSecs).toBeLessThanOrEqual(20);
+    expect(eFloors).toBeGreaterThan(nFloors);
+    expect(eSecs).toBeGreaterThan(nSecs);
   });
 
   it("the bot gets further on some seeds (so floors are reachable)", () => {

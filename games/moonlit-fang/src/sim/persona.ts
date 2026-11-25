@@ -1,3 +1,4 @@
+import { Rng } from "@bg/core";
 import { columnAt, command, initialRun, step, TUNING, type RunState } from "./run";
 
 /**
@@ -75,11 +76,7 @@ export function playRun(persona: Persona, seed: number): RunResult {
   const delayFrames = Math.round(persona.reactionSeconds / DT);
   const thinkFrames = Math.round(persona.thinkSeconds / DT);
   const history: { x: number; lane: number }[] = [];
-  let rngState = seed * 7919 + persona.name.length || 1;
-  const random = () => {
-    rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
-    return rngState / 4294967296;
-  };
+  const rng = new Rng(seed * 7919 + persona.name.length);
 
   for (let frame = 0; frame < MAX_SECONDS * 60 && s.status === "playing"; frame++) {
     history.push({ x: s.x, lane: s.lane });
@@ -89,14 +86,14 @@ export function playRun(persona: Persona, seed: number): RunResult {
       // The world is seen late, but the player always knows their own lane.
       const seen = history[0]!;
       const want = wantedLane(s, Math.floor(seen.x), s.lane, persona.lookahead);
-      if (random() >= persona.missRate) {
+      if (rng.next() >= persona.missRate) {
         if (want < s.lane) command(s, -1);
         else if (want > s.lane) command(s, 1);
       }
     }
     step(s, DT);
   }
-  return { columns: Math.floor(s.x), moons: s.moons, score: s.score, seconds: s.time, cause: s.cause ?? "survived" };
+  return { columns: Math.floor(s.x), moons: s.moons, score: s.score, seconds: s.time, cause: s.status === "dawn" ? "dawn" : (s.cause ?? "survived") };
 }
 
 export function median(values: number[]): number {

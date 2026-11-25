@@ -8,7 +8,7 @@ import { Button, style } from "./ui";
 
 /**
  * title     title screen with Play
- * playing   tap an open tile to step there; the tile you leave stays wet
+ * playing   tap or drag across open tiles to step (one step per tile), or arrow keys; the tile you leave stays wet
  * won       every tile painted: stars, Next and Menu
  * stuck     no way on: Undo, Retry and Menu
  * paused    pause overlay; tap to resume
@@ -54,11 +54,16 @@ export class PlayScene extends Scene {
   private readonly menuButton = new Button("Menu", "#b9c3ff", 260);
   private readonly legal = new Text({
     text: "Terms & Privacy: Wet Paint saves your progress in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+    style: style(18, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1200 }),
   });
 
+  /** Tile the pointer was last over while held, so each tile entered gives at most one step. */
+  private dragTile: number | null = null;
+  /** After a press that started on a button or overlay, ignore the drag until release. */
+  private dragLocked = false;
+
   private readonly onVisibility = () => {
-    if (document.hidden && this.mode === "playing") this.mode = "paused";
+    if (document.hidden && this.mode === "playing") this.pause();
   };
 
   /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
@@ -97,7 +102,7 @@ export class PlayScene extends Scene {
   update(dt: number): void {
     this.modeTime += dt;
     const input = this.game.input;
-    if (this.game.blocked && this.mode === "playing") this.mode = "paused";
+    if (this.game.blocked && this.mode === "playing") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
     const tap = input.pressed;
@@ -110,13 +115,16 @@ export class PlayScene extends Scene {
 
       case "playing": {
         if (input.wasPressed("Escape") || input.wasPressed("KeyP")) {
-          this.mode = "paused";
-          this.showPause();
+          this.pause();
           break;
         }
         if (input.wasPressed("KeyM")) this.audio.toggleMute();
         if (input.wasPressed("KeyZ") || (tap && this.undoButton.contains(p))) this.doUndo();
-        const target = this.inputTarget(tap ? p : null, input);
+        if (!input.held) {
+          this.dragTile = null;
+          this.dragLocked = false;
+        }
+        const target = this.inputTarget(input.held && !this.dragLocked ? p : null, input);
         if (auto && this.autopilot) {
           const next = this.autopilot(this.state);
           if (next !== null) this.doMove(next);
@@ -156,7 +164,10 @@ export class PlayScene extends Scene {
     const open = openMoves(this.state);
     if (open.length === 0) return null;
     if (p) {
+      // Tap or drag: one step per tile entered; non-adjacent (or wet) tiles are ignored.
       const t = this.tileAt(p.x, p.y);
+      if (t === this.dragTile) return null;
+      this.dragTile = t;
       return t !== null && open.includes(t) ? t : null;
     }
     const cur = pos(this.state);
@@ -188,6 +199,7 @@ export class PlayScene extends Scene {
     if (!undo(this.state)) return;
     this.sfx("undo", "click", 0.5);
     this.mode = "playing";
+    this.dragLocked = true;
     this.overlay.visible = false;
   }
 
@@ -219,7 +231,11 @@ export class PlayScene extends Scene {
     this.showButtons([this.stuckUndoButton, this.retryButton, this.menuButton]);
   }
 
-  /** Stars: 3 with no undos, 2 with one, 1 with more. */
+  /**
+   * Stars: 3 with no undos, 2 with one, 1 with more. The plan said par = the
+   * solver's best move count, but every full route has the same length (one
+   * step per floor tile), so move count can't separate players; undos can.
+   */
   private stars(): number {
     return this.state.undos === 0 ? 3 : this.state.undos === 1 ? 2 : 1;
   }
@@ -230,6 +246,8 @@ export class PlayScene extends Scene {
     this.state = newState(parseLevel([...this.level.rows]));
     this.mode = "playing";
     this.modeTime = 0;
+    this.dragLocked = true;
+    this.dragTile = null;
     this.overlay.visible = false;
     this.hud.visible = true;
     this.portal.gameplayStart();
@@ -250,7 +268,9 @@ export class PlayScene extends Scene {
     this.showButtons([this.playButton]);
   }
 
-  private showPause(): void {
+  private pause(): void {
+    this.mode = "paused";
+    this.portal.gameplayStop();
     this.overlay.visible = true;
     this.showOverlay("Paused", "Tap to resume");
     this.showButtons([]);
@@ -258,23 +278,25 @@ export class PlayScene extends Scene {
 
   private resume(): void {
     this.mode = "playing";
+    this.dragLocked = true;
     this.overlay.visible = false;
+    this.portal.gameplayStart();
   }
 
   private buildHud(): void {
     this.levelText.position.set(28, 22);
     this.paintText.position.set(28, 70);
     this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 718);
+    this.legal.position.set(640, 704);
     this.undoButton.place(150, 650);
-    this.hud.addChild(this.levelText, this.paintText, this.legal, this.undoButton.root);
+    this.hud.addChild(this.levelText, this.paintText, this.undoButton.root);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
     this.title.anchor.set(0.5);
     this.title.position.set(640, 170);
     this.body.anchor.set(0.5);
     this.body.position.set(640, 300);
-    this.overlay.addChild(this.overlayDim, this.title, this.body);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
     for (const b of [this.playButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 470);
     this.nextButton.place(470, 470);

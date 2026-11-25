@@ -34,9 +34,11 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("autopilot")
   const { autopilotShouldDrop } = await import("./sim/persona");
   autopilot = autopilotShouldDrop;
 }
+await portalReady;
+// Some portals save through their own SDK; localStorage elsewhere.
+// Must happen before the scene reads saves.
+game.useSaveBackend(portal.saveBackend());
 const scene = new PlayScene(game, portal, audio, autopilot);
 await game.scenes.switchTo(scene);
-await portalReady;
-game.useSaveBackend(portal.saveBackend());
 portal.loadingFinished();
 scene.markReady();

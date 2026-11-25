@@ -1,3 +1,5 @@
+import { Rng } from "@bg/core";
+
 /**
  * Moonlit Fang simulation: pure, deterministic, no PixiJS.
  *
@@ -6,7 +8,8 @@
  * lanes, and maybe a moon. A tap hops you one lane up. A hold drops you one
  * lane down. If your lane has no roof, you fall to the next roof below. If
  * there's no roof below, you fall into the night and the run ends. A bat in
- * your lane ends the run.
+ * your lane ends the run. Survive until dawn and the run ends as a success
+ * with a bonus.
  *
  * Every column has a "path" lane that always has a roof and never a bat, and
  * consecutive path lanes differ by at most one. So a run can always go on.
@@ -32,13 +35,20 @@ export const TUNING = {
   safeColumns: 8,
   /** A press shorter than this is a hop up; longer is a drop down. */
   holdToDrop: 0.25,
+  /** Seconds of running until dawn ends the run as a success. */
+  dawnSeconds: 60,
+  /** Bonus score when dawn arrives. */
+  dawnBonus: 100,
+  /** Columns over which the world's difficulty ramps from 0 to 1 (by column index, not time). */
+  rampColumns: 290,
   /** Points per column survived and per moon collected. */
   pointsPerColumn: 1,
   pointsPerMoon: 5,
 } as const;
 
 export type Cause = "bat" | "void";
-export type Status = "playing" | "over";
+/** "dawn" is the success ending: you outran the night. */
+export type Status = "playing" | "over" | "dawn";
 
 export interface Column {
   /** The lane you can always stand on here. */
@@ -72,16 +82,10 @@ export interface RunState {
   score: number;
 }
 
-/** Small deterministic PRNG so a seed always replays the same run. */
+/** Deterministic PRNG (the shared mulberry32 `Rng`) so a seed always replays the same run. */
 export function makeRng(seed: number): () => number {
-  let a = seed >>> 0 || 1;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  const rng = new Rng(seed || 1);
+  return () => rng.next();
 }
 
 export function initialRun(seed: number): RunState {
@@ -107,8 +111,9 @@ export function initialRun(seed: number): RunState {
   return s;
 }
 
-export function difficulty(time: number): number {
-  return Math.min(1, time / 90);
+/** Difficulty 0..1 for a column, from its index so generation never depends on when it is asked for. */
+export function difficulty(index: number): number {
+  return Math.min(1, index / TUNING.rampColumns);
 }
 
 export function speed(s: RunState): number {
@@ -120,7 +125,7 @@ export function ensureColumns(s: RunState, upTo: number): void {
   while (s.columns.length <= upTo) {
     const index = s.columns.length;
     const prev = index === 0 ? 1 : s.columns[index - 1]!.path;
-    const k = difficulty(s.time);
+    const k = difficulty(index);
     const changeChance = TUNING.pathChangeStart + (TUNING.pathChangeMax - TUNING.pathChangeStart) * k;
     let path = prev;
     if (index > 0 && s.rng() < changeChance) {
@@ -196,6 +201,11 @@ export function step(s: RunState, dt: number): void {
   s.fell = false;
   s.pickedMoon = false;
   s.time += dt;
+  if (s.time >= TUNING.dawnSeconds) {
+    s.status = "dawn";
+    s.score += TUNING.dawnBonus;
+    return;
+  }
   const before = Math.floor(s.x);
   s.x += speed(s) * dt;
   const c = Math.floor(s.x);

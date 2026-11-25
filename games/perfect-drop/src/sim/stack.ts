@@ -118,7 +118,9 @@ export function drop(s: StackState): DropResult | null {
   const lo = Math.max(left, top.left);
   const hi = Math.min(right, top.right);
 
-  if (hi - lo <= 0) {
+  // An overlap no wider than the taper would leave a block of zero or negative width: count it as a miss.
+  const keptWidth = (Math.abs(s.x - (top.left + top.right) / 2) <= TUNING.perfectTol ? top.right - top.left : hi - lo) - TUNING.taper;
+  if (hi - lo <= 0 || keptWidth <= 0) {
     s.status = "over";
     s.last = "miss";
     return "miss";

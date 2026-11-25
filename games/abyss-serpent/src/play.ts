@@ -2,6 +2,7 @@ import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, floorGoal, newRun, relicOnDeath, RELIC_TEXT, turn, type Dir, type Relic, type SerpentState } from "./sim/serpent";
+import { SwipeTracker } from "./swipe";
 import { Button, style } from "./ui";
 
 /**
@@ -14,11 +15,11 @@ type Mode = "title" | "playing" | "paused" | "over";
 
 const BOARD_TOP = 130;
 const BOARD_H = 560;
-const SWIPE_MIN = 24;
 const BODY = "#3fd0c8";
 const HEAD = "#ffe36b";
 const FOOD = "#ff8a5b";
 const SPIKE = "#ff4d6d";
+const RELIC = "#c58bff";
 const FLOOR = "#13324a";
 const GRID = "#1b4a68";
 
@@ -30,8 +31,7 @@ export class PlayScene extends Scene {
   private best: number;
   private newBest = false;
   private keptRelic: Relic | null = null;
-  private pressOrigin: { x: number; y: number } | null = null;
-  private lastPointer: { x: number; y: number } | null = null;
+  private readonly swipes = new SwipeTracker();
   private readonly board = new Graphics();
   private readonly hud = new Container();
   private readonly overlay = new Container();
@@ -47,7 +47,7 @@ export class PlayScene extends Scene {
   private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
   private readonly legal = new Text({
     text: "Terms & Privacy: Abyss Serpent saves your best score and relics in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+    style: style(18, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }),
   });
   private modeTime = 0;
 
@@ -64,6 +64,8 @@ export class PlayScene extends Scene {
     game: Game,
     private readonly portal: Portal,
     private readonly audio: GameAudio,
+    /** Dev-only (?autopilot): picks the serpent's direction each frame and clicks through the menus. */
+    private readonly autopilot?: (s: SerpentState) => Dir | null,
   ) {
     super(game);
     this.best = game.storage.get<number>("best", 0);
@@ -93,13 +95,13 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    this.lastPointer = p;
     const press = input.pressed;
     const release = input.released;
+    const auto = this.autopilot !== undefined && this.modeTime > 1;
 
     switch (this.mode) {
       case "title":
-        if (this.sdkReady && press && this.playButton.contains(p)) this.startRun();
+        if (this.sdkReady && ((press && this.playButton.contains(p)) || auto)) this.startRun();
         break;
 
       case "playing": {
@@ -108,10 +110,12 @@ export class PlayScene extends Scene {
           break;
         }
         if (input.wasPressed("KeyM")) this.audio.toggleMute();
-        if (press) this.pressOrigin = p;
-        if (release && this.pressOrigin) {
-          this.swipe(this.pressOrigin, p);
-          this.pressOrigin = null;
+        // Turn as soon as the drag passes the threshold, while the finger is still down.
+        const swiped = this.swipes.update(press, input.held, release, p);
+        if (swiped) this.turnTo(swiped);
+        if (this.autopilot) {
+          const d = this.autopilot(this.run);
+          if (d) this.turnTo(d);
         }
         const keys: [string, Dir][] = [
           ["ArrowUp", "up"],
@@ -126,10 +130,11 @@ export class PlayScene extends Scene {
         for (const [key, d] of keys) if (input.wasPressed(key)) this.turnTo(d);
 
         // Sound on changes in the counters, so each event plays once.
-        const { floor: floorBefore, foodEaten: foodBefore, glideLeft: glideBefore } = this.run;
+        const { floor: floorBefore, foodEaten: foodBefore, glideLeft: glideBefore, pickedUp: pickedBefore } = this.run;
         advance(this.run, dt);
         if (this.run.foodEaten > foodBefore) this.sfx("eat", "click", 0.5);
-        if (this.run.glideLeft < glideBefore) this.sfx("relic", "coin", 0.6);
+        if (this.run.pickedUp > pickedBefore) this.sfx("relic", "coin", 0.7);
+        else if (this.run.glideLeft < glideBefore) this.sfx("turn", "click", 0.6);
         if (this.run.floor > floorBefore) this.sfx("floor", "win", 0.7);
         if (this.run.status === "over") this.onOver();
         this.updateHud();
@@ -141,7 +146,8 @@ export class PlayScene extends Scene {
         break;
 
       case "over":
-        if (this.modeTime > 0.6 && press) {
+        if (auto && this.modeTime > 2) this.startRun();
+        else if (this.modeTime > 0.6 && press) {
           if (this.retryButton.contains(p)) this.startRun();
           else if (this.menuButton.contains(p)) this.toTitle();
         }
@@ -158,16 +164,8 @@ export class PlayScene extends Scene {
     if (this.run.nextDir !== null && this.run.nextDir !== before) this.sfx("turn", "click", 0.4);
   }
 
-  /** A swipe turns the serpent along the dominant axis of the gesture. */
-  private swipe(from: { x: number; y: number }, to: { x: number; y: number }): void {
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    if (Math.abs(dx) + Math.abs(dy) < SWIPE_MIN) return;
-    if (Math.abs(dx) > Math.abs(dy)) this.turnTo(dx > 0 ? "right" : "left");
-    else this.turnTo(dy > 0 ? "down" : "up");
-  }
-
   private startRun(): void {
+    this.swipes.reset();
     this.run = newRun(this.nextSeed(), this.relics);
     this.mode = "playing";
     this.modeTime = 0;
@@ -237,14 +235,14 @@ export class PlayScene extends Scene {
     this.relicText.position.set(40, 94);
     this.legal.anchor.set(0.5, 1);
     this.legal.position.set(640, 718);
-    this.hud.addChild(this.scoreText, this.floorText, this.bestText, this.relicText, this.legal);
+    this.hud.addChild(this.scoreText, this.floorText, this.bestText, this.relicText);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#04121c", alpha: 0.75 });
     this.title.anchor.set(0.5);
     this.title.position.set(640, 170);
     this.body.anchor.set(0.5);
     this.body.position.set(640, 320);
-    this.overlay.addChild(this.overlayDim, this.title, this.body);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 500);
     this.retryButton.place(470, 500);
@@ -266,7 +264,7 @@ export class PlayScene extends Scene {
     this.scoreText.text = String(s.score);
     this.floorText.text = `Floor ${s.floor + 1} · ${s.floorFood} / ${floorGoal(s.floor)} food`;
     this.bestText.text = `Best ${this.best}`;
-    this.relicText.text = this.relics.length ? `Relics: ${this.relics.map((r) => RELIC_TEXT[r].name).join(", ")}` : "No relics yet";
+    this.relicText.text = s.relics.length ? `Relics: ${s.relics.map((r) => RELIC_TEXT[r].name).join(", ")}` : "No relics yet";
   }
 
   private cell(): { size: number; x0: number; y0: number } {
@@ -291,6 +289,12 @@ export class PlayScene extends Scene {
       const cx = x0 + p.x * size + size / 2;
       const cy = y0 + p.y * size + size / 2;
       g.poly([cx, cy - size * 0.36, cx + size * 0.36, cy, cx, cy + size * 0.36, cx - size * 0.36, cy]).fill(SPIKE);
+    }
+    if (s.pickup) {
+      const cx = x0 + s.pickup.x * size + size / 2;
+      const cy = y0 + s.pickup.y * size + size / 2;
+      const r = size * 0.34;
+      g.poly([cx, cy - r, cx + r * 0.9, cy, cx, cy + r, cx - r * 0.9, cy]).fill(RELIC).stroke({ color: "#ffffff", width: 2 });
     }
     g.circle(x0 + s.food.x * size + size / 2, y0 + s.food.y * size + size / 2, size * 0.3).fill(FOOD);
     s.body.forEach((c, i) => {

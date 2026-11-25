@@ -4,6 +4,12 @@
  * Plots grow crops. A ready plot is harvested by a tap, or automatically by
  * barns. Harvests sell for coins. Coins buy more plots and buildings:
  * sprinklers speed growth, markets pay more, and barns harvest for you.
+ *
+ * Design note: plots regrow by themselves after a harvest and only wait,
+ * full, until a tap or a barn collects them. There is no separate "plant"
+ * step: a tap is harvest only. (The plan's "tap to plant and harvest" is
+ * deliberately simplified this way.)
+ *
  * Each season has a coin goal. Reaching it starts the next season (the
  * "festival"), which resets the farm but keeps a permanent bonus per season.
  */
@@ -25,6 +31,10 @@ export const TUNING = {
   goalGrowth: 2.2,
   /** Starting plots. */
   startPlots: 3,
+  /** Most plots a farm can hold: 3 rows of 4 is what fits on screen at 1280x720 under the HUD. */
+  maxPlots: 12,
+  /** Offline earnings stop after this long away (same cap as idle-colony). */
+  offlineCapSeconds: 8 * 60 * 60,
   /** Costs: each purchase's cost grows by this factor per owned. */
   plotCost: { base: 10, growth: 1.6 },
   sprinklerCost: { base: 60, growth: 1.5 },
@@ -91,6 +101,11 @@ export function growthRate(f: Farm): number {
   return (1 + TUNING.sprinklerBoost * f.sprinklers) / TUNING.growSeconds;
 }
 
+/** True when no more of this kind can be bought (only plots have a limit). */
+export function isMaxed(f: Farm, kind: Kind): boolean {
+  return kind === "plot" && f.plots.length >= TUNING.maxPlots;
+}
+
 export function costOf(f: Farm, kind: Kind): number {
   switch (kind) {
     case "plot": {
@@ -130,6 +145,7 @@ export function tap(f: Farm, plot: number): number {
 
 /** Buy one of a kind. Returns false if you can't afford it. */
 export function buy(f: Farm, kind: Kind): boolean {
+  if (isMaxed(f, kind)) return false;
   const cost = costOf(f, kind);
   if (f.coins < cost) return false;
   f.coins -= cost;
@@ -177,4 +193,31 @@ export function festival(f: Farm): boolean {
   const fresh = newFarm();
   Object.assign(f, fresh, { season, harvests, taps, time });
   return true;
+}
+
+/**
+ * Seconds of offline time to credit between two wall-clock readings (ms).
+ * Clocks can go backwards: that counts as zero. Capped at TUNING.offlineCapSeconds.
+ */
+export function offlineSeconds(lastSeenMs: number, nowMs: number): number {
+  if (!Number.isFinite(lastSeenMs) || !Number.isFinite(nowMs)) return 0;
+  const s = (nowMs - lastSeenMs) / 1000;
+  return Math.min(TUNING.offlineCapSeconds, Math.max(0, s));
+}
+
+/**
+ * Run `seconds` of time in small steps, the same code as live play. One big
+ * advance() would under-count because plots can't regrow inside it.
+ * Returns the coins gained. Without barns nothing is collected, so a farm
+ * left alone earns only what its barns can harvest.
+ */
+export function advanceBy(f: Farm, seconds: number, step = 0.25): number {
+  const before = f.coins;
+  let left = Math.max(0, seconds);
+  while (left > 1e-9) {
+    const dt = Math.min(step, left);
+    advance(f, dt);
+    left -= dt;
+  }
+  return f.coins - before;
 }

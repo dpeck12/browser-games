@@ -1,4 +1,4 @@
-import { advance, buy, costOf, harvest, newFarm, tap, festival, canFestival, type Farm, type Kind } from "./farm";
+import { advance, buy, costOf, isMaxed, newFarm, TUNING, tap, festival, canFestival, type Farm, type Kind } from "./farm";
 
 /**
  * A simple player for pacing tests: taps ready plots at `tapsPerSecond` and
@@ -7,10 +7,10 @@ import { advance, buy, costOf, harvest, newFarm, tap, festival, canFestival, typ
  */
 const ORDER: Kind[] = ["barn", "sprinkler", "market"];
 
-function nextPurchase(f: Farm): Kind | null {
+export function nextPurchase(f: Farm): Kind | null {
   // Plots first, then barns for passive income, then growth and sales. Plots grow
   // with barns, because a barn can only harvest plots that are ready.
-  if (f.plots.length < 4 + 2 * f.barns && costOf(f, "plot") <= f.coins + 1e-9) return "plot";
+  if (f.plots.length < Math.min(TUNING.maxPlots, 4 + 2 * f.barns) && !isMaxed(f, "plot") && costOf(f, "plot") <= f.coins + 1e-9) return "plot";
   for (const k of ORDER) {
     if (k === "sprinkler" && f.sprinklers >= f.plots.length) continue;
     if (costOf(f, k) <= f.coins + 1e-9) return k;
@@ -70,5 +70,15 @@ export function simulate(tapsPerSecond: number, maxSeconds: number, f: Farm = ne
   return { firstFestival, firstBuy: firstBuy < 0 ? Infinity : firstBuy, longestWait, purchases };
 }
 
-/** Harvest a plot directly, for tests that don't go through a tap rate. */
-export { harvest };
+/** What the dev-only autopilot does this frame. */
+export interface AutopilotAction {
+  tapPlot: number | null;
+  buy: Kind | null;
+  festival: boolean;
+}
+
+/** Autopilot for `?autopilot` (dev only): same choices as the pacing bot. */
+export function autopilotAction(f: Farm): AutopilotAction {
+  const ready = f.plots.findIndex((p) => p >= 1);
+  return { tapPlot: ready >= 0 ? ready : null, buy: nextPurchase(f), festival: canFestival(f) };
+}

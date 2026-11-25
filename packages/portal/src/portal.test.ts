@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { GuardedPortal, type PortalDriver } from "./guarded";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AD_TIMEOUT_MS, GuardedPortal, INIT_TIMEOUT_MS, type PortalDriver } from "./guarded";
 
 function fakeDriver(opts: { rewardResult?: boolean; adThrows?: boolean } = {}) {
   const calls: string[] = [];
@@ -85,5 +85,54 @@ describe("GuardedPortal", () => {
     p.loadingFinished();
     p.loadingFinished();
     expect(calls).toEqual(["loadingFinished"]);
+  });
+});
+
+describe("GuardedPortal with a silent SDK", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("continues when init never settles", async () => {
+    vi.useFakeTimers();
+    const { driver } = fakeDriver();
+    driver.init = () => new Promise<void>(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const p = new GuardedPortal(driver, hooks());
+    const done = p.init();
+    await vi.advanceTimersByTimeAsync(INIT_TIMEOUT_MS + 1);
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it("gives the game back when an ad never finishes, and allows later ads", async () => {
+    vi.useFakeTimers();
+    const { driver } = fakeDriver();
+    let hang = true;
+    driver.commercialBreak = (onStart) => {
+      onStart();
+      return hang ? new Promise<void>(() => {}) : Promise.resolve();
+    };
+    const h = hooks();
+    const p = new GuardedPortal(driver, h);
+    const first = p.commercialBreak();
+    await vi.advanceTimersByTimeAsync(AD_TIMEOUT_MS + 1);
+    await first;
+    expect(h.events).toEqual(["adStart", "adEnd"]);
+    hang = false;
+    await p.commercialBreak();
+    expect(h.events).toEqual(["adStart", "adEnd", "adStart", "adEnd"]);
+  });
+
+  it("does not reject or stay busy when an ad hook throws", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { driver } = fakeDriver();
+    const p = new GuardedPortal(driver, {
+      onAdStart: () => {
+        throw new Error("hook failed");
+      },
+      onAdEnd: () => {
+        throw new Error("hook failed");
+      },
+    });
+    await expect(p.commercialBreak()).resolves.toBeUndefined();
+    await expect(p.commercialBreak()).resolves.toBeUndefined();
   });
 });

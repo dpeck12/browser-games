@@ -1,7 +1,8 @@
 import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
-import { advance, buy, canFestival, costOf, festival, harvestValue, newFarm, seasonGoal, tap, type Farm, type Kind } from "./sim/farm";
+import { advance, advanceBy, buy, canFestival, costOf, festival, harvestValue, isMaxed, newFarm, offlineSeconds, seasonGoal, tap, TUNING, type Farm, type Kind } from "./sim/farm";
+import type { AutopilotAction } from "./sim/player";
 import { Button, style } from "./ui";
 
 /**
@@ -11,6 +12,7 @@ import { Button, style } from "./ui";
  */
 type Mode = "title" | "farm" | "paused";
 
+// 12 plots (TUNING.maxPlots) = 3 rows of 4: rows end at y=664, above the 720 edge.
 const PLOT_COLS = 4;
 const PLOT_SIZE = 150;
 const PLOT_GAP = 22;
@@ -45,12 +47,27 @@ export class PlayScene extends Scene {
   private readonly shopButtons = SHOP.map((s) => new Button(s.label, s.color, 320, 74));
   private readonly legal = new Text({
     text: "Terms & Privacy: Sprout Empire saves your farm in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+    style: style(20, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }),
   });
+  private hiddenAt: number | null = null;
+  /** Offline earnings waiting for the title screen. */
+  private away: { seconds: number; gained: number } | null = null;
+  private autoTime = 0;
 
   private readonly onVisibility = () => {
-    if (document.hidden && this.mode === "farm") this.pause();
+    if (document.hidden) {
+      this.hiddenAt = Date.now();
+      if (this.mode === "farm") this.pause();
+      this.save();
+    } else if (this.hiddenAt !== null) {
+      // The loop stops while hidden: credit the time away with the same code as offline play.
+      const secs = offlineSeconds(this.hiddenAt, Date.now());
+      this.hiddenAt = null;
+      advanceBy(this.farm, secs);
+      this.save();
+    }
   };
+  private readonly onPageHide = () => this.save();
 
   /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
   private sfx(name: string, fallback: SoundName, volume: number): void {
@@ -61,20 +78,33 @@ export class PlayScene extends Scene {
     game: Game,
     private readonly portal: Portal,
     private readonly audio: GameAudio,
+    /** Dev only: ?autopilot plays the farm. */
+    private readonly autopilot?: (f: Farm) => AutopilotAction,
   ) {
     super(game);
-    this.farm = this.load();
+    const loaded = this.load();
+    this.farm = loaded.farm;
+    if (loaded.lastSeen !== null) {
+      // Clock going backwards counts as zero; capped at TUNING.offlineCapSeconds.
+      const seconds = offlineSeconds(loaded.lastSeen, Date.now());
+      const gained = advanceBy(this.farm, seconds);
+      if (gained > 0 && seconds >= 60) this.away = { seconds, gained };
+    }
     this.buildHud();
     this.root.addChild(this.grid, this.hud, this.overlay);
   }
 
   override enter(): void {
     document.addEventListener("visibilitychange", this.onVisibility);
+    window.addEventListener("pagehide", this.onPageHide);
+    // Save straight away so offline earnings already credited can't be credited twice.
+    this.save();
     this.toTitle();
   }
 
   override exit(): void {
     document.removeEventListener("visibilitychange", this.onVisibility);
+    window.removeEventListener("pagehide", this.onPageHide);
     this.save();
   }
 
@@ -88,10 +118,14 @@ export class PlayScene extends Scene {
     const input = this.game.input;
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
     const press = input.pressed;
+    this.autoTime += dt;
+    // The rotate notice covers the game: stop the economy under it.
+    if (this.game.blocked && this.mode === "farm") this.pause();
+    if (input.wasPressed("KeyM")) this.audio.toggleMute();
 
     switch (this.mode) {
       case "title":
-        if (this.sdkReady && press && this.playButton.contains(p)) this.startFarm();
+        if (this.sdkReady && ((press && this.playButton.contains(p)) || (this.autopilot && this.autoTime > 1))) this.startFarm();
         break;
 
       case "farm":
@@ -100,6 +134,7 @@ export class PlayScene extends Scene {
           break;
         }
         if (press) this.onTap(p);
+        if (this.autopilot) this.runAutopilot();
         advance(this.farm, dt);
         this.farmTick += dt;
         if (this.farmTick >= 5) {
@@ -117,6 +152,13 @@ export class PlayScene extends Scene {
   }
 
 
+
+  private runAutopilot(): void {
+    const a = this.autopilot!(this.farm);
+    if (a.festival) this.doFestival();
+    if (a.buy) this.doBuy(a.buy);
+    if (a.tapPlot !== null && tap(this.farm, a.tapPlot) > 0) this.sfx("harvest", "click", 0.5);
+  }
 
   private onTap(p: { x: number; y: number }): void {
     if (this.festivalButton.root.visible && this.festivalButton.contains(p)) {
@@ -165,6 +207,7 @@ export class PlayScene extends Scene {
     this.overlay.visible = true;
     this.showOverlay("Paused", "Tap to resume");
     this.showButtons([]);
+    this.save();
   }
 
   private resume(): void {
@@ -178,7 +221,9 @@ export class PlayScene extends Scene {
     this.portal.gameplayStop();
     this.hud.visible = false;
     this.overlay.visible = true;
-    this.showOverlay("Sprout Empire", "Tap ready plots to harvest. Buy plots, barns, sprinklers and markets.\nReach each season's goal for a festival and a permanent bonus.");
+    const welcome = this.away ? `\n\nWelcome back: +${Math.floor(this.away.gained)} coins while you were away (${Math.round(this.away.seconds / 60)} min)` : "";
+    this.away = null;
+    this.showOverlay("Sprout Empire", `Tap ready plots to harvest. Buy plots, barns, sprinklers and markets.\nReach each season's goal for a festival and a permanent bonus.${welcome}`);
     this.showButtons([this.playButton]);
   }
 
@@ -206,9 +251,7 @@ export class PlayScene extends Scene {
     this.seasonText.position.set(70, 74);
     this.rateText.position.set(70, 112);
     this.barBack.roundRect(70, 146, 700, 10, 5).fill("#2a1f4a");
-    this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 718);
-    this.hud.addChild(this.coinText, this.seasonText, this.rateText, this.barBack, this.barFill, this.legal);
+    this.hud.addChild(this.coinText, this.seasonText, this.rateText, this.barBack, this.barFill);
     this.shopButtons.forEach((b, i) => {
       b.place(SHOP_X + 160, 200 + i * 96);
       this.hud.addChild(b.root);
@@ -221,7 +264,9 @@ export class PlayScene extends Scene {
     this.title.position.set(640, 170);
     this.body.anchor.set(0.5);
     this.body.position.set(640, 320);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root);
+    this.legal.anchor.set(0.5, 1);
+    this.legal.position.set(640, 706);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root, this.legal);
     this.playButton.place(640, 500);
   }
 
@@ -261,7 +306,7 @@ export class PlayScene extends Scene {
 
     this.shopButtons.forEach((b, i) => {
       const kind = SHOP[i]!.kind;
-      b.setText(`${SHOP[i]!.label}  ${costOf(f, kind)}`);
+      b.setText(isMaxed(f, kind) ? `${SHOP[i]!.label}  Max` : `${SHOP[i]!.label}  ${costOf(f, kind)}`);
     });
     this.festivalButton.root.visible = canFestival(f);
     this.festivalButton.setText(`Festival · season ${f.season + 2}`);
@@ -269,15 +314,20 @@ export class PlayScene extends Scene {
 
   private save(): void {
     try {
-      this.game.storage.set("farm", this.farm);
+      this.game.storage.set("farm", { ...this.farm, lastSeen: Date.now() });
     } catch {
       // Storage can be unavailable; the farm still plays.
     }
   }
 
-  private load(): Farm {
-    const saved = this.game.storage.get<Farm | null>("farm", null);
-    if (saved && Array.isArray(saved.plots) && saved.plots.length > 0) return { ...newFarm(), ...saved };
-    return newFarm();
+  private load(): { farm: Farm; lastSeen: number | null } {
+    const saved = this.game.storage.get<(Farm & { lastSeen?: number }) | null>("farm", null);
+    if (saved && Array.isArray(saved.plots) && saved.plots.length > 0) {
+      const { lastSeen, ...rest } = saved;
+      const farm = { ...newFarm(), ...rest };
+      farm.plots = farm.plots.slice(0, TUNING.maxPlots);
+      return { farm, lastSeen: typeof lastSeen === "number" ? lastSeen : null };
+    }
+    return { farm: newFarm(), lastSeen: null };
   }
 }

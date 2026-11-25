@@ -10,13 +10,12 @@ training/runs/
 __pycache__/
 *.pyc
 
-# Local env
+# Local env. Plain `.env` and `.env.local` stay ignored in case they ever hold secrets.
+# The per-portal files (`.env.poki`, `.env.itch`, ...) are tracked: they hold only
+# VITE_PORTAL and public portal game IDs, and portal builds need them.
 .env
-.env.*
-# Portal build modes hold no secrets (VITE_PORTAL and public portal game ids),
-# but the second-set .env files stay out of git (see docs/ROADMAP.md). Files
-# already committed stay tracked; new ones are ignored by the rule above.
-!.env.poki
+.env.local
+.env.*.local
 
 # Packaged builds for portal upload
 release/

@@ -45,7 +45,7 @@ export class Analytics {
     private readonly sinks: AnalyticsSink[] = [],
     private readonly storage?: SafeStorage,
   ) {
-    this.summary = storage?.get<Summary>("analytics", { sessions: 0, levels: {} }) ?? { sessions: 0, levels: {} };
+    this.summary = cleanSummary(storage?.get<unknown>("analytics", null));
     this.summary.sessions++;
     this.save();
     this.track("session_start");
@@ -142,6 +142,14 @@ export function beaconSink(url: string): AnalyticsSink {
       }
     },
   };
+}
+
+/** Saved analytics can be missing or corrupt; always return a usable summary. */
+function cleanSummary(saved: unknown): Summary {
+  const s = saved as Partial<Summary> | null;
+  const levels = s && typeof s.levels === "object" && s.levels !== null && !Array.isArray(s.levels) ? s.levels : {};
+  const sessions = s && typeof s.sessions === "number" && Number.isFinite(s.sessions) ? s.sessions : 0;
+  return { sessions, levels };
 }
 
 function now(): number {

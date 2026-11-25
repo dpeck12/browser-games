@@ -13,7 +13,7 @@ export type SaveBackend = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export class SafeStorage {
   private memory = new Map<string, string>();
-  private readonly backend: SaveBackend | null;
+  private backend: SaveBackend | null;
 
   constructor(
     private readonly namespace: string,
@@ -27,24 +27,50 @@ export class SafeStorage {
     return this.backend !== null;
   }
 
+  /**
+   * Read a saved value. Returns `fallback` when nothing is saved, the text is
+   * not valid JSON, or the value has a different basic type than `fallback`
+   * (for example `null` or a number where an object is expected), so corrupt
+   * saves can never reach the game as the wrong shape.
+   */
   get<T>(key: string, fallback: T): T {
     const raw = this.readRaw(this.key(key));
     if (raw === null) return fallback;
     try {
-      return JSON.parse(raw) as T;
+      const value: unknown = JSON.parse(raw);
+      return sameKind(value, fallback) ? (value as T) : fallback;
     } catch {
       return fallback;
     }
   }
 
   set<T>(key: string, value: T): void {
-    const raw = JSON.stringify(value);
     const k = this.key(key);
-    this.memory.set(k, raw);
     try {
+      const raw = JSON.stringify(value);
+      if (raw === undefined) return;
+      this.memory.set(k, raw);
       this.backend?.setItem(k, raw);
     } catch {
-      // Quota exceeded or storage blocked: keep the in-memory copy.
+      // Unserialisable value, quota exceeded or storage blocked: keep what is in memory.
+    }
+  }
+
+  /**
+   * Switch to another backend (a portal save module). Values written so far
+   * are copied across unless the new backend already holds one for that key,
+   * so the same SafeStorage object (and anything holding it, such as the
+   * audio settings) keeps working.
+   */
+  useBackend(backend: SaveBackend | null): void {
+    this.backend = backend;
+    if (!backend) return;
+    for (const [k, raw] of this.memory) {
+      try {
+        if (backend.getItem(k) == null) backend.setItem(k, raw);
+      } catch {
+        // Keep the in-memory copy.
+      }
     }
   }
 
@@ -62,15 +88,25 @@ export class SafeStorage {
     return `${this.namespace}:${key}`;
   }
 
+  /** Memory first: it holds the latest value written this session, even if the backend refused it. */
   private readRaw(k: string): string | null {
+    const mine = this.memory.get(k);
+    if (mine !== undefined) return mine;
     try {
       const v = this.backend?.getItem(k);
       if (v !== null && v !== undefined) return v;
     } catch {
-      // Fall through to memory.
+      // Storage blocked.
     }
-    return this.memory.get(k) ?? null;
+    return null;
   }
+}
+
+function sameKind(value: unknown, fallback: unknown): boolean {
+  if (value === null || value === undefined) return fallback === null || fallback === undefined;
+  if (fallback === null || fallback === undefined) return true;
+  if (Array.isArray(value) !== Array.isArray(fallback)) return false;
+  return typeof value === typeof fallback;
 }
 
 function detectLocalStorage(): Storage | null {

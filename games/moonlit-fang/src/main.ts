@@ -36,11 +36,11 @@ if (import.meta.env.DEV && params.has("autopilot")) {
   autopilot = autopilotAction;
 }
 
-const portalReady = portal.init();
+await portal.init();
+// The scene reads its save in the constructor, so the portal's save backend must be in place first.
+game.useSaveBackend(portal.saveBackend());
 await game.start();
 const scene = new PlayScene(game, portal, audio, autopilot);
 await game.scenes.switchTo(scene);
-await portalReady;
-game.useSaveBackend(portal.saveBackend());
 portal.loadingFinished();
 scene.markReady();

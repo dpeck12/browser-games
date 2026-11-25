@@ -32,7 +32,7 @@ export class PlayScene extends Scene {
   private state: RunState = initialRun(1);
   private best: number;
   private newBest = false;
-  /** One-button state: whether a drop already fired for the current press. */
+  /** One-button state: the current press already did its action (a drop, the run-starting tap, or a resume). */
   private dropped = false;
   private readonly world = new Graphics();
   private readonly hud = new Container();
@@ -49,7 +49,7 @@ export class PlayScene extends Scene {
   private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
   private readonly legal = new Text({
     text: "Terms & Privacy: Moonlit Fang saves your best score in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+    style: style(18, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }),
   });
 
   private readonly onVisibility = () => {
@@ -107,11 +107,12 @@ export class PlayScene extends Scene {
         if (tap || input.wasPressed("Space") || (auto && this.autopilot!(this.state) === -1)) {
           this.mode = "playing";
           this.hint.visible = false;
+          // This press starts the run and hops; its release must not hop again.
+          this.dropped = true;
           this.sfx("hop", "click", 0.5);
           command(this.state, -1);
-        } else {
-          step(this.state, dt);
         }
+        // The run does not advance until the first tap.
         break;
 
       case "playing": {
@@ -128,6 +129,7 @@ export class PlayScene extends Scene {
         step(this.state, dt);
         if (this.state.pickedMoon) this.sfx("moon", "coin", 0.6);
         if (this.state.status === "over") this.onOver();
+        else if (this.state.status === "dawn") this.onDawn();
         this.updateHud();
         break;
       }
@@ -167,6 +169,7 @@ export class PlayScene extends Scene {
     this.modeTime = 0;
     this.newBest = false;
     this.state = initialRun(this.nextSeed());
+    this.dropped = false;
     this.overlay.visible = false;
     this.hud.visible = true;
     this.hint.visible = true;
@@ -175,9 +178,9 @@ export class PlayScene extends Scene {
     this.updateHud();
   }
 
-  private onOver(): void {
+  /** Records the score and moves to the end screen. Returns the score. */
+  private finishRun(): number {
     this.portal.gameplayStop();
-    this.sfx("over", "lose", 0.6);
     const score = this.state.score;
     if (score > this.best) {
       this.best = score;
@@ -186,6 +189,23 @@ export class PlayScene extends Scene {
     }
     this.mode = "over";
     this.modeTime = 0;
+    this.updateHud();
+    return score;
+  }
+
+  private onDawn(): void {
+    this.sfx("moon", "coin", 0.6);
+    const score = this.finishRun();
+    this.showOverlay(
+      "Dawn breaks!",
+      `You outran the night. +${TUNING.dawnBonus} bonus\nScore ${score}   ·   Best ${this.best}\n${Math.floor(this.state.x)} rooftops · ${this.state.moons} moons${this.newBest ? "\nNew best!" : ""}`,
+    );
+    this.showButtons([this.retryButton, this.menuButton]);
+  }
+
+  private onOver(): void {
+    this.sfx("over", "lose", 0.6);
+    const score = this.finishRun();
     const why = this.state.cause === "bat" ? "A bat got you." : "You fell into the night.";
     this.showOverlay(
       "Dawn is far",
@@ -196,6 +216,7 @@ export class PlayScene extends Scene {
 
   private pause(): void {
     this.mode = "paused";
+    this.portal.gameplayStop();
     this.overlay.visible = true;
     this.showOverlay("Paused", "Tap to resume");
     this.showButtons([]);
@@ -203,6 +224,8 @@ export class PlayScene extends Scene {
 
   private resume(): void {
     this.mode = "playing";
+    this.dropped = true; // the tap that resumed must not also hop on release
+    this.portal.gameplayStart();
     this.overlay.visible = false;
   }
 
@@ -229,14 +252,14 @@ export class PlayScene extends Scene {
     this.hint.position.set(640, 140);
     this.legal.anchor.set(0.5, 1);
     this.legal.position.set(640, 718);
-    this.hud.addChild(this.scoreText, this.bestText, this.moonText, this.hint, this.legal);
+    this.hud.addChild(this.scoreText, this.bestText, this.moonText, this.hint);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
     this.title.anchor.set(0.5);
     this.title.position.set(640, 170);
     this.body.anchor.set(0.5);
     this.body.position.set(640, 300);
-    this.overlay.addChild(this.overlayDim, this.title, this.body);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 470);
     this.retryButton.place(470, 470);

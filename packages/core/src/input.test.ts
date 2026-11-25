@@ -11,7 +11,11 @@ function makeInput() {
   return { input, target };
 }
 
-const fire = (t: EventTarget, type: string) => t.dispatchEvent(new Event(type));
+const fire = (t: EventTarget, type: string, pointerId?: number) => {
+  const e = new Event(type);
+  if (pointerId !== undefined) Object.assign(e, { pointerId });
+  t.dispatchEvent(e);
+};
 
 describe("Input press latching", () => {
   beforeEach(() => {
@@ -48,5 +52,24 @@ describe("Input press latching", () => {
     window.dispatchEvent(keyup);
     input.update(1 / 60);
     expect(input.pressed).toBe(true);
+  });
+});
+
+describe("Input multi-touch", () => {
+  beforeEach(() => {
+    (globalThis as { window?: EventTarget }).window = new EventTarget();
+  });
+
+  it("stays held until every finger is up", () => {
+    const { input, target } = makeInput();
+    fire(target, "pointerdown", 1);
+    fire(target, "pointerdown", 2);
+    input.update(1 / 60);
+    fire(window, "pointerup", 2);
+    input.update(1 / 60);
+    expect(input.held).toBe(true);
+    fire(window, "pointerup", 1);
+    input.update(1 / 60);
+    expect(input.held).toBe(false);
   });
 });

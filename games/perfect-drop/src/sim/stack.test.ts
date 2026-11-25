@@ -15,7 +15,27 @@ describe("Perfect Drop sim", () => {
     expect(s.status).toBe("playing");
   });
 
-  it("a drop exactly over the block below is perfect and keeps the width", () => {
+  it("an overlap smaller than the taper is a miss, never a negative-width block", () => {
+    const s = initialStack(1);
+    s.blocks.push({ left: 600, right: 700 });
+    placeAt(s, 699); // block is 100 wide and spans 649..749: overlap with 600..700 is 51, fine
+    expect(drop(s)).toBe("cut");
+    const t = initialStack(1);
+    t.blocks.push({ left: 600, right: 700 });
+    placeAt(t, 748); // spans 698..798: overlap of 2px, below the taper of 3
+    expect(drop(t)).toBe("miss");
+    expect(t.status).toBe("over");
+    for (const b of t.blocks) expect(b.right - b.left).toBeGreaterThan(0);
+  });
+
+  it("a perfect drop on a block no wider than the taper is a miss", () => {
+    const s = initialStack(1);
+    s.blocks.push({ left: 600, right: 601 });
+    placeAt(s, 600.5);
+    expect(drop(s)).toBe("miss");
+  });
+
+  it("a drop exactly over the block below is perfect; the block still tapers", () => {
     const s = initialStack(1);
     placeAt(s, 640);
     expect(drop(s)).toBe("perfect");

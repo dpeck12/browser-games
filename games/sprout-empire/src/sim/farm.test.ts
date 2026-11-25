@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advance, buy, canFestival, costOf, festival, growthRate, harvest, harvestValue, newFarm, seasonGoal, seasonMultiplier, tap, TUNING } from "./farm";
+import { advance, buy, canFestival, costOf, festival, growthRate, harvest, harvestValue, isMaxed, advanceBy, offlineSeconds, newFarm, seasonGoal, seasonMultiplier, tap, TUNING } from "./farm";
 import { simulate } from "./player";
 
 describe("Sprout Empire economy", () => {
@@ -13,7 +13,10 @@ describe("Sprout Empire economy", () => {
     const f = newFarm();
     const before = growthRate(f);
     f.sprinklers = 5;
-    expect(growthRate(f)).toBeGreaterThan(before);
+    // 5 sprinklers at +10% each: 1.5x speed, so a plot is ready in growSeconds / 1.5.
+    expect(growthRate(f) / before).toBeCloseTo(1 + 5 * TUNING.sprinklerBoost, 9);
+    advance(f, TUNING.growSeconds / 1.5);
+    expect(f.plots[0]).toBeCloseTo(1, 6);
   });
 
   it("tapping a ready plot harvests it for coins; tapping an empty one only counts as a tap", () => {
@@ -90,6 +93,58 @@ describe("Sprout Empire economy", () => {
   });
 });
 
+describe("Sprout Empire plot cap", () => {
+  it("refuses to buy plots past maxPlots, even with plenty of coins", () => {
+    const f = newFarm();
+    f.coins = 1e12;
+    while (f.plots.length < TUNING.maxPlots) expect(buy(f, "plot")).toBe(true);
+    expect(isMaxed(f, "plot")).toBe(true);
+    const coins = f.coins;
+    expect(buy(f, "plot")).toBe(false);
+    expect(f.plots).toHaveLength(TUNING.maxPlots);
+    expect(f.coins).toBe(coins);
+    expect(isMaxed(f, "barn")).toBe(false);
+  });
+
+  it("the cap fits the 4-column grid: at most 3 rows", () => {
+    expect(TUNING.maxPlots % 4).toBe(0);
+    expect(TUNING.maxPlots / 4).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("Sprout Empire offline earnings", () => {
+  it("caps offline time and ignores clocks going backwards", () => {
+    expect(offlineSeconds(0, 60_000)).toBe(60);
+    expect(offlineSeconds(0, 30 * 24 * 3600_000)).toBe(TUNING.offlineCapSeconds);
+    expect(offlineSeconds(10_000, 5_000)).toBe(0);
+    expect(offlineSeconds(NaN, 5_000)).toBe(0);
+  });
+
+  it("a farm with barns earns while away, in step with live play; one without earns nothing", () => {
+    const make = () => {
+      const f = newFarm();
+      f.barns = 2;
+      return f;
+    };
+    const live = make();
+    for (let i = 0; i < 600; i++) advance(live, 0.25);
+    const away = make();
+    advanceBy(away, 150);
+    expect(away.coins).toBeCloseTo(live.coins, 6);
+    expect(away.coins).toBeGreaterThan(0);
+    expect(advanceBy(newFarm(), 3600)).toBe(0);
+  });
+
+  it("8 hours away earns the same as a month away", () => {
+    const a = newFarm();
+    const b = newFarm();
+    a.barns = b.barns = 3;
+    advanceBy(a, offlineSeconds(0, TUNING.offlineCapSeconds * 1000));
+    advanceBy(b, offlineSeconds(0, 30 * 24 * 3600_000));
+    expect(b.coins).toBe(a.coins);
+  });
+});
+
 describe("Sprout Empire pacing (simulated player)", () => {
   // Tuning aid: PACING_REPORT=1 npx vitest run games/sprout-empire
   const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
@@ -110,7 +165,8 @@ describe("Sprout Empire pacing (simulated player)", () => {
   });
 
   // The longest gap is usually the saving before the festival, once there is little left to buy.
-  it("a light tapper (0.5 taps/s) never waits more than 3 minutes between purchases", () => {
-    expect(light.longestWait).toBeLessThan(180);
+  // With plots capped at TUNING.maxPlots the gap grew from about 2.5 to 3.5 minutes (fewer things to buy).
+  it("a light tapper (0.5 taps/s) never waits more than 4 minutes between purchases", () => {
+    expect(light.longestWait).toBeLessThan(240);
   });
 });

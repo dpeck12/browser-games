@@ -28,12 +28,53 @@ describe("Moonlit Fang run", () => {
     for (let c = 0; c < TUNING.safeColumns; c++) expect(s.columns[c]!.bat.some(Boolean)).toBe(false);
   });
 
-  it("a hop up or down changes lane once per command", () => {
+  it("a hop up or down changes lane exactly one lane per command", () => {
     const s = initialRun(1);
-    const lane = s.lane;
+    setColumn(s, 0, { path: 1, roof: [true, true, true], bat: [false, false, false], moon: -1 });
+    s.lane = 1;
     command(s, -1);
-    expect(s.lane === lane - 1 || s.lane === lane).toBe(true);
-    expect(s.hopped || s.lane === lane).toBe(true);
+    expect(s.lane).toBe(0);
+    expect(s.hopped).toBe(true);
+    s.hopped = false;
+    command(s, 1);
+    expect(s.lane).toBe(1);
+    expect(s.hopped).toBe(true);
+    s.hopped = false;
+    command(s, 1);
+    expect(s.lane).toBe(2);
+    command(s, 1); // already on the bottom roof: nothing happens
+    expect(s.lane).toBe(2);
+  });
+
+  it("dawn ends the run as a success with a bonus", () => {
+    const s = initialRun(1);
+    for (let c = 0; c < 600; c++) setColumn(s, c, { path: 1, roof: [true, true, true], bat: [false, false, false], moon: -1 });
+    s.lane = 1;
+    let frames = 0;
+    while (s.status === "playing" && frames++ < 60 * 200) step(s, 1 / 60);
+    expect(s.status).toBe("dawn");
+    expect(s.cause).toBeNull();
+    expect(s.time).toBeGreaterThanOrEqual(TUNING.dawnSeconds);
+    expect(s.score).toBeGreaterThanOrEqual(TUNING.dawnBonus);
+    const score = s.score;
+    step(s, 1);
+    expect(s.score).toBe(score);
+  });
+
+  it("columns are identical for a seed regardless of look-ahead order", () => {
+    const a = initialRun(7);
+    const b = initialRun(7);
+    const c = initialRun(7);
+    columnAt(a, 400); // far look-ahead first
+    for (let i = 0; i <= 400; i += 7) columnAt(b, i); // incremental, with the clock moving
+    b.time = 80;
+    for (let i = 0; i <= 400; i += 3) columnAt(c, i);
+    c.time = 5;
+    ensureColumns(c, 400);
+    for (let i = 0; i <= 400; i++) {
+      expect(b.columns[i]).toEqual(a.columns[i]);
+      expect(c.columns[i]).toEqual(a.columns[i]);
+    }
   });
 
   it("a drop with no roof below does nothing", () => {
@@ -145,7 +186,14 @@ describe("Moonlit Fang personas", () => {
     expect(results.expert!.filter((r) => r.seconds >= 40).length).toBeGreaterThanOrEqual(5);
   });
 
+  it("dawn is reachable for an expert but not for a novice", () => {
+    const dawns = (name: string) => results[name]!.filter((r) => r.cause === "dawn").length;
+    expect(dawns("expert")).toBeGreaterThanOrEqual(1);
+    expect(dawns("expert")).toBeLessThan(SEEDS.length);
+    expect(dawns("novice")).toBeLessThanOrEqual(dawns("expert"));
+  });
+
   it("every run ends with a known cause or survives the cap", () => {
-    for (const runs of Object.values(results)) for (const r of runs) expect(["bat", "void", "survived"]).toContain(r.cause);
+    for (const runs of Object.values(results)) for (const r of runs) expect(["bat", "void", "dawn", "survived"]).toContain(r.cause);
   });
 });

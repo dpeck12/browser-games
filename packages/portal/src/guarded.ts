@@ -1,3 +1,4 @@
+import { withTimeout } from "./script";
 import type { AdHooks, Portal, SaveBackend } from "./types";
 
 /**
@@ -27,6 +28,11 @@ export interface PortalDriver {
   watchMute?(listener: (muted: boolean) => void): void;
 }
 
+/** Longest we wait for an SDK to initialise before playing without it. */
+export const INIT_TIMEOUT_MS = 8_000;
+/** Longest an ad can hold the game paused. A silent SDK must never block play. */
+export const AD_TIMEOUT_MS = 120_000;
+
 export class GuardedPortal implements Portal {
   private playing = false;
   private adRunning = false;
@@ -51,7 +57,8 @@ export class GuardedPortal implements Portal {
 
   async init(): Promise<void> {
     try {
-      await this.driver.init();
+      const done = await withTimeout(this.driver.init().then(() => true), INIT_TIMEOUT_MS, false);
+      if (!done) console.warn(`[portal:${this.driver.name}] init timed out, continuing without SDK`);
     } catch (err) {
       console.warn(`[portal:${this.driver.name}] init failed, continuing without SDK`, err);
     }
@@ -110,17 +117,28 @@ export class GuardedPortal implements Portal {
     this.gameplayStop();
     this.adRunning = true;
     let started = false;
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      this.adRunning = false;
+      if (started) this.safe(() => this.hooks.onAdEnd());
+    };
     try {
-      return await show(() => {
-        if (started) return;
-        started = true;
-        this.hooks.onAdStart();
-      });
+      // If the SDK never answers, give the game back after AD_TIMEOUT_MS.
+      return await withTimeout<T | undefined>(
+        show(() => {
+          if (started || ended) return;
+          started = true;
+          this.safe(() => this.hooks.onAdStart());
+        }),
+        AD_TIMEOUT_MS,
+        undefined,
+      );
     } catch {
       return undefined;
     } finally {
-      this.adRunning = false;
-      if (started) this.hooks.onAdEnd();
+      end();
     }
   }
 

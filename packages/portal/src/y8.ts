@@ -127,9 +127,10 @@ export class Y8Driver implements PortalDriver {
       const finish = () => {
         if (finished) return;
         finished = true;
+        clearTimeout(timer);
         resolve();
       };
-      setTimeout(finish, AD_TIMEOUT_MS);
+      const timer = setTimeout(finish, AD_TIMEOUT_MS);
       sdk
         .showAd({
           ...call,

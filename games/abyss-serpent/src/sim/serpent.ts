@@ -1,3 +1,5 @@
+import { Rng } from "@bg/core";
+
 /**
  * Abyss Serpent simulation: pure, deterministic, no PixiJS.
  *
@@ -5,7 +7,8 @@
  * grows it and counts towards the floor's goal. Hitting a wall, your own body
  * or a spike ends the run, unless a relic saves you. When a floor's food goal
  * is met, the next floor starts (bigger, with more spikes). Dying keeps one
- * relic for the next run.
+ * relic for the next run. Some floors also hold a relic to pick up, which
+ * works for the rest of the run.
  */
 export const TUNING = {
   /** Floor size: starts at minSize and grows by one each floor up to maxSize. */
@@ -28,6 +31,9 @@ export const TUNING = {
   /** Points per food eaten and per floor cleared. */
   pointsPerFood: 10,
   pointsPerFloor: 50,
+  /** Relic pickups appear from this floor index on (1 = the second floor), with this chance per floor. */
+  pickupFromFloor: 1,
+  pickupChance: 0.6,
 } as const;
 
 export type Relic = "ballast" | "glide" | "greed";
@@ -69,7 +75,14 @@ export interface SerpentState {
   floorFood: number;
   growPending: number;
   glideLeft: number;
+  /** Relics in effect this run: the kept ones plus any picked up. */
   relics: Relic[];
+  /** Relics kept from earlier deaths (what the run started with). */
+  kept: Relic[];
+  /** A relic lying on this floor, if any. */
+  pickup: { x: number; y: number; relic: Relic } | null;
+  /** Relics picked up this run (counter, so the UI can play one sound per pickup). */
+  pickedUp: number;
   score: number;
   /** Seconds since the last move, for the tick. */
   tickTimer: number;
@@ -77,17 +90,7 @@ export interface SerpentState {
   ate: boolean;
   floorCleared: boolean;
   saved: boolean;
-}
-
-export function makeRng(seed: number): () => number {
-  let a = seed >>> 0 || 1;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  gotRelic: boolean;
 }
 
 export function floorSize(floor: number): number {
@@ -104,9 +107,10 @@ export function tickSeconds(floor: number): number {
 
 /** A new run. `relics` are the relics kept from earlier deaths. */
 export function newRun(seed: number, relics: Relic[] = []): SerpentState {
+  const rng = new Rng(seed || 1);
   const s: SerpentState = {
     seed,
-    rng: makeRng(seed),
+    rng: () => rng.next(),
     status: "playing",
     cause: null,
     floor: 0,
@@ -120,12 +124,16 @@ export function newRun(seed: number, relics: Relic[] = []): SerpentState {
     floorFood: 0,
     growPending: 0,
     glideLeft: 0,
-    relics,
+    relics: [...relics],
+    kept: [...relics],
+    pickup: null,
+    pickedUp: 0,
     score: 0,
     tickTimer: 0,
     ate: false,
     floorCleared: false,
     saved: false,
+    gotRelic: false,
   };
   const mid = Math.floor(s.size / 2);
   const length = TUNING.startLength + (relics.includes("ballast") ? 1 : 0);
@@ -139,9 +147,10 @@ function startFloor(s: SerpentState): void {
   s.size = floorSize(s.floor);
   s.floorFood = 0;
   s.glideLeft = s.relics.includes("glide") ? 1 : 0;
-  s.dir = "right";
-  s.nextDir = null;
+  // The heading and any queued turn carry over: the body stays where it is,
+  // so resetting the heading would drive a left/up/down snake into its neck.
   s.tickTimer = 0;
+  s.pickup = null;
   const count = Math.min(TUNING.spikesMax, TUNING.spikesStart + TUNING.spikesPerFloor * s.floor);
   s.spikes = [];
   // Spikes avoid the snake and its path to the middle of the board.
@@ -152,6 +161,27 @@ function startFloor(s: SerpentState): void {
     s.spikes.push(c);
   }
   placeFood(s);
+  placePickup(s);
+}
+
+/**
+ * A relic may lie on floors from `pickupFromFloor` on. Whether it does, which
+ * relic and where come from a stream derived from the seed and floor, so they
+ * don't depend on how the run played out.
+ */
+function placePickup(s: SerpentState): void {
+  if (s.floor < TUNING.pickupFromFloor) return;
+  const options = RELICS.filter((r) => !s.relics.includes(r));
+  if (options.length === 0) return;
+  const r = new Rng((s.seed ^ Math.imul(s.floor + 1, 0x9e3779b1)) >>> 0 || 1);
+  if (r.next() >= TUNING.pickupChance) return;
+  const relic = options[Math.floor(r.next() * options.length)]!;
+  for (let tries = 0; tries < 500; tries++) {
+    const c = { x: Math.floor(r.next() * s.size), y: Math.floor(r.next() * s.size) };
+    if (occupied(s, c) || nearHead(s, c) || (c.x === s.food.x && c.y === s.food.y)) continue;
+    s.pickup = { ...c, relic };
+    return;
+  }
 }
 
 function nearHead(s: SerpentState, c: Cell): boolean {
@@ -160,7 +190,11 @@ function nearHead(s: SerpentState, c: Cell): boolean {
 }
 
 function occupied(s: SerpentState, c: Cell): boolean {
-  return s.body.some((b) => b.x === c.x && b.y === c.y) || s.spikes.some((p) => p.x === c.x && p.y === c.y);
+  return (
+    s.body.some((b) => b.x === c.x && b.y === c.y) ||
+    s.spikes.some((p) => p.x === c.x && p.y === c.y) ||
+    (s.pickup !== null && s.pickup.x === c.x && s.pickup.y === c.y)
+  );
 }
 
 /** Food goes on a free cell, not right next to the head if there's a choice. */
@@ -195,6 +229,7 @@ export function tick(s: SerpentState): void {
   s.ate = false;
   s.floorCleared = false;
   s.saved = false;
+  s.gotRelic = false;
   if (s.nextDir) {
     s.dir = s.nextDir;
     s.nextDir = null;
@@ -214,6 +249,8 @@ export function tick(s: SerpentState): void {
   if (s.growPending > 0) s.growPending--;
   else s.body.pop();
 
+  if (s.pickup && next.x === s.pickup.x && next.y === s.pickup.y) grantPickup(s);
+
   if (next.x === s.food.x && next.y === s.food.y) {
     s.ate = true;
     s.foodEaten++;
@@ -229,6 +266,17 @@ export function tick(s: SerpentState): void {
       placeFood(s);
     }
   }
+}
+
+/** Take the relic on the floor: it works for the rest of the run. */
+function grantPickup(s: SerpentState): void {
+  const relic = s.pickup!.relic;
+  s.pickup = null;
+  s.relics.push(relic);
+  s.pickedUp++;
+  s.gotRelic = true;
+  if (relic === "glide") s.glideLeft++;
+  else if (relic === "ballast") s.growPending++;
 }
 
 /** A wall, body or spike hit: glide saves you once per floor. */
@@ -254,9 +302,9 @@ export function advance(s: SerpentState, dt: number): void {
   }
 }
 
-/** The relic kept when this run ends: a random one not yet owned, or none if you have them all. */
+/** The relic kept when this run ends: a random one not yet kept, or none if you have them all. Relics picked up in the run don't count as kept. */
 export function relicOnDeath(s: SerpentState): Relic | null {
-  const unowned = RELICS.filter((r) => !s.relics.includes(r));
+  const unowned = RELICS.filter((r) => !s.kept.includes(r));
   if (unowned.length === 0) return null;
   return unowned[Math.floor(s.rng() * unowned.length)]!;
 }

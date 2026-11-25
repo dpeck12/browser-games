@@ -22,6 +22,10 @@ export abstract class Scene {
 
 export class SceneManager {
   private current: Scene | null = null;
+  /** False while the current scene is still inside `enter`, so it is not updated half-built. */
+  private ready = false;
+  /** Bumped by every switch, so an older switch can tell it was replaced while awaiting. */
+  private switchId = 0;
 
   constructor(private readonly stage: Container) {}
 
@@ -30,6 +34,8 @@ export class SceneManager {
   }
 
   async switchTo(next: Scene): Promise<void> {
+    const id = ++this.switchId;
+    this.ready = false;
     if (this.current) {
       this.current.exit();
       this.stage.removeChild(this.current.root);
@@ -38,14 +44,17 @@ export class SceneManager {
     this.current = next;
     this.stage.addChild(next.root);
     await next.enter();
+    // A newer switch replaced (and destroyed) this scene while it was entering.
+    if (id !== this.switchId) return;
+    this.ready = true;
     next.resize();
   }
 
   resize(): void {
-    this.current?.resize();
+    if (this.ready) this.current?.resize();
   }
 
   update(dt: number): void {
-    this.current?.update(dt);
+    if (this.ready) this.current?.update(dt);
   }
 }

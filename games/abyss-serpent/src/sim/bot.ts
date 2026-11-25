@@ -1,3 +1,4 @@
+import { Rng } from "@bg/core";
 import { advance, newRun, turn, type Cell, type Dir, type SerpentState } from "./serpent";
 
 const MOVES: Record<Dir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -89,13 +90,33 @@ export interface RunResult {
   cause: string;
 }
 
-/** Play one whole run with the bot, dying when it must. Returns how far it got. */
-export function playRun(seed: number, relics: SerpentState["relics"] = []): RunResult {
+export type Driver = (s: SerpentState) => Dir | null;
+
+/**
+ * A weak player: heads for the food in a straight line, ignores spikes and its
+ * own tail, and only reacts on about one frame in five (slow reflexes).
+ */
+export function noviceDriver(seed: number): Driver {
+  const rng = new Rng(seed * 7919 + 13);
+  return (s) => {
+    if (rng.next() > 0.2) return null;
+    const head = s.body[0]!;
+    const dx = s.food.x - head.x;
+    const dy = s.food.y - head.y;
+    const horizontal: Dir = dx > 0 ? "right" : "left";
+    const vertical: Dir = dy > 0 ? "down" : "up";
+    const pick = dx !== 0 && (dy === 0 || rng.next() < 0.5) ? horizontal : dy !== 0 ? vertical : null;
+    return pick;
+  };
+}
+
+/** Play one whole run with a driver (the expert bot by default), dying when it must. Returns how far it got. */
+export function playRun(seed: number, relics: SerpentState["relics"] = [], driver: Driver = chooseDir): RunResult {
   const s = newRun(seed, relics);
   const dt = 1 / 60;
   let seconds = 0;
   for (let frame = 0; frame < 60 * 600 && s.status === "playing"; frame++) {
-    const d = chooseDir(s);
+    const d = driver(s);
     if (d) turn(s, d);
     advance(s, dt);
     seconds += dt;
