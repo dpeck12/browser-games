@@ -1,6 +1,7 @@
-﻿import { Game, GameAudio } from "@bg/core";
+import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import { theme } from "./theme";
 
 // Working title: "Beam Blend". Plan: docs/games/light-puzzle.md
 // Portals: CrazyGames, GameDistribution, itch.io (see docs/second-set.md).
@@ -12,7 +13,7 @@ if (!parent) throw new Error("#app element missing");
 //   window.__beamSolve() plays the solver's solution for the current level
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "beam-blend", parent, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+const game = new Game({ id: "beam-blend", parent, background: theme.colors.bg, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
 
 // Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
 // GamePix names itself; every other portal gets a neutral line.
@@ -52,6 +53,7 @@ if (import.meta.env.DEV) {
 // Load the portal SDK in parallel with the game; Play is enabled once it's ready.
 const portalReady = portal.init();
 await game.start();
+await loadThemeFonts(theme);
 const scene = new PlayScene(game, portal, audio, devLevel);
 await game.scenes.switchTo(scene);
 await portalReady;

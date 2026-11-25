@@ -1,8 +1,15 @@
 import { Container, Graphics } from "pixi.js";
+import { darken, objectRadius } from "@bg/core";
 import { BLUE, GREEN, PRIMARIES, RED } from "./sim/board";
+import { theme } from "./theme";
 import type { Board, Color, Dir, Level, Move, TraceResult } from "./sim/types";
 
-/** Display colour for every mix of primaries. */
+/**
+ * Display colour for every mix of primaries (red, green, blue and their mixes).
+ * These are the one exception to the theme: the colours carry game meaning (which primaries a beam or
+ * lantern holds, and the mix rules), so they must stay clearly red, green and blue and keep their
+ * contrast with each other. Every other colour in the game comes from the theme.
+ */
 export const COLOR_HEX: Record<number, string> = {
   1: "#ff5a5a",
   2: "#4dff8a",
@@ -13,20 +20,21 @@ export const COLOR_HEX: Record<number, string> = {
   7: "#ffffff",
 };
 
+const { colors, materials } = theme;
 const C = {
-  floorA: "#16222f",
-  floorB: "#1a2836",
-  wall: "#35475a",
-  wallEdge: "#52677d",
-  piece: "#e6f0fa",
-  splitter: "#9fe8ff",
-  tileLoose: "#2d4560",
-  tileRotate: "#3c5a7a",
-  fixed: "#0e161f",
-  bolt: "#7b8a99",
-  hint: "#ffd166",
-  ok: "#7dff9a",
-  bad: "#ff6b6b",
+  plate: colors.ink,
+  floorA: colors.surface,
+  floorB: darken(colors.surface, 0.18),
+  wall: darken(colors.secondary, 0.35),
+  piece: colors.text,
+  splitter: materials.metal!,
+  tileLoose: colors.secondary,
+  tileRotate: colors.secondary,
+  fixed: colors.ink,
+  bolt: colors.textMuted,
+  hint: colors.accent,
+  ok: colors.positive,
+  bad: colors.danger,
 };
 
 export interface DrawOptions {
@@ -98,14 +106,16 @@ export class BoardView {
   private drawCells(): void {
     const { level, cell: s } = this;
     const g = this.cells.clear();
-    g.roundRect(this.ox - 10, this.oy - 10, s * level.width + 20, s * level.height + 20, 16).fill("#0b131c");
+    g.roundRect(this.ox - 10, this.oy - 10, s * level.width + 20, s * level.height + 20, 24).fill(C.plate);
+    const floorR = objectRadius(theme, s - 2, s - 2) / 2;
+    const wallR = objectRadius(theme, s - 4, s - 4);
     for (let y = 0; y < level.height; y++)
       for (let x = 0; x < level.width; x++) {
         const px = this.ox + x * s;
         const py = this.oy + y * s;
         if (level.walls[y * level.width + x]) {
-          g.rect(px + 2, py + 2, s - 4, s - 4).fill(C.wall).rect(px + 2, py + 2, s - 4, s - 4).stroke({ color: C.wallEdge, width: 3 });
-        } else g.rect(px + 1, py + 1, s - 2, s - 2).fill((x + y) % 2 ? C.floorA : C.floorB);
+          g.roundRect(px + 2, py + 2, s - 4, s - 4, wallR).fill(C.wall);
+        } else g.roundRect(px + 1, py + 1, s - 2, s - 2, floorR).fill((x + y) % 2 ? C.floorA : C.floorB);
       }
   }
 
@@ -138,7 +148,7 @@ export class BoardView {
         const by = horizontal ? y2 : y2 + off;
         drawPatternLine(g, ax, ay, bx, by, p, time, this.cell);
       });
-      if (flash > 0) g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: "#ffffff", width: this.cell * (0.12 + 0.2 * flash), alpha: 0.7 * flash, cap: "round" });
+      if (flash > 0) g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: colors.text, width: this.cell * (0.12 + 0.2 * flash), alpha: 0.7 * flash, cap: "round" });
     }
   }
 
@@ -151,8 +161,9 @@ export class BoardView {
     for (const f of this.level.filters) {
       const { x, y } = this.centre(f.x, f.y);
       const col = COLOR_HEX[f.color]!;
-      g.roundRect(x - s * 0.4, y - s * 0.4, s * 0.8, s * 0.8, s * 0.1).fill({ color: col, alpha: 0.22 });
-      g.roundRect(x - s * 0.4, y - s * 0.4, s * 0.8, s * 0.8, s * 0.1).stroke({ color: col, width: 3, alpha: 0.9 });
+      const fr = objectRadius(theme, s * 0.8, s * 0.8) / 2;
+      g.roundRect(x - s * 0.4, y - s * 0.4, s * 0.8, s * 0.8, fr).fill({ color: col, alpha: 0.22 });
+      g.roundRect(x - s * 0.4, y - s * 0.4, s * 0.8, s * 0.8, fr).stroke({ color: col, width: 3, alpha: 0.9 });
       g.moveTo(x - s * 0.4, y).lineTo(x + s * 0.4, y).stroke({ color: col, width: 2, alpha: 0.6 });
       g.moveTo(x, y - s * 0.4).lineTo(x, y + s * 0.4).stroke({ color: col, width: 2, alpha: 0.6 });
       drawSymbols(g, x, y, f.color, f.color, s * 0.4, true, col);
@@ -160,8 +171,9 @@ export class BoardView {
 
     for (const src of this.level.sources) {
       const { x, y } = this.centre(src.x, src.y);
-      g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, s * 0.14).fill("#0d1620");
-      g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, s * 0.14).stroke({ color: COLOR_HEX[src.color]!, width: 4 });
+      const sr = objectRadius(theme, s * 0.72, s * 0.72);
+      g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, sr).fill(C.fixed);
+      g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, sr).stroke({ color: COLOR_HEX[src.color]!, width: 4 });
       drawArrow(g, x, y, src.dir, s * 0.26, COLOR_HEX[src.color]!);
       drawSymbols(g, x, y, src.color, src.color, s * 0.5, true, COLOR_HEX[src.color]!);
     }
@@ -175,17 +187,17 @@ export class BoardView {
         g.circle(x, y, r * (1.35 + 0.1 * pulse)).fill({ color: col, alpha: 0.2 });
         g.circle(x, y, r).fill(col);
       } else {
-        g.circle(x, y, r).fill("#111b26").circle(x, y, r).stroke({ color: col, width: 4, alpha: 0.75 });
+        g.circle(x, y, r).fill(colors.ink).circle(x, y, r).stroke({ color: col, width: 4, alpha: 0.75 });
       }
       // Wrong colour arriving (an extra primary): a broken white ring.
       const extra = tr.received[i]! & ~l.color;
       if (extra) {
         for (let k = 0; k < 8; k++) {
           const a = (k / 8) * Math.PI * 2 + o.time;
-          g.arc(x, y, r + 7, a, a + 0.4).stroke({ color: "#ffffff", width: 3 });
+          g.arc(x, y, r + 7, a, a + 0.4).stroke({ color: colors.text, width: 3 });
         }
       }
-      drawSymbols(g, x, y, l.color, tr.received[i]!, s * 0.5, tr.lit[i]!, tr.lit[i] ? "#111b26" : col);
+      drawSymbols(g, x, y, l.color, tr.received[i]!, s * 0.5, tr.lit[i]!, tr.lit[i] ? colors.ink : col);
     });
 
     board.forEach((p, i) => {
@@ -201,7 +213,7 @@ export class BoardView {
       const c = dragging ? { x: o.drag!.x, y: o.drag!.y } : this.centre(p.x, p.y);
       if (dragging) {
         const home = this.centre(p.x, p.y);
-        g.roundRect(home.x - s * 0.4, home.y - s * 0.4, s * 0.8, s * 0.8, 10).stroke({ color: "#ffffff", alpha: 0.25, width: 2 });
+        g.roundRect(home.x - s * 0.4, home.y - s * 0.4, s * 0.8, s * 0.8, objectRadius(theme, s * 0.8, s * 0.8)).stroke({ color: colors.text, alpha: 0.25, width: 2 });
       }
       drawPiece(g, c.x, c.y, s * (dragging ? 1.1 : 1), def.kind, def.mobility, this.angles[i]!);
     });
@@ -217,18 +229,18 @@ export class BoardView {
         const p = board[o.drag.piece]!;
         const free = !(cell.x === p.x && cell.y === p.y) && isEmpty(this.level, board, cell.x, cell.y);
         const { x, y } = this.centre(cell.x, cell.y);
-        g.roundRect(x - s / 2 + 3, y - s / 2 + 3, s - 6, s - 6, 8).stroke({ color: free ? C.ok : C.bad, width: 4, alpha: 0.8 });
+        g.roundRect(x - s / 2 + 3, y - s / 2 + 3, s - 6, s - 6, objectRadius(theme, s - 6, s - 6)).stroke({ color: free ? C.ok : C.bad, width: 4, alpha: 0.8 });
       }
     }
     if (o.hint) {
       const p = board[o.hint.piece];
       if (p) {
         const a = this.centre(p.x, p.y);
-        g.roundRect(a.x - s / 2 + 2, a.y - s / 2 + 2, s - 4, s - 4, 10).stroke({ color: C.hint, width: 5, alpha: 0.5 + 0.5 * pulse });
+        g.roundRect(a.x - s / 2 + 2, a.y - s / 2 + 2, s - 4, s - 4, objectRadius(theme, s - 4, s - 4)).stroke({ color: C.hint, width: 5, alpha: 0.5 + 0.5 * pulse });
         if (o.hint.kind === "move") {
           const b = this.centre(o.hint.x, o.hint.y);
           g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: C.hint, width: 4, alpha: 0.6 });
-          g.roundRect(b.x - s / 2 + 6, b.y - s / 2 + 6, s - 12, s - 12, 10).stroke({ color: C.hint, width: 4, alpha: 0.5 + 0.5 * pulse });
+          g.roundRect(b.x - s / 2 + 6, b.y - s / 2 + 6, s - 12, s - 12, objectRadius(theme, s - 12, s - 12)).stroke({ color: C.hint, width: 4, alpha: 0.5 + 0.5 * pulse });
         }
       }
     }
@@ -312,11 +324,11 @@ function drawArrow(g: Graphics, x: number, y: number, dir: Dir, len: number, col
 function drawPiece(g: Graphics, x: number, y: number, s: number, kind: "mirror" | "splitter", mobility: string, angle: number): void {
   const t = s * 0.42;
   if (mobility === "loose") {
-    g.roundRect(x - t, y - t, t * 2, t * 2, s * 0.12).fill(C.tileLoose).roundRect(x - t, y - t, t * 2, t * 2, s * 0.12).stroke({ color: "#8fb3d9", width: 3 });
+    g.roundRect(x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2)).fill(C.tileLoose);
   } else if (mobility === "rotate") {
-    g.circle(x, y, t).fill(C.tileRotate).circle(x, y, t).stroke({ color: "#6f93b8", width: 3 });
+    g.circle(x, y, t).fill(C.tileRotate);
   } else {
-    g.rect(x - t, y - t, t * 2, t * 2).fill(C.fixed);
+    g.roundRect(x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2) / 2).fill(C.fixed);
     for (const [bx, by] of [
       [-1, -1],
       [1, -1],
@@ -340,8 +352,8 @@ function drawPiece(g: Graphics, x: number, y: number, s: number, kind: "mirror" 
 
 function drawHand(g: Graphics, x: number, y: number, s: number): void {
   const u = s * 0.12;
-  g.roundRect(x - u * 0.45, y - u * 1.6, u * 0.9, u * 2.2, u * 0.45).fill({ color: "#ffffff", alpha: 0.95 });
-  g.roundRect(x - u * 0.9, y, u * 2.2, u * 1.9, u * 0.6).fill({ color: "#ffffff", alpha: 0.95 });
-  g.roundRect(x - u * 0.45, y - u * 1.6, u * 0.9, u * 2.2, u * 0.45).stroke({ color: "#1a2a3a", width: 2 });
-  g.roundRect(x - u * 0.9, y, u * 2.2, u * 1.9, u * 0.6).stroke({ color: "#1a2a3a", width: 2 });
+  g.roundRect(x - u * 0.45, y - u * 1.6, u * 0.9, u * 2.2, u * 0.45).fill({ color: colors.text, alpha: 0.95 });
+  g.roundRect(x - u * 0.9, y, u * 2.2, u * 1.9, u * 0.6).fill({ color: colors.text, alpha: 0.95 });
+  g.roundRect(x - u * 0.45, y - u * 1.6, u * 0.9, u * 2.2, u * 0.45).stroke({ color: colors.ink, width: 2 });
+  g.roundRect(x - u * 0.9, y, u * 2.2, u * 1.9, u * 0.6).stroke({ color: colors.ink, width: 2 });
 }
