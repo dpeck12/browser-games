@@ -31,7 +31,8 @@ const MIN_TEXT = 14;
 /** Insets the phone runs pretend to have (the game is told the same values through CSS, see helpers.ts). */
 const INSETS = PHONE_INSETS;
 const START_LABEL = /^(play|start|tap to (play|start)|new game|begin|go)\b/i;
-const NO_CORE = new Set(["wobble-wheels"]);
+/** Games without the hook. Empty: Wobble Wheels has its own DOM version (games/wobble-wheels/src/test-hook.ts). */
+const NO_CORE = new Set<string>();
 
 const games = discoverGames().filter((g) => !NO_CORE.has(g.folder));
 const devices = selectDevices().filter((d) => d.orientation === "landscape" && d.touch && d.spec.group !== "portal" || d.id === "cg-mobile-800x450-landscape");

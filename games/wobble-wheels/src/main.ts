@@ -2,6 +2,8 @@ import { createPortal } from "@bg/portal";
 import { LEVELS, levelAt, rateRun } from "./levels";
 import { Renderer } from "./render";
 import { STEP, WobbleSim } from "./sim";
+import { installTestHook, noteScreen } from "./test-hook";
+import { applyUiTheme, loadFonts } from "./ui-style";
 
 type Screen = "title" | "select" | "playing" | "crashed" | "result";
 
@@ -14,6 +16,11 @@ const $ = <T extends HTMLElement>(id: string): T => {
   if (!el) throw new Error(`#${id} missing`);
   return el as T;
 };
+
+installTestHook();
+// Theme the HTML menus and HUD, and load the theme fonts before anything is shown.
+applyUiTheme();
+await loadFonts();
 
 const appEl = $("app");
 const renderer = new Renderer(appEl);
@@ -83,6 +90,7 @@ function buildLevelButtons(): void {
 
 function show(next: Screen): void {
   screen = next;
+  noteScreen(next);
   $("title").classList.toggle("hidden", next !== "title");
   $("select").classList.toggle("hidden", next !== "select");
   $("result").classList.toggle("hidden", next !== "result");
