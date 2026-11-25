@@ -48,8 +48,13 @@ try {
   };
 
   await shot("title");
-  await clickStart();
-  await sleep(1500);
+  // Some games ignore Play until they are ready, so keep clicking until the scene changes (up to about 10 s).
+  const serial0 = await page.evaluate(() => window.__bg.sceneSerial);
+  for (let i = 0; i < 10; i++) {
+    await clickStart();
+    await sleep(1000);
+    if ((await page.evaluate(() => window.__bg.sceneSerial)) !== serial0) break;
+  }
   await shot("after-play-click");
   const c = await centre();
   await page.keyboard.press("Space");
