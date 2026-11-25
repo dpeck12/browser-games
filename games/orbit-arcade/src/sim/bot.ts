@@ -1,4 +1,4 @@
-import { RING_COUNT, TUNING, angleDiff, touches, type Command, type Hazard, type OrbitState } from "./orbit";
+import { RING_COUNT, TUNING, angleDiff, shipSpeedFactor, touches, type Command, type Hazard, type OrbitState } from "./orbit";
 
 const HORIZON = 1.6;
 const STEP = 1 / 60;
@@ -41,11 +41,12 @@ export function survival(s: OrbitState, ring: number): number {
   const hazards: Hazard[] = s.hazards.map((h) => ({ ...h }));
   let radius = s.radius;
   let angle = s.angle;
-  const goal = TUNING.ringRadii[ring]!;
   for (let t = 0; t < HORIZON; t += STEP) {
+    const goal = TUNING.ringRadii[ring]!;
     const move = TUNING.hopSpeed * STEP;
     radius = Math.abs(goal - radius) <= move ? goal : radius + Math.sign(goal - radius) * move;
-    angle += TUNING.shipSpeed * STEP;
+    // Gravity wells slow the projected ship, as in stepOrbit.
+    angle += TUNING.shipSpeed * shipSpeedFactor(angle, hazards) * STEP;
     for (const h of hazards) {
       h.age += STEP;
       if (h.age >= TUNING.telegraph) h.angle += h.speed * STEP;

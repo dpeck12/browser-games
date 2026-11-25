@@ -1,20 +1,32 @@
 import { Container, Graphics, Text } from "pixi.js";
 import type { Progress } from "./progress";
 import { drawShip } from "./render";
-import { ITEMS, balance, buy, canAfford, equip, isEquipped, isOwned, itemById, trailColor, type ShopItem } from "./shop";
+import { ITEMS, balance, buy, canAfford, equip, isEquipped, isOwned, trailColor, type ShopItem } from "./shop";
 import { Button, style } from "./ui";
+import { WORLDS, isWorldOpen, selectWorld, type WorldDef } from "./worlds";
 
 const CARD_W = 200;
-const CARD_H = 150;
+const CARD_H = 118;
 const GAP = 20;
 const PER_ROW = 5;
+const ROW_Y = { ship: 134, trail: 296, world: 458 } as const;
 
 export type HangarResult = "back" | null;
 
+type Slot = { kind: "ship"; item: ShopItem } | { kind: "trail"; item: ShopItem } | { kind: "world"; world: WorldDef };
+
+interface Card {
+  id: string;
+  slot: Slot;
+  x: number;
+  y: number;
+}
+
 /**
- * The shop screen: ships on the top row, trails below. Tapping an owned card
- * equips it; tapping a locked card selects it, and the big button buys it.
- * Cards are 150 design px tall and the buttons 88, so touch targets stay large.
+ * The Hangar: ships and trails (bought with stardust) and worlds (opened by best
+ * score). Tapping an owned or open card uses it at once; tapping a locked card
+ * selects it, and the big button buys it (or says what is still needed).
+ * Cards are 118 design px tall and the buttons 88, so touch targets stay large.
  */
 export class Hangar {
   readonly root = new Container();
@@ -22,14 +34,13 @@ export class Hangar {
   private readonly cardsG = new Graphics();
   private readonly title = new Text({ text: "Hangar", style: style(64, { fill: "#ffd166" }) });
   private readonly balanceText = new Text({ text: "", style: style(36, { fill: "#ffd166" }) });
-  private readonly shipsLabel = new Text({ text: "Ships", style: style(26, { fill: "#b9c3ff", fontWeight: "500" }) });
-  private readonly trailsLabel = new Text({ text: "Trails", style: style(26, { fill: "#b9c3ff", fontWeight: "500" }) });
-  private readonly info = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center" }) });
+  private readonly rowLabels = { ship: label("Ships"), trail: label("Trails"), world: label("Worlds (open them with your best score)") };
+  private readonly info = new Text({ text: "", style: style(28, { fontWeight: "500", align: "center" }) });
   private readonly names: Text[] = [];
   private readonly statuses: Text[] = [];
   private readonly actionButton = new Button("", "#ffd166", 360, 88);
   private readonly backButton = new Button("Back", "#b9c3ff", 220, 88);
-  private rects: Array<{ id: string; x: number; y: number }> = [];
+  private cards: Card[] = [];
   private selected = "classic";
   private w = 1280;
   private h = 720;
@@ -38,7 +49,7 @@ export class Hangar {
     private readonly progress: Progress,
     /** Called after any change that should be saved. */
     private readonly onSave: () => void,
-    /** Called when the equipped ship or trail changes, so the world can redraw. */
+    /** Called when the equipped ship, trail or world changes, so the scene can redraw. */
     private readonly onLook: () => void,
     private readonly onSound: (kind: "buy" | "equip" | "no") => void,
   ) {
@@ -46,11 +57,15 @@ export class Hangar {
     this.title.anchor.set(0.5);
     this.balanceText.anchor.set(1, 0.5);
     this.info.anchor.set(0.5);
-    this.root.addChild(this.dim, this.title, this.balanceText, this.shipsLabel, this.trailsLabel, this.cardsG);
-    for (let i = 0; i < ITEMS.length; i++) {
-      const n = new Text({ text: ITEMS[i]!.name, style: style(26) });
+    this.root.addChild(this.dim, this.title, this.balanceText, this.rowLabels.ship, this.rowLabels.trail, this.rowLabels.world, this.cardsG);
+    this.cards = [
+      ...ITEMS.map((item): Card => ({ id: item.id, slot: { kind: item.kind, item }, x: 0, y: 0 })),
+      ...WORLDS.map((world): Card => ({ id: world.id, slot: { kind: "world", world }, x: 0, y: 0 })),
+    ];
+    for (let i = 0; i < this.cards.length; i++) {
+      const n = new Text({ text: "", style: style(24) });
       n.anchor.set(0.5);
-      const st = new Text({ text: "", style: style(22, { fontWeight: "600" }) });
+      const st = new Text({ text: "", style: style(20, { fontWeight: "600" }) });
       st.anchor.set(0.5);
       this.names.push(n);
       this.statuses.push(st);
@@ -76,22 +91,24 @@ export class Hangar {
   layout(w: number, h: number): void {
     this.w = w;
     this.h = h;
-    this.dim.clear().rect(0, 0, w, h).fill({ color: "#05081a", alpha: 0.9 });
+    this.dim.clear().rect(0, 0, w, h).fill({ color: "#05081a", alpha: 0.92 });
     this.title.position.set(w / 2, 52);
-    const x0 = w / 2 - (PER_ROW * CARD_W + (PER_ROW - 1) * GAP) / 2;
-    this.balanceText.position.set(x0 + PER_ROW * CARD_W + (PER_ROW - 1) * GAP - 100, 52);
-    this.shipsLabel.position.set(x0, 104);
-    this.trailsLabel.position.set(x0, 300);
-    this.rects = [];
-    let ship = 0;
-    let trail = 0;
-    for (const item of ITEMS) {
-      const col = item.kind === "ship" ? ship++ : trail++;
-      this.rects.push({ id: item.id, x: x0 + col * (CARD_W + GAP), y: item.kind === "ship" ? 138 : 334 });
+    const rowW = PER_ROW * CARD_W + (PER_ROW - 1) * GAP;
+    const x0 = w / 2 - rowW / 2;
+    this.balanceText.position.set(x0 + rowW, 52);
+    for (const k of ["ship", "trail", "world"] as const) this.rowLabels[k].position.set(x0, ROW_Y[k] - 30);
+    const used = { ship: 0, trail: 0, world: 0 };
+    for (const c of this.cards) {
+      const kind = c.slot.kind;
+      const count = kind === "world" ? WORLDS.length : ITEMS.filter((i) => i.kind === kind).length;
+      // Rows with fewer cards are centred.
+      const start = w / 2 - (count * CARD_W + (count - 1) * GAP) / 2;
+      c.x = start + used[kind]++ * (CARD_W + GAP);
+      c.y = ROW_Y[kind];
     }
-    this.info.position.set(w / 2, h - 156);
-    this.backButton.place(w / 2 - 230, h - 66);
-    this.actionButton.place(w / 2 + 130, h - 66);
+    this.info.position.set(w / 2, h - 118);
+    this.backButton.place(w / 2 - 230, h - 56);
+    this.actionButton.place(w / 2 + 130, h - 56);
   }
 
   /** Handles one frame. `pressed` is true on the frame a tap or click begins. */
@@ -102,11 +119,11 @@ export class Hangar {
       this.act();
       return null;
     }
-    const rect = this.rects.find((r) => p.x >= r.x && p.x <= r.x + CARD_W && p.y >= r.y && p.y <= r.y + CARD_H);
-    if (rect) {
-      this.selected = rect.id;
-      // Owned items equip on the same tap.
-      if (isOwned(this.progress, rect.id) && equip(this.progress, rect.id)) {
+    const card = this.cards.find((c) => p.x >= c.x && p.x <= c.x + CARD_W && p.y >= c.y && p.y <= c.y + CARD_H);
+    if (card) {
+      this.selected = card.id;
+      // Owned or open cards are used on the same tap.
+      if (this.use(card)) {
         this.onSave();
         this.onLook();
         this.onSound("equip");
@@ -116,39 +133,66 @@ export class Hangar {
     return null;
   }
 
+  /** Equips a ship or trail, or selects a world, if it is available. Returns true if something changed. */
+  private use(card: Card): boolean {
+    const s = card.slot;
+    if (s.kind === "world") return selectWorld(this.progress, s.world.id);
+    return isOwned(this.progress, s.item.id) && equip(this.progress, s.item.id);
+  }
+
   private act(): void {
-    const id = this.selected;
-    if (!isOwned(this.progress, id)) {
-      if (buy(this.progress, id)) {
-        equip(this.progress, id);
+    const card = this.cards.find((c) => c.id === this.selected);
+    if (!card) return;
+    const s = card.slot;
+    if (s.kind !== "world" && !isOwned(this.progress, s.item.id)) {
+      if (buy(this.progress, s.item.id)) {
+        equip(this.progress, s.item.id);
         this.onSave();
         this.onLook();
         this.onSound("buy");
       } else this.onSound("no");
-    } else if (equip(this.progress, id)) {
+    } else if (this.use(card)) {
       this.onSave();
       this.onLook();
       this.onSound("equip");
-    }
+    } else if (s.kind === "world" && !isWorldOpen(this.progress, s.world.id)) this.onSound("no");
     this.refreshButtons();
   }
 
   private refreshButtons(): void {
     const p = this.progress;
-    const item = itemById(this.selected)!;
-    let label: string;
+    const card = this.cards.find((c) => c.id === this.selected) ?? this.cards[0]!;
+    const s = card.slot;
+    let text: string;
     let live = true;
-    if (isOwned(p, item.id)) {
-      label = isEquipped(p, item.id) ? "Equipped" : "Equip";
-      live = !isEquipped(p, item.id);
-    } else if (canAfford(p, item.id)) label = `Buy  ◆ ${item.price}`;
-    else {
-      label = `Need ◆ ${item.price - balance(p)} more`;
+    let info: string;
+    if (s.kind === "world") {
+      if (!isWorldOpen(p, s.world.id)) {
+        text = `Best ${s.world.unlockBest} to open`;
+        live = false;
+        info = `${s.world.name}  ·  your best is ${p.best}`;
+      } else {
+        const on = p.world === s.world.id;
+        text = on ? "Selected" : "Select";
+        live = !on;
+        info = `${s.world.name}  ·  new hazards from score ${s.world.rules.satelliteAt}`;
+      }
+    } else if (isOwned(p, s.item.id)) {
+      const on = isEquipped(p, s.item.id);
+      text = on ? "Equipped" : "Equip";
+      live = !on;
+      info = s.item.name;
+    } else if (canAfford(p, s.item.id)) {
+      text = `Buy  ◆ ${s.item.price}`;
+      info = `${s.item.name}  ·  ◆ ${s.item.price}`;
+    } else {
+      text = `Need ◆ ${s.item.price - balance(p)} more`;
       live = false;
+      info = `${s.item.name}  ·  ◆ ${s.item.price}`;
     }
-    this.actionButton.setText(label);
+    this.actionButton.setText(text);
     this.actionButton.root.alpha = live ? 1 : 0.45;
-    this.info.text = isOwned(p, item.id) ? `${item.name}` : `${item.name}  ·  ◆ ${item.price}`;
+    this.info.text = info;
   }
 
   /** Redraws the cards. Call once per frame while visible. */
@@ -157,33 +201,60 @@ export class Hangar {
     const p = this.progress;
     this.balanceText.text = `◆ ${balance(p)}`;
     const g = this.cardsG.clear();
-    ITEMS.forEach((item, i) => {
-      const r = this.rects[i];
-      if (!r) return;
-      const owned = isOwned(p, item.id);
-      const equipped = isEquipped(p, item.id);
-      const sel = item.id === this.selected;
-      g.roundRect(r.x, r.y, CARD_W, CARD_H, 18).fill({ color: "#141b3d", alpha: 1 });
-      g.roundRect(r.x, r.y, CARD_W, CARD_H, 18).stroke({ color: sel ? "#ffd166" : equipped ? "#7cf3ff" : "#2c3a7a", width: sel ? 5 : 3 });
-      this.drawPreview(g, item, r.x + CARD_W / 2, r.y + 54, time, owned);
+    this.cards.forEach((c, i) => {
+      const s = c.slot;
+      let available: boolean;
+      let current: boolean;
+      let name: string;
+      let status: string;
+      let statusColor: string;
+      if (s.kind === "world") {
+        available = isWorldOpen(p, s.world.id);
+        current = p.world === s.world.id;
+        name = s.world.name;
+        status = current ? "SELECTED" : available ? "OPEN" : `BEST ${s.world.unlockBest}`;
+        statusColor = current ? "#7cf3ff" : available ? "#b9c3ff" : "#8a93c0";
+      } else {
+        available = isOwned(p, s.item.id);
+        current = isEquipped(p, s.item.id);
+        name = s.item.name;
+        status = current ? "EQUIPPED" : available ? "OWNED" : `◆ ${s.item.price}`;
+        statusColor = current ? "#7cf3ff" : available ? "#b9c3ff" : canAfford(p, s.item.id) ? "#ffd166" : "#8a93c0";
+      }
+      const sel = c.id === this.selected;
+      g.roundRect(c.x, c.y, CARD_W, CARD_H, 18).fill({ color: "#141b3d", alpha: 1 });
+      g.roundRect(c.x, c.y, CARD_W, CARD_H, 18).stroke({ color: sel ? "#ffd166" : current ? "#7cf3ff" : "#2c3a7a", width: sel ? 5 : 3 });
+      this.drawPreview(g, s, c.x + CARD_W / 2, c.y + 38, time, available);
       const n = this.names[i]!;
-      n.position.set(r.x + CARD_W / 2, r.y + 100);
+      n.text = name;
+      n.position.set(c.x + CARD_W / 2, c.y + 78);
+      n.alpha = available ? 1 : 0.7;
       const st = this.statuses[i]!;
-      st.position.set(r.x + CARD_W / 2, r.y + 128);
-      st.text = equipped ? "EQUIPPED" : owned ? "OWNED" : `◆ ${item.price}`;
-      st.style.fill = equipped ? "#7cf3ff" : owned ? "#b9c3ff" : canAfford(p, item.id) ? "#ffd166" : "#8a93c0";
-      n.alpha = owned ? 1 : 0.7;
+      st.text = status;
+      st.style.fill = statusColor;
+      st.position.set(c.x + CARD_W / 2, c.y + 102);
     });
   }
 
-  private drawPreview(g: Graphics, item: ShopItem, cx: number, cy: number, time: number, owned: boolean): void {
-    const a = owned ? 1 : 0.55;
-    if (item.kind === "ship") {
+  private drawPreview(g: Graphics, slot: Slot, cx: number, cy: number, time: number, available: boolean): void {
+    const a = available ? 1 : 0.55;
+    if (slot.kind === "ship") {
       const spin = time * 0.8;
-      drawShip(g, item, cx, cy, Math.cos(spin), Math.sin(spin), 1.7, a);
-    } else {
+      drawShip(g, slot.item, cx, cy, Math.cos(spin), Math.sin(spin), 1.5, a);
+    } else if (slot.kind === "trail") {
+      const item = slot.item;
       for (let i = 6; i >= 1; i--) g.circle(cx - 14 - i * 11, cy + Math.sin(time * 3 + i * 0.7) * 4, Math.max(2, 9 - i)).fill({ color: trailColor(item, i, time), alpha: a * (1 - i / 8) });
       g.circle(cx + 18, cy, 9).fill({ color: "#ffffff", alpha: a });
+    } else {
+      const w = slot.world;
+      g.roundRect(cx - 60, cy - 28, 120, 56, 10).fill({ color: w.bg, alpha: a });
+      g.circle(cx, cy, 20).fill({ color: w.planet, alpha: a });
+      g.circle(cx, cy, 30).stroke({ color: w.ringActive, width: 2, alpha: a });
+      g.circle(cx + Math.cos(time) * 30, cy + Math.sin(time) * 30, 4).fill({ color: "#ffffff", alpha: a });
     }
   }
+}
+
+function label(text: string): Text {
+  return new Text({ text, style: style(22, { fill: "#b9c3ff", fontWeight: "500" }) });
 }

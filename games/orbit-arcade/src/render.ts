@@ -1,7 +1,8 @@
 import { Rng } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
 import { DEFAULT_SHIP, DEFAULT_TRAIL, itemById, trailColor, type ShipShape, type ShopItem } from "./shop";
-import { TUNING, isLive, type Hazard, type OrbitState } from "./sim/orbit";
+import { TUNING, gateBlockedRings, isLive, type Hazard, type OrbitState } from "./sim/orbit";
+import { DEFAULT_WORLD, worldById, type WorldDef } from "./worlds";
 
 export const COLORS = {
   bg: "#0b0f24",
@@ -62,6 +63,7 @@ export function drawShip(g: Graphics, ship: ShopItem, sx: number, sy: number, di
 /** Plain-shape view of the simulation. No assets. */
 export class WorldView {
   readonly root = new Container();
+  private readonly bg = new Graphics();
   private readonly stars = new Graphics();
   private readonly rings = new Graphics();
   private readonly things = new Graphics();
@@ -69,12 +71,13 @@ export class WorldView {
   private cy = 360;
   private ship: ShopItem = itemById(DEFAULT_SHIP)!;
   private trail: ShopItem = itemById(DEFAULT_TRAIL)!;
+  private world: WorldDef = worldById(DEFAULT_WORLD);
 
   constructor(
     private viewWidth: number,
     private readonly height: number,
   ) {
-    this.root.addChild(this.stars, this.rings, this.things);
+    this.root.addChild(this.bg, this.stars, this.rings, this.things);
     this.setViewWidth(viewWidth);
   }
 
@@ -84,8 +87,15 @@ export class WorldView {
     this.trail = itemById(trailId) ?? itemById(DEFAULT_TRAIL)!;
   }
 
+  /** Chooses the background world (palette); unknown ids fall back to home. */
+  setWorld(id: string): void {
+    this.world = worldById(id);
+    this.bg.clear().rect(0, 0, this.viewWidth, this.height).fill(this.world.bg);
+  }
+
   setViewWidth(w: number): void {
     this.viewWidth = w;
+    this.bg.clear().rect(0, 0, w, this.height).fill(this.world.bg);
     this.cx = w / 2;
     this.cy = this.height / 2 + 20;
     const rng = new Rng(9);
@@ -99,12 +109,13 @@ export class WorldView {
     const { cx, cy } = this;
     const g = this.rings.clear();
     // Planet.
-    g.circle(cx, cy, 70).fill({ color: COLORS.planetGlow, alpha: 0.18 });
-    g.circle(cx, cy, 58).fill(COLORS.planet);
+    const wd = this.world;
+    g.circle(cx, cy, 70).fill({ color: wd.glow, alpha: 0.18 });
+    g.circle(cx, cy, 58).fill(wd.planet);
     g.circle(cx - 16, cy - 16, 18).fill({ color: "#ffffff", alpha: 0.12 });
     TUNING.ringRadii.forEach((r, i) => {
       const active = i === s.ring;
-      g.circle(cx, cy, r).stroke({ color: active ? COLORS.ringActive : COLORS.ring, width: active ? 4 : 3, alpha: active ? 0.7 : 1 });
+      g.circle(cx, cy, r).stroke({ color: active ? wd.ringActive : wd.ring, width: active ? 4 : 3, alpha: active ? 0.7 : 1 });
     });
 
     const t = this.things.clear();
@@ -123,6 +134,15 @@ export class WorldView {
     for (const h of s.hazards) {
       const hAngle = fx.hazardAngle ? fx.hazardAngle(h) : h.angle;
       const p = at(h.ring, hAngle);
+      if (h.age < TUNING.telegraph && h.kind === "gate") {
+        // The gate's two beams are announced on the rings they will block.
+        const pulse = 0.4 + 0.6 * Math.abs(Math.sin(time * 12));
+        for (const r of gateBlockedRings(h)) {
+          const q = at(r, hAngle);
+          t.circle(q.x, q.y, 18).stroke({ color: COLORS.warn, width: 4, alpha: pulse });
+        }
+        continue;
+      }
       if (h.age < TUNING.telegraph) {
         // Warning: a pulsing red marker where it will appear, pointing along its path.
         const pulse = 0.4 + 0.6 * Math.abs(Math.sin(time * 12));
@@ -133,7 +153,40 @@ export class WorldView {
         continue;
       }
       const alpha = isLive(h) ? 1 : Math.max(0, (h.life - h.age) / TUNING.fadeOut) * 0.6;
-      if (h.kind === "comet") {
+      if (h.kind === "satellite") {
+        const ang = hAngle + Math.PI / 2;
+        const ux = Math.cos(ang);
+        const uy = -Math.sin(ang);
+        const r = TUNING.satelliteRadius;
+        // Two solar panels along the orbit direction and a body in the middle.
+        for (const side of [-1, 1]) {
+          const px = p.x + ux * side * r * 0.62;
+          const py = p.y + uy * side * r * 0.62;
+          t.poly([px - uy * 8 + ux * 8, py + ux * 8 + uy * 8, px - uy * 8 - ux * 8, py + ux * 8 - uy * 8, px + uy * 8 - ux * 8, py - ux * 8 - uy * 8, px + uy * 8 + ux * 8, py - ux * 8 + uy * 8]).fill({ color: "#6f8fd8", alpha });
+        }
+        t.circle(p.x, p.y, 11).fill({ color: "#d9e2ff", alpha }).circle(p.x, p.y, 5).fill({ color: "#ff4d6d", alpha });
+      } else if (h.kind === "hole") {
+        const spin = time * 3;
+        const rz = TUNING.holePullArc * TUNING.ringRadii[h.ring]!;
+        // Gravity well: a faint halo showing where the ship is slowed.
+        t.circle(p.x, p.y, rz).stroke({ color: "#b98bff", width: 2, alpha: 0.3 * alpha });
+        for (let i = 0; i < 3; i++) t.arc(p.x, p.y, 24, spin + (i * Math.PI * 2) / 3, spin + (i * Math.PI * 2) / 3 + 1.2).stroke({ color: "#b98bff", width: 4, alpha });
+        t.circle(p.x, p.y, TUNING.holeRadius).fill({ color: "#05030d", alpha });
+        t.circle(p.x, p.y, TUNING.holeRadius).stroke({ color: "#e08bff", width: 2, alpha });
+      } else if (h.kind === "gate") {
+        const rings = gateBlockedRings(h);
+        // Faint guide across every ring so the opening reads; bright beams on the blocked ones.
+        const inner = at(0, hAngle, -26);
+        const outer = at(TUNING.ringRadii.length - 1, hAngle, 26);
+        t.moveTo(inner.x, inner.y).lineTo(outer.x, outer.y).stroke({ color: "#ff4dd2", width: 2, alpha: 0.2 * alpha });
+        for (const r of rings) {
+          const a0 = at(r, hAngle, -24);
+          const a1 = at(r, hAngle, 24);
+          t.moveTo(a0.x, a0.y).lineTo(a1.x, a1.y).stroke({ color: "#ff4dd2", width: 14, alpha: 0.25 * alpha, cap: "round" });
+          t.moveTo(a0.x, a0.y).lineTo(a1.x, a1.y).stroke({ color: "#ffffff", width: 5, alpha, cap: "round" });
+          t.circle(a0.x, a0.y, 6).fill({ color: "#ff4dd2", alpha }).circle(a1.x, a1.y, 6).fill({ color: "#ff4dd2", alpha });
+        }
+      } else if (h.kind === "comet") {
         for (let i = 1; i <= 5; i++) {
           const q = at(h.ring, hAngle - Math.sign(h.speed) * i * 0.05);
           t.circle(q.x, q.y, TUNING.cometRadius * (1 - i * 0.15)).fill({ color: COLORS.comet, alpha: alpha * (0.5 - i * 0.08) });

@@ -64,11 +64,59 @@ export const TUNING = {
 
   /** Invulnerable seconds after "continue". */
   reviveShield: 2,
+
+  /** Satellite: a big, slow blocker you have to hop around. */
+  satelliteRadius: 21,
+  satelliteSpeed: [0.12, 0.28] as const,
+  satelliteLife: [9, 13] as const,
+  /**
+   * Laser gate: a radial barrier across two rings, leaving the third ring open.
+   * It stands still, so the only way through is to be on the open ring.
+   */
+  gateHalfWidth: 9,
+  gateLife: 4.5,
+  /** Ship starts this far (rad) before a new gate or hole at the earliest/latest, so it always has time to react. */
+  gateAhead: [1.6, 3.0] as const,
+  /** Keep this far (rad) either side of a gate clear on its open ring. */
+  gateClear: 1.6,
+  /** Like wallWindow, but for the wider satellite. */
+  satelliteWallWindow: 0.9,
+  /** Drift check: how far ahead (s) and how close (rad) three hazards on three rings count as a wall. */
+  driftLook: 6,
+  driftWindow: 0.45,
+  /** A black hole spawns only if no other hazard is within this angle (rad), on any ring. */
+  holeClear: 1.3,
+  /**
+   * Black hole: stands still and is deadly only at its centre. Within `holePullArc` of it (on any ring)
+   * the ship moves at `holeSlow` of its normal speed, so hazards behind catch up. The player still
+   * chooses the ring; nothing moves the ship for them.
+   */
+  holeRadius: 11,
+  holeLife: 8,
+  holePullArc: 0.8,
+  holeSlow: 0.55,
+  holeAhead: [2.2, 3.6] as const,
+  /** Share of new hazards (each, once unlocked) that are satellites, gates and black holes. */
+  satelliteShare: 0.12,
+  gateShare: 0.13,
+  holeShare: 0.08,
 } as const;
+
+/**
+ * When each new hazard joins a run, as run score thresholds (score = 10 per second
+ * plus 50 per stardust). Harder worlds use lower numbers.
+ */
+export interface WorldRules {
+  satelliteAt: number;
+  gateAt: number;
+  holeAt: number;
+}
+
+export const HOME_RULES: WorldRules = { satelliteAt: 400, gateAt: 700, holeAt: 1000 };
 
 export const RING_COUNT = TUNING.ringRadii.length;
 
-export type HazardKind = "debris" | "comet";
+export type HazardKind = "debris" | "comet" | "satellite" | "gate" | "hole";
 
 export interface Hazard {
   kind: HazardKind;
@@ -92,6 +140,8 @@ export type Status = "playing" | "crashed";
 
 export interface OrbitState {
   seed: number;
+  /** Which new hazards are unlocked at which score. */
+  rules: WorldRules;
   rng: Rng;
   status: Status;
   /** Run time in seconds. */
@@ -119,9 +169,10 @@ export interface OrbitState {
  */
 export type Command = -2 | -1 | 0 | 1;
 
-export function initialState(seed: number): OrbitState {
+export function initialState(seed: number, rules: WorldRules = HOME_RULES): OrbitState {
   return {
     seed,
+    rules,
     rng: new Rng(seed),
     status: "playing",
     time: 0,
@@ -154,7 +205,36 @@ export function isLive(h: Hazard): boolean {
 }
 
 export function hazardRadius(kind: HazardKind): number {
-  return kind === "comet" ? TUNING.cometRadius : TUNING.debrisRadius;
+  switch (kind) {
+    case "comet":
+      return TUNING.cometRadius;
+    case "satellite":
+      return TUNING.satelliteRadius;
+    case "hole":
+      return TUNING.holeRadius;
+    case "gate":
+      return TUNING.gateHalfWidth;
+    default:
+      return TUNING.debrisRadius;
+  }
+}
+
+/** The two rings a gate blocks: every ring except its open one (`h.ring`). */
+export function gateBlockedRings(h: Hazard): number[] {
+  return Array.from({ length: RING_COUNT }, (_, r) => r).filter((r) => r !== h.ring);
+}
+
+/** Speed multiplier for a ship at `angle` from one hazard: `holeSlow` inside a live black hole's well, else 1. */
+export function slowFactor(angle: number, h: Hazard): number {
+  if (h.kind !== "hole" || !isLive(h)) return 1;
+  return Math.abs(angleDiff(angle, h.angle)) < TUNING.holePullArc ? TUNING.holeSlow : 1;
+}
+
+/** The ship's speed multiplier right now: the slowest of all gravity wells it is in. */
+export function shipSpeedFactor(angle: number, hazards: readonly Hazard[]): number {
+  let f = 1;
+  for (const h of hazards) f = Math.min(f, slowFactor(angle, h));
+  return f;
 }
 
 /** Signed smallest difference a - b, in (-PI, PI]. */
@@ -168,6 +248,16 @@ export function angleDiff(a: number, b: number): number {
 /** True if a ship at (radius, angle) touches a live hazard. */
 export function touches(radius: number, angle: number, h: Hazard): boolean {
   if (!isLive(h)) return false;
+  if (h.kind === "gate") {
+    // A beam across the blocked rings only; the open ring (and the gaps between rings) are clear.
+    const reach = TUNING.shipRadius + TUNING.gateHalfWidth;
+    return gateBlockedRings(h).some((r) => {
+      const ringR = TUNING.ringRadii[r]!;
+      const dr = radius - ringR;
+      const arc = angleDiff(angle, h.angle) * ringR;
+      return Math.abs(dr) < reach && Math.abs(arc) < reach;
+    });
+  }
   const ringR = TUNING.ringRadii[h.ring]!;
   const reach = TUNING.shipRadius + hazardRadius(h.kind);
   const dr = radius - ringR;
@@ -190,7 +280,7 @@ export function stepOrbit(s: OrbitState, cmd: Command, dt: number): void {
   const goal = TUNING.ringRadii[s.ring]!;
   const move = TUNING.hopSpeed * dt;
   s.radius = Math.abs(goal - s.radius) <= move ? goal : s.radius + Math.sign(goal - s.radius) * move;
-  s.angle = wrap(s.angle + TUNING.shipSpeed * dt);
+  s.angle = wrap(s.angle + TUNING.shipSpeed * shipSpeedFactor(s.angle, s.hazards) * dt);
 
   // Hazards.
   for (const h of s.hazards) {
@@ -254,6 +344,12 @@ function spawnHazard(s: OrbitState): void {
     return;
   }
 
+  const special = pickSpecial(s);
+  if (special) {
+    spawnSpecial(s, special);
+    return;
+  }
+
   const cometShare = s.time < TUNING.cometFrom ? 0 : TUNING.cometShareMax * Math.min(1, (s.time - TUNING.cometFrom) / (TUNING.rampTime - TUNING.cometFrom) + 0.3);
   const kind: HazardKind = rng.chance(cometShare) ? "comet" : "debris";
 
@@ -261,25 +357,114 @@ function spawnHazard(s: OrbitState): void {
     const ring = rng.int(0, RING_COUNT - 1);
     const angle = wrap(s.angle + rng.range(TUNING.spawnClearance, Math.PI * 2 - TUNING.spawnClearance));
     if (wallsOff(s, ring, angle)) continue;
+    let h: Hazard;
     if (kind === "comet") {
       const speed = -rng.range(TUNING.cometSpeed[0], TUNING.cometSpeed[1]);
       const life = TUNING.telegraph + TUNING.cometTravel / -speed + TUNING.fadeOut;
-      s.hazards.push(makeHazard("comet", ring, angle, speed, life));
+      h = makeHazard("comet", ring, angle, speed, life);
     } else {
       const dir = rng.chance(TUNING.debrisHeadOn) ? -1 : 1;
       const speed = dir * rng.range(TUNING.debrisSpeed[0], TUNING.debrisSpeed[1]);
-      s.hazards.push(makeHazard("debris", ring, angle, speed, rng.range(TUNING.debrisLife[0], TUNING.debrisLife[1])));
+      h = makeHazard("debris", ring, angle, speed, rng.range(TUNING.debrisLife[0], TUNING.debrisLife[1]));
+    }
+    // A slow satellite is an anchor that drifting debris can pile onto, so with one on screen also
+    // check that this spawn will not drift into a wall with it. (Runs without satellites are unchanged.)
+    if (s.hazards.some((x) => x.kind === "satellite") && driftWall(s, h)) continue;
+    s.hazards.push(h);
+    s.spawned++;
+    return;
+  }
+}
+
+/**
+ * Rolls for a satellite, gate or black hole. Draws from the Rng only once
+ * something is unlocked, so a run's early spawns are the same as before these
+ * hazards existed. At most one gate and one hole are on screen at a time.
+ */
+function pickSpecial(s: OrbitState): "satellite" | "gate" | "hole" | null {
+  const sc = score(s);
+  const r = s.rules;
+  const gateOn = sc >= r.gateAt && !s.hazards.some((h) => h.kind === "gate");
+  const holeOn = sc >= r.holeAt && !s.hazards.some((h) => h.kind === "hole");
+  const satOn = sc >= r.satelliteAt;
+  if (!gateOn && !holeOn && !satOn) return null;
+  const roll = s.rng.next();
+  let edge = 0;
+  if (satOn && roll < (edge += TUNING.satelliteShare)) return "satellite";
+  if (gateOn && roll < (edge += TUNING.gateShare)) return "gate";
+  if (holeOn && roll < (edge += TUNING.holeShare)) return "hole";
+  return null;
+}
+
+function spawnSpecial(s: OrbitState, kind: "satellite" | "gate" | "hole"): void {
+  const rng = s.rng;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const ring = rng.int(0, RING_COUNT - 1);
+    if (kind === "satellite") {
+      const angle = wrap(s.angle + rng.range(TUNING.spawnClearance, Math.PI * 2 - TUNING.spawnClearance));
+      // Big and slow: only where nothing else is close on any ring, so it never helps build a wall.
+      if (crowded(s, angle, TUNING.satelliteWallWindow)) continue;
+      const speed = (rng.chance(0.5) ? -1 : 1) * rng.range(TUNING.satelliteSpeed[0], TUNING.satelliteSpeed[1]);
+      const sat = makeHazard("satellite", ring, angle, speed, rng.range(TUNING.satelliteLife[0], TUNING.satelliteLife[1]));
+      if (driftWall(s, sat)) continue;
+      s.hazards.push(sat);
+    } else if (kind === "gate") {
+      // `ring` is the open ring. Ahead of the ship, so it can reach the opening in time.
+      const angle = wrap(s.angle + rng.range(TUNING.gateAhead[0], TUNING.gateAhead[1]));
+      // The opening must be clear: nothing on that ring near the gate, or the only way through is blocked.
+      if (s.hazards.some((h) => h.ring === ring && Math.abs(angleDiff(h.angle, angle)) < TUNING.gateClear)) continue;
+      s.hazards.push(makeHazard("gate", ring, angle, 0, TUNING.telegraph + TUNING.gateLife + TUNING.fadeOut));
+    } else {
+      const angle = wrap(s.angle + rng.range(TUNING.holeAhead[0], TUNING.holeAhead[1]));
+      if (crowded(s, angle, TUNING.holeClear)) continue;
+      s.hazards.push(makeHazard("hole", ring, angle, 0, TUNING.telegraph + TUNING.holeLife + TUNING.fadeOut));
     }
     s.spawned++;
     return;
   }
 }
 
+/**
+ * True if adding `cand` would let the hazards drift into a wall (all three rings covered within
+ * `driftWindow` rad of one angle) at any of the next few seconds, judged on straight-line drift.
+ */
+function driftWall(s: OrbitState, cand: Hazard): boolean {
+  const all = [...s.hazards, cand];
+  for (let t = 0.5; t <= TUNING.driftLook; t += 0.5) {
+    const at = (h: Hazard): number | null => {
+      const age = h.age + t;
+      if (age >= h.life - TUNING.fadeOut) return null; // gone, or harmless, by then
+      // Warning-phase hazards stand still until live.
+      const moving = Math.max(0, age - Math.max(h.age, TUNING.telegraph));
+      return wrap(h.angle + h.speed * moving);
+    };
+    for (const a of all) {
+      const aa = at(a);
+      if (aa === null || a.kind === "gate") continue;
+      const rings = new Set<number>([a.ring]);
+      for (const b of all) {
+        if (b === a || b.kind === "gate") continue;
+        const bb = at(b);
+        if (bb !== null && Math.abs(angleDiff(bb, aa)) < TUNING.driftWindow) rings.add(b.ring);
+      }
+      if (rings.size >= RING_COUNT) return true;
+    }
+  }
+  return false;
+}
+
+/** True if any live or warning hazard, on any ring, is within `window` rad of `angle`. */
+function crowded(s: OrbitState, angle: number, window: number): boolean {
+  return s.hazards.some((h) => Math.abs(angleDiff(h.angle, angle)) < window);
+}
+
 /** True if a hazard at (ring, angle) would join hazards on every other ring near that angle. */
-function wallsOff(s: OrbitState, ring: number, angle: number): boolean {
+function wallsOff(s: OrbitState, ring: number, angle: number, window: number = TUNING.wallWindow): boolean {
+  // Never fill a laser gate's opening.
+  if (s.hazards.some((h) => h.kind === "gate" && h.ring === ring && Math.abs(angleDiff(h.angle, angle)) < TUNING.gateClear)) return true;
   for (let r = 0; r < RING_COUNT; r++) {
     if (r === ring) continue;
-    const near = s.hazards.some((h) => h.ring === r && Math.abs(angleDiff(h.angle, angle)) < TUNING.wallWindow);
+    const near = s.hazards.some((h) => h.ring === r && Math.abs(angleDiff(h.angle, angle)) < window);
     if (!near) return false;
   }
   return true;

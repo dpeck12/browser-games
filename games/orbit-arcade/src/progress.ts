@@ -5,7 +5,7 @@ export interface RunLog {
   /** Seconds survived (1 decimal). */
   time: number;
   score: number;
-  cause: "debris" | "comet" | "quit";
+  cause: "debris" | "comet" | "satellite" | "gate" | "hole" | "quit";
   /** Ring index at death, 0 = inner. */
   ring: number;
 }
@@ -22,6 +22,8 @@ export interface Progress {
   /** Equipped ship and trail ids. */
   ship: string;
   trail: string;
+  /** Chosen background world id (must be open by best score). */
+  world: string;
   /** Most recent runs, newest last. */
   recent: RunLog[];
   /** The player has hopped and dropped at least once, so the control tips can stay hidden. */
@@ -42,6 +44,7 @@ export function loadProgress(storage: SafeStorage): Progress {
     owned: Array.isArray(p.owned) ? p.owned.filter((id) => typeof id === "string") : [],
     ship: typeof p.ship === "string" ? p.ship : "classic",
     trail: typeof p.trail === "string" ? p.trail : "spark",
+    world: typeof p.world === "string" ? p.world : "home",
     recent: Array.isArray(p.recent) ? p.recent : [],
     tipsDone: p.tipsDone === true,
   };

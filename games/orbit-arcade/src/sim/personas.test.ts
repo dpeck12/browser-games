@@ -30,7 +30,7 @@ describe("Ringhop playtest personas", () => {
   it("every run ends with a known cause or survives the cap", () => {
     for (const runs of Object.values(results)) {
       for (const r of runs) {
-        expect(["debris", "comet", "survived"]).toContain(r.cause);
+        expect(["debris", "comet", "satellite", "gate", "hole", "survived"]).toContain(r.cause);
       }
     }
   });

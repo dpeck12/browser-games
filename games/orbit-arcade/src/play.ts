@@ -8,6 +8,7 @@ import { Interpolator } from "./interp";
 import { loadProgress, recordRun, saveProgress, type Progress } from "./progress";
 import { WorldView } from "./render";
 import { balance, hasAffordableUnlock, nextUnlock } from "./shop";
+import { activeWorld } from "./worlds";
 import { TapHold, initialState, revive, score, stepOrbit, type Command, type OrbitState } from "./sim/orbit";
 import { Button, style } from "./ui";
 
@@ -115,13 +116,17 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.progress = loadProgress(game.storage);
-    this.state = initialState(this.nextSeed());
+    this.state = initialState(this.nextSeed(), activeWorld(this.progress).rules);
     this.view = new WorldView(game.viewWidth, game.designHeight);
     this.view.setLook(this.progress.ship, this.progress.trail);
+    this.view.setWorld(activeWorld(this.progress).id);
     this.hangar = new Hangar(
       this.progress,
       () => saveProgress(this.game.storage, this.progress),
-      () => this.view.setLook(this.progress.ship, this.progress.trail),
+      () => {
+        this.view.setLook(this.progress.ship, this.progress.trail);
+        this.view.setWorld(activeWorld(this.progress).id);
+      },
       (kind) => (kind === "buy" ? this.sfx("stardust", "coin", 0.6) : kind === "equip" ? this.sfx("hop", "click", 0.4) : this.audio.play("lose")),
     );
     this.muteButton = new MuteButton(audio, BTN);
@@ -322,7 +327,7 @@ export class PlayScene extends Scene {
 
   private toTitle(): void {
     this.setMode("title");
-    this.state = initialState(this.nextSeed());
+    this.state = initialState(this.nextSeed(), activeWorld(this.progress).rules);
     this.interp.reset();
     this.showOverlay("Ringhop", "Hop between orbits. Dodge the debris.\nGrab stardust. Chase your best score.");
     this.overlayTitle.style.fill = "#ffd166";
@@ -345,7 +350,7 @@ export class PlayScene extends Scene {
   }
 
   private toReady(): void {
-    this.state = initialState(this.nextSeed());
+    this.state = initialState(this.nextSeed(), activeWorld(this.progress).rules);
     this.continued = false;
     this.newBest = false;
     this.fixed.reset();
