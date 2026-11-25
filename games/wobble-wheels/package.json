@@ -1,0 +1,26 @@
+{
+  "name": "@bg/wobble-wheels",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:poki": "vite build --mode poki",
+    "build:crazygames": "vite build --mode crazygames",
+    "build:gamedistribution": "vite build --mode gamedistribution",
+    "build:itch": "vite build --mode itch",
+    "build:y8": "vite build --mode y8",
+    "build:gamemonetize": "vite build --mode gamemonetize",
+    "build:gamepix": "vite build --mode gamepix",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@bg/portal": "*",
+    "cannon-es": "0.20.0",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.170.0"
+  }
+}

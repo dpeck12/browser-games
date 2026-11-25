@@ -10,6 +10,7 @@
     "dev:ragdoll-duel": "npm run dev -w games/ragdoll-duel",
     "dev:stunt-builder": "npm run dev -w games/stunt-builder",
     "dev:one-touch": "npm run dev -w games/one-touch",
+    "dev:wobble-wheels": "npm run dev -w games/wobble-wheels",
     "dev:territory": "npm run dev -w games/territory",
     "dev:demolition": "npm run dev -w games/demolition",
     "dev:orbit-arcade": "npm run dev -w games/orbit-arcade",

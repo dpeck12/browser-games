@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <link rel="icon" href="data:," />
+    <title>Wobble Wheels</title>
+    <style>
+      html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #9fd8ff; font-family: system-ui, sans-serif; user-select: none; touch-action: none; }
+      canvas { display: block; }
+      #ui { position: fixed; inset: 0; pointer-events: none; color: #1b2a3a; }
+      .panel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(159, 216, 255, 0.92); pointer-events: auto; padding: 16px; box-sizing: border-box; }
+      .hidden { display: none !important; }
+      h1 { margin: 0; font-size: clamp(32px, 8vw, 56px); color: #ff5c8a; text-shadow: 2px 2px 0 #1b2a3a; }
+      h2 { margin: 0; font-size: 26px; }
+      p { margin: 0; font-size: 18px; text-align: center; }
+      button { font: inherit; font-size: 20px; font-weight: 700; padding: 12px 24px; min-width: 220px; border: 0; border-radius: 14px; background: #ffb020; color: #1b2a3a; box-shadow: 0 4px 0 #b97a00; cursor: pointer; }
+      button:active { transform: translateY(3px); box-shadow: 0 1px 0 #b97a00; }
+      button.secondary { background: #ffffff; box-shadow: 0 4px 0 #9aa7b4; }
+      .levels { display: flex; flex-direction: column; gap: 10px; width: min(360px, 90%); }
+      .level { display: flex; justify-content: space-between; align-items: center; background: #ffffff; border-radius: 14px; padding: 10px 16px; font-size: 18px; box-shadow: 0 4px 0 #9aa7b4; border: 0; min-width: 0; width: 100%; color: #1b2a3a; }
+      .stars { letter-spacing: 2px; color: #ffb020; font-size: 22px; }
+      #hud { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; gap: 8px; padding: 10px 110px 10px 14px; font-size: 18px; font-weight: 700; text-shadow: 0 1px 0 #ffffff; }
+      #hud .pill { background: rgba(255, 255, 255, 0.8); border-radius: 10px; padding: 4px 10px; }
+      #toast { position: absolute; top: 40%; left: 0; right: 0; text-align: center; font-size: 42px; font-weight: 800; color: #ff5c8a; text-shadow: 2px 2px 0 #ffffff; }
+      #hint { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 16px; font-weight: 700; color: #1b2a3a; text-shadow: 0 1px 0 #ffffff; }
+      #pause { position: absolute; top: 10px; right: 10px; pointer-events: auto; font-size: 16px; min-width: 0; padding: 6px 12px; box-shadow: 0 3px 0 #9aa7b4; background: #ffffff; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="ui">
+      <div id="hud" class="hidden">
+        <span class="pill" id="hud-level"></span>
+        <span class="pill" id="hud-time">0.0 s</span>
+        <span class="pill" id="hud-flips">Flips 0</span>
+      </div>
+      <div id="toast" class="hidden"></div>
+      <div id="hint" class="hidden">Hold anywhere to drive. Let go in the air to land.</div>
+      <button id="pause" class="hidden">Menu</button>
+
+      <div id="title" class="panel">
+        <h1>Wobble Wheels</h1>
+        <p>Drive the wobbly buggy to the flag.</p>
+        <button id="play">Play</button>
+      </div>
+
+      <div id="select" class="panel hidden">
+        <h2>Pick a course</h2>
+        <div class="levels" id="levels"></div>
+        <button class="secondary" id="select-back">Back</button>
+      </div>
+
+      <div id="result" class="panel hidden">
+        <h2 id="result-title">Finish!</h2>
+        <div class="stars" id="result-stars"></div>
+        <p id="result-detail"></p>
+        <button id="result-next">Next course</button>
+        <button class="secondary" id="result-replay">Replay</button>
+        <button class="secondary" id="result-menu">Course list</button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
