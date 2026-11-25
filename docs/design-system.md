@@ -152,10 +152,67 @@ Objects are coloured by what they are made of, not by position on the colour whe
 - **Known weakness:** on light backgrounds a material that is naturally light (gold, sand) has to be dark to reach 3:1, so gold becomes mustard-olive in Sprout Empire and Topple Crew. If that looks bad, light themes need a deeper-tint background or an outline on objects instead of a flat fill.
 - The updated mock-ups label each object with its material.
 
+### 3c. Typography
+
+**Rule:** one display font per mood (titles, buttons, HUD numbers) plus one shared body font. Body text is always Nunito 600. All fonts are **OFL-1.1** (free to bundle and ship), **latin subset, woff2**, and loaded from npm packages (`@fontsource/*`, v5.3.0). Sizes are measured from the real files (25 Nov 2026).
+
+| Mood | Display font (weight 700) | Title case | Letter spacing | Display KB | Total with body KB |
+|---|---|---|---|---|---|
+| calm | Quicksand | as written | 0 | 14 | 30 |
+| tense | Barlow Condensed | UPPER | 0.04em | 21 | 37 |
+| playful | Fredoka | as written | 0 | 15 | 31 |
+| cosy | Baloo 2 | as written | 0 | 18 | 34 |
+| eerie | Cinzel | as written (it draws small caps) | 0.03em | 14 | 30 |
+| heroic | Oswald | UPPER | 0.03em | 12 | 28 |
+| mechanical | Chakra Petch | UPPER | 0.06em | 9 | 25 |
+
+Body font: Nunito 600, 16 KB.
+
+**Type scale** (design units; the game canvas is 1280 x 720): title 88, heading 52, button 40, body 30, caption 24, legal footer 20. **Nothing the player must read goes below 24.** The legal footer line is the one allowed exception at 20.
+
+**Budget:** at most 60 KB of fonts per game (display plus body). The worst case here is 37 KB, which is about 2.4% of the 1,536 KB gzip build budget. woff2 is already compressed, so gzip adds nothing.
+
+**Limits to know about:**
+- **Latin characters only.** Other scripts fall back to the system font. Fine for English games; a localisation would need a wider subset.
+- **Load order.** Pixi `Text` draws with whatever font is loaded at that moment. Fonts must be loaded (`document.fonts.load`) before the first screen is drawn, otherwise the first frame uses the fallback font. This is a build task, not tested yet.
+- **Licence file.** OFL requires shipping the licence text with the font. Each `@fontsource` package includes it, and the build should copy it next to the fonts.
+- Today every game uses the system font, so none of this is in a real game yet.
+
+### 3d. Shape language
+
+Shape comes from the mood, like type. Values are in design units (1280 x 720).
+
+| Mood | Button radius | Panel radius | Outline | Bottom lip | Hard shadow | Object rounding |
+|---|---|---|---|---|---|---|
+| calm | 44 (pill) | 36 | none | none | none | 0.40 |
+| tense | 8 | 10 | 3 | none | 6 | 0.10 |
+| playful | 28 | 32 | 5 | 8 | none | 0.30 |
+| cosy | 24 | 30 | none | 6 | none | 0.35 |
+| eerie | 12 | 14 | 2 | none | none | 0.15 |
+| heroic | 16 | 18 | 4 | 6 | 4 | 0.20 |
+| mechanical | 4 | 4 | 2 | none | none | 0.05 |
+
+- **Outline:** stroke width on titles, buttons, panels and objects, in a dark ink colour (`text` on light themes, the dark overlay tone on dark themes).
+- **Bottom lip:** a darker band under a button (the primary colour mixed 30% toward black), which gives a toy, pressable look.
+- **Hard shadow:** an offset black shadow at 45% opacity with no blur (blur needs filters in Pixi and costs frame time).
+- **Object rounding:** corner radius as a fraction of an object's shorter side (0 square, 0.5 pill or circle).
+- **Fixed for every game:** buttons are at least **88 design units tall** (the project's tap-target rule), secondary buttons may be smaller only if they are not the main action; the pause button is 88 x 88.
+
+### 3e. Rendered test (seven themes with real fonts and shapes)
+
+Run `node scripts/design/fetch-fonts.mjs`, then `render-preview.mjs`, then `screenshot-preview.mjs`. Still **HTML mock-ups, not the real games**, but now using the real font files and the shape rules. Images in [design-previews/](design-previews/): [Moonlit Fang](design-previews/moonlit-fang.png) (eerie), [Sprout Empire](design-previews/sprout-empire.png) (cosy), [Wet Paint](design-previews/wet-paint.png) (playful), [Topple Crew](design-previews/topple-crew.png) (mechanical), [Ringhop](design-previews/ringhop.png) (heroic), [Abyss Serpent](design-previews/abyss-serpent.png) (tense), [Beam Blend](design-previews/beam-blend.png) (calm).
+
+- **The seven look like seven different games.** Compare the pill buttons and soft Quicksand of Beam Blend with the sharp condensed caps of Abyss Serpent, the chunky outlined toy buttons of Wet Paint and the engraved caps of Moonlit Fang. This is the "own look per game" goal, achieved from the mood alone.
+- **One bug found and fixed in the preview** (not in the design): font names in double quotes cut off the style attribute, so the first render showed no fonts or shapes. Noted because the first render looked plausible without them, which says colour alone carried much of the look.
+- **Weak spots:** the mono-weight display fonts (700 only) have no lighter option for secondary headings; the legal footer at 20 units is tiny on a phone; the play-screen objects are generic rectangles, so shape language is only tested on UI and simple blocks, not on real characters or scenery.
+
 ## 4. Automated checks (run per game, fail the build or a lint step)
 
 | Check | Rule | Why |
 |---|---|---|
+| Font budget | Display plus body fonts at most 60 KB per game; fonts only from the allowed list in 3c | Keeps within the load budget and licence-safe |
+| Minimum text size | No player-readable text below 24 design units (legal footer 20) | Phone readability |
+| Tap target | Every button at least 88 design units tall | The project's tap-target rule; the current shared Button is 84 |
 | Text contrast | `text` on `bg` and `surface` at least 4.5:1; `textMuted` at least 4.5:1; `onPrimary` on `primary` at least 4.5:1 (3:1 only for text 24 px and above, bold) | Readability on phones in sunlight; portal reviewers and accessibility |
 | Role separation | `primary`, `accent`, `secondary` pairwise colour distance above a minimum; `positive` and `danger` distinguishable under red-green colour-blind simulation | No two roles that look the same |
 | Portfolio distinctness | `bg` plus `primary` of a new game must differ from every existing game by a minimum OKLCH distance | Stops the look-alike problem found in the audit |
@@ -172,8 +229,8 @@ Objects are coloured by what they are made of, not by position on the colour whe
 ## 6. Still to do
 
 1. **Seed table:** first draft done and rendered as mock-ups (section 3). Needs Dan's review of the hue choices. Material table done (section 3b); needs your review of the setting-to-material choices.
-2. **Typography:** an allowed set of free-licence fonts per mood, bundled and checked against the 5 s load budget.
-3. **Shape language:** corner radius, outline weight, shadow and highlight rules per mood, so generated art matches the UI.
+2. **Typography:** done (3c): 7 display fonts plus Nunito, 25 to 37 KB per game, OFL licensed. Still to do: load fonts before first draw in a real game.
+3. **Shape language:** done (3d) for UI and simple objects. Still to do: rules for characters and scenery art, which matter most for agent-made art.
 4. **UI components:** shared `Button`, text style, panel and HUD in `packages/core`, reading from the theme.
 5. **Design brief template and agent workflow:** one page that an agent fills in and turns into theme, covers and art, plus a checklist for reviewing generated art (consistent style, not generic, matches theme).
 6. **Check script** (`scripts/`): contrast, role separation and portfolio distinctness from section 4.

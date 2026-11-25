@@ -43,6 +43,40 @@ export const ENERGY = {
   high: { chroma: 0.2 },
 };
 
+// ---- Typography ----------------------------------------------------------------------
+// One display font per mood (titles, buttons, HUD numbers) and one shared body font. All are OFL-1.1 (free to bundle),
+// latin subset only, woff2. kb = measured size of that weight from @fontsource v5.3.0, 25 Nov 2026.
+// Text outside the latin subset falls back to the system font, so non-English text is not supported by this set.
+export const BODY_FONT = { family: "Nunito", weight: 600, kb: 16, package: "nunito" };
+export const FONTS = {
+  calm: { family: "Quicksand", weight: 700, kb: 14, package: "quicksand", titleCase: "none", tracking: 0 },
+  tense: { family: "Barlow Condensed", weight: 700, kb: 21, package: "barlow-condensed", titleCase: "upper", tracking: 0.04 },
+  playful: { family: "Fredoka", weight: 700, kb: 15, package: "fredoka", titleCase: "none", tracking: 0 },
+  cosy: { family: "Baloo 2", weight: 700, kb: 18, package: "baloo-2", titleCase: "none", tracking: 0 },
+  eerie: { family: "Cinzel", weight: 700, kb: 14, package: "cinzel", titleCase: "none", tracking: 0.03 },
+  heroic: { family: "Oswald", weight: 700, kb: 12, package: "oswald", titleCase: "upper", tracking: 0.03 },
+  mechanical: { family: "Chakra Petch", weight: 700, kb: 9, package: "chakra-petch", titleCase: "upper", tracking: 0.06 },
+};
+export const FONT_BUDGET_KB = 60; // display + body per game; the whole build budget is 1536 KB gzip
+
+// Type scale in design units (the game canvas is 1280 x 720). Nothing the player must read goes below 24.
+export const TYPE_SCALE = { title: 88, heading: 52, button: 40, body: 30, caption: 24, legal: 20 };
+export const MIN_TAP_TARGET = 88; // design units, from the project's tap-target rule
+
+// ---- Shape language ------------------------------------------------------------------
+// radius: button corner radius. panel: panel corner radius. outline: stroke width on text and objects (0 = none).
+// lip: darker band along the bottom of a button (a toy-like edge). shadow: hard drop shadow offset in design units.
+// object: corner rounding of game objects as a fraction of their shorter side (0 = square, 0.5 = pill or circle).
+export const SHAPES = {
+  calm: { radius: 44, panel: 36, outline: 0, lip: 0, shadow: 0, object: 0.4 },
+  tense: { radius: 8, panel: 10, outline: 3, lip: 0, shadow: 6, object: 0.1 },
+  playful: { radius: 28, panel: 32, outline: 5, lip: 8, shadow: 0, object: 0.3 },
+  cosy: { radius: 24, panel: 30, outline: 0, lip: 6, shadow: 0, object: 0.35 },
+  eerie: { radius: 12, panel: 14, outline: 2, lip: 0, shadow: 0, object: 0.15 },
+  heroic: { radius: 16, panel: 18, outline: 4, lip: 6, shadow: 4, object: 0.2 },
+  mechanical: { radius: 4, panel: 4, outline: 2, lip: 0, shadow: 0, object: 0.05 },
+};
+
 // ---- Materials: colours for the game's own objects ------------------------------------
 // Objects are coloured by what they are made of, not by position on the colour wheel. Each material has a
 // canonical hue and chroma. At derive time the hue is pulled 15% toward the theme's seed hue (so materials
@@ -226,6 +260,9 @@ export function deriveTheme(brief) {
     onPrimary: pickOn(primary),
     secondary,
     accent,
+    // Type and shape come from the mood alone (colour comes from setting, mood, mode and energy).
+    font: { display: FONTS[brief.mood], body: BODY_FONT, scale: TYPE_SCALE, kb: FONTS[brief.mood].kb + BODY_FONT.kb },
+    shape: { ...SHAPES[brief.mood], buttonHeight: MIN_TAP_TARGET },
     // Object colours by material. materials has every material; entities is the four this game uses.
     materials: Object.fromEntries(Object.keys(MATERIALS).map((n) => [n, materialColour(n, seed, brief.energy, dark, bg)])),
     entityNames: brief.materials ?? SETTING_MATERIALS[brief.setting],
@@ -285,5 +322,19 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "
     if (minD < 0.07 || worst < 3) { bad++; console.log(setting.padEnd(9), mode.padEnd(5), "closest " + pair + " " + minD.toFixed(3) + (minD < 0.07 ? " TOO CLOSE" : "") + " | contrast " + worst.toFixed(1) + (worst < 3 ? " FAIL" : "")); }
   }
   console.log(bad === 0 ? "all 28 combinations pass" : bad + " of 28 combinations have a problem");
+  console.log("");
+  console.log("Type and shape per mood (font budget " + FONT_BUDGET_KB + " KB per game, tap target at least " + MIN_TAP_TARGET + ", text at least " + TYPE_SCALE.caption + "):");
+  let typeBad = 0;
+  for (const mood of Object.keys(MOODS)) {
+    const f = FONTS[mood], sh = SHAPES[mood], kb = f.kb + BODY_FONT.kb;
+    const problems = [];
+    if (kb > FONT_BUDGET_KB) problems.push("fonts " + kb + " KB over budget");
+    if (!f || !sh) problems.push("missing font or shape");
+    if (Math.min(TYPE_SCALE.title, TYPE_SCALE.heading, TYPE_SCALE.button, TYPE_SCALE.body, TYPE_SCALE.caption) < 24) problems.push("text under 24");
+    if (sh.radius * 2 > MIN_TAP_TARGET + 0.001) problems.push("radius larger than half the button height");
+    if (problems.length) typeBad++;
+    console.log(mood.padEnd(11), (f.family + " " + f.weight).padEnd(22), (kb + " KB").padEnd(7), "radius " + String(sh.radius).padEnd(3), "outline " + sh.outline, "lip " + sh.lip, "shadow " + sh.shadow, problems.join("; "));
+  }
+  console.log(typeBad === 0 ? "all 7 moods pass" : typeBad + " moods have a problem");
   console.log("done");
 }
