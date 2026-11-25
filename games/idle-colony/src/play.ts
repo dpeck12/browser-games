@@ -514,7 +514,7 @@ export class PlayScene extends Scene {
       .fill(0xffc95c);
     // Progress line toward the first launch: percent mined (with a decimal while small) and a time left at the current rate.
     const rate = ratePerSecond(s);
-    const eta = rate > 0 && rockLeft(s) > 0 ? `  ·  about ${formatDuration(rockLeft(s) / rate)} to launch at this rate` : "";
+    const eta = rate > 0 && rockLeft(s) > 0 ? `  Â·  about ${formatDuration(rockLeft(s) / rate)} to launch at this rate` : "";
     setText(this.rockText, canLaunch(s) ? "Rock mined out: launch!" : `Rock ${formatPercent(frac)} mined${eta}`);
 
     this.drawGoals();
