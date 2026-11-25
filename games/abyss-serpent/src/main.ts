@@ -1,6 +1,7 @@
-import { Game, GameAudio } from "@bg/core";
+import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import { theme } from "./theme";
 import type { Dir, SerpentState } from "./sim/serpent";
 
 // Abyss Serpent. Plan: docs/plan-itch-third-set.md
@@ -8,7 +9,7 @@ import type { Dir, SerpentState } from "./sim/serpent";
 const parent = document.getElementById("app");
 if (!parent) throw new Error("#app element missing");
 
-const game = new Game({ id: "abyss-serpent", parent, background: "#04121c", fit: "expand", orientation: "landscape" });
+const game = new Game({ id: "abyss-serpent", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape" });
 const audio = new GameAudio(game.storage);
 // Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
 void audio.loadSample("eat", "./sfx/eat.ogg");
@@ -36,6 +37,7 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("autopilot")
   autopilot = chooseDir;
 }
 
+await loadThemeFonts(theme);
 await portal.init();
 // Point saves at the portal's backend before the scene reads them.
 game.useSaveBackend(portal.saveBackend());
