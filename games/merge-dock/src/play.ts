@@ -1,6 +1,7 @@
 import { FixedStep, MuteButton, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
+import { shouldOfferReward, shouldShowMidgame } from "./ad-flow";
 import { DAYS } from "./days";
 import { addBonusCoins, loadProgress, recordLoss, recordPlay, recordWin, saveProgress, type Progress } from "./progress";
 import { DockView, inShipZone, slotAt } from "./render";
@@ -49,6 +50,10 @@ export class PlayScene extends Scene {
   /** Coins from the day just finished, for the rewarded double. */
   private lastCoins = 0;
   private rewardUsed = false;
+  /** Rewarded offer shown already this session (once per session, per the CrazyGames checklist). */
+  private rewardOffered = false;
+  /** The rewarded button was tapped at this day end: no midgame ad in the same break. */
+  private rewardAttempted = false;
   private pressOnPause = false;
   private pressOnMute = false;
   /** Day-end win screen: the rewarded offer is shown alone; Next day (the ad break) comes after. */
@@ -62,7 +67,7 @@ export class PlayScene extends Scene {
   private readonly shipText = new Text({ text: "", style: style(24, { fill: "#fff6e0", stroke: { color: "#3a2410", width: 4 } }) });
   private readonly coinText = new Text({ text: "", style: style(30, { fill: "#ffe066", stroke: { color: "#3a2410", width: 5 } }) });
   private readonly pauseButton = new Graphics();
-  private readonly pauseRect = { x: W - 76, y: 16, w: 58, h: 58 };
+  private readonly pauseRect = { x: W - 100, y: 8, w: 88, h: 88 };
   private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#3a2410", width: 6 }, align: "center" }) });
 
   private readonly overlay = new Container();
@@ -87,13 +92,14 @@ export class PlayScene extends Scene {
     super(game);
     this.progress = loadProgress(game.storage);
     this.dayIndex = clampDay(startDay ?? this.progress.unlocked);
-    this.mute = new MuteButton(audio);
+    this.mute = new MuteButton(audio, 88);
     this.primary = makeButton("", 340, 84, "#3fbf6a");
     this.secondary = makeButton("", 400, 70, "#2b8fc4");
     this.prevDay = makeButton("<", 70, 70, "#8a5a32");
     this.nextDay = makeButton(">", 70, 70, "#8a5a32");
     this.buildHud();
-    this.root.addChild(this.view.root, this.hud, this.overlay);
+    // Mute sits above the overlay so it works on the title, pause and day-end screens.
+    this.root.addChild(this.view.root, this.hud, this.overlay, this.mute.root);
   }
 
   override enter(): void {
@@ -121,8 +127,8 @@ export class PlayScene extends Scene {
     // A new press (pointer or key) starts clean; only a pointer press can land on a button.
     if (input.pressed) this.pressOnPause = this.pressOnMute = false;
     if (input.pointerPressed) {
-      this.pressOnPause = hit(this.pauseRect, p);
-      this.pressOnMute = this.hud.visible && this.mute.contains(p);
+      this.pressOnPause = this.hud.visible && hit(this.pauseRect, p);
+      this.pressOnMute = this.mute.contains(p);
       if (this.pressOnMute) this.mute.toggle();
     }
     if (input.wasPressed("KeyM")) this.mute.toggle();
@@ -290,6 +296,7 @@ export class PlayScene extends Scene {
     const day = DAYS[this.dayIndex]!;
     const s = this.state;
     this.rewardUsed = false;
+    this.rewardAttempted = false;
     this.lastCoins = s.coins;
     if (s.status === "won") {
       const best = recordWin(this.progress, day.id, this.dayIndex, DAYS.length, s.coins);
@@ -298,9 +305,10 @@ export class PlayScene extends Scene {
         last ? "Harbour done!" : "Day clear!",
         `${day.name}: all ${s.orders.length} ships sailed full.\n+${s.coins} coins${best ? " · best yet" : ""}`,
       );
-      this.rewardStage = s.coins > 0;
+      this.rewardStage = shouldOfferReward({ coins: s.coins, offeredThisSession: this.rewardOffered });
       if (this.rewardStage) {
-        // Rewarded offer alone first; "Next day" (which fires the midgame ad) only appears afterwards.
+        // Rewarded offer alone first, once per session; the Next day button only appears afterwards.
+        this.rewardOffered = true;
         this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.66, this.portal.hasAds);
         this.setButton(this.primary, "No thanks", W / 2, H * 0.82);
       } else {
@@ -336,16 +344,31 @@ export class PlayScene extends Scene {
   private async continueAfterDay(): Promise<void> {
     this.mode = "busy";
     const won = this.state.status === "won";
-    // Midgame ad only after a win; never after a loss.
-    const gated = won ? await this.portal.commercialBreak() : false;
     if (won) this.dayIndex = this.dayIndex + 1 >= DAYS.length ? 0 : this.dayIndex + 1;
+    // The next day loads under the overlay and the midgame ad is part of that transition (a
+    // natural break). Skipped after a loss and whenever the rewarded button was tapped in this break.
+    this.loadDay(this.dayIndex);
+    let gated = false;
+    if (shouldShowMidgame({ won, rewardedAttemptedThisBreak: this.rewardAttempted })) {
+      try {
+        gated = await this.portal.commercialBreak();
+      } catch {
+        gated = false; // an ad failure never blocks play
+      }
+    }
     this.toReady(gated);
   }
 
   private async claimReward(): Promise<void> {
     if (this.rewardUsed) return;
     this.mode = "busy";
-    const granted = await this.portal.rewardedBreak();
+    this.rewardAttempted = true;
+    let granted = false;
+    try {
+      granted = await this.portal.rewardedBreak();
+    } catch {
+      granted = false;
+    }
     if (granted) {
       this.rewardUsed = true;
       addBonusCoins(this.progress, DAYS[this.dayIndex]!.id, this.lastCoins);
@@ -379,18 +402,18 @@ export class PlayScene extends Scene {
     this.dayText.position.set(24, 20);
     this.shipText.position.set(24, 60);
     this.coinText.anchor.set(1, 0);
-    this.coinText.position.set(W - 172, 26);
-    this.mute.place(W - 156, 20);
+    this.coinText.position.set(W - 218, 26);
+    this.mute.place(W - 200, 8);
     this.hint.anchor.set(0.5);
     this.hint.position.set(W / 2 + 140, H - 44);
     const b = this.pauseRect;
     this.pauseButton
-      .roundRect(b.x, b.y, b.w, b.h, 12)
+      .roundRect(b.x, b.y, b.w, b.h, 18)
       .fill({ color: "#000000", alpha: 0.3 })
-      .rect(b.x + 18, b.y + 15, 8, 28)
-      .rect(b.x + 32, b.y + 15, 8, 28)
+      .rect(b.x + 27, b.y + 22, 12, 44)
+      .rect(b.x + 49, b.y + 22, 12, 44)
       .fill("#ffffff");
-    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.mute.root, this.hint);
+    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hint);
 
     this.overlayDim.rect(0, 0, W, H).fill({ color: "#10283a", alpha: 0.78 });
     this.overlayTitle.anchor.set(0.5);
