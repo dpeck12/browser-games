@@ -50,6 +50,13 @@ export interface DayConfig {
   tideSeconds: number;
   /** Crates on the dock at the start of the day. */
   startCrates: number[];
+  /** Coin multiplier for everything delivered this day (Rush and the daily harbour pay more). Default 1. */
+  coinMult?: number;
+  /**
+   * Rush mode for this day: how much shorter the tide and the gap between crates get when the
+   * player picks Rush after clearing the day. Tuned with the fast bot in `modes.test.ts`.
+   */
+  rush?: { tide: number; interval: number };
   /** Harbour (0 = Fishers' Quay, 1 = Tea Wharf): sets the look, and the cargo lines it handles. */
   harbour?: number;
   /** Fog: seconds a newly arrived crate stays hidden and unusable. */

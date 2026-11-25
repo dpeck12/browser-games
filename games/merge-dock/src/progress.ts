@@ -1,4 +1,5 @@
 import type { SafeStorage } from "@bg/core";
+import { dayNumber } from "./date";
 import type { LossReason } from "./sim/dock";
 import { NO_UPGRADES, type Upgrades } from "./sim/types";
 
@@ -10,6 +11,16 @@ export interface Progress {
   coins: number;
   /** Coins spent on dock upgrades in total. */
   spent: number;
+  /** Best coins in Rush mode, by base day id. */
+  bestRush: Record<string, number>;
+  /** Rush mode switched on (only takes effect on days already cleared). */
+  rushOn: boolean;
+  /** Daily harbour: coins won by date (YYYY-MM-DD), newest 30 days only. */
+  dailyDone: Record<string, number>;
+  /** Days in a row the daily harbour was cleared, as of `dailyLast`. */
+  dailyStreak: number;
+  /** Date of the last cleared daily harbour, or "". */
+  dailyLast: string;
   /** Dock upgrade levels bought. */
   upgrades: Upgrades;
   /** Best coins in one go, by day id. */
@@ -30,6 +41,12 @@ export function loadProgress(storage: SafeStorage): Progress {
   return {
     unlocked: typeof p.unlocked === "number" ? p.unlocked : 0,
     coins: typeof p.coins === "number" ? p.coins : 0,
+    // Added with Rush and the daily harbour: older saves have none.
+    bestRush: p.bestRush ?? {},
+    rushOn: p.rushOn === true,
+    dailyDone: p.dailyDone ?? {},
+    dailyStreak: typeof p.dailyStreak === "number" ? p.dailyStreak : 0,
+    dailyLast: typeof p.dailyLast === "string" ? p.dailyLast : "",
     // Added with the dock upgrades: older saves have none.
     spent: typeof p.spent === "number" ? p.spent : 0,
     upgrades: validUpgrades(p.upgrades),
@@ -65,6 +82,54 @@ export function recordWin(p: Progress, dayId: string, dayIndex: number, dayCount
   const best = coins > (p.bestCoins[dayId] ?? 0);
   if (best) p.bestCoins[dayId] = coins;
   return best;
+}
+
+/** Rush needs the base day cleared at least once. */
+export function dayCleared(p: Progress, dayId: string): boolean {
+  return p.bestCoins[dayId] !== undefined;
+}
+
+/** A Rush win: banks the coins and keeps the best, without touching the base day's unlock or best. */
+export function recordRush(p: Progress, dayId: string, coins: number): boolean {
+  p.coins += coins;
+  const best = coins > (p.bestRush[dayId] ?? 0);
+  if (best) p.bestRush[dayId] = coins;
+  return best;
+}
+
+/** Streak bonus per day, capped at STREAK_CAP days. */
+export const DAILY_STREAK_STEP = 20;
+export const DAILY_STREAK_CAP = 7;
+const DAILY_KEEP = 30;
+
+export interface DailyWin {
+  /** Streak bonus coins on top of the day's coins (0 on a replay of the same date). */
+  bonus: number;
+  streak: number;
+  /** True if this date had not been cleared before. */
+  first: boolean;
+}
+
+/** A daily harbour win: banks coins and, on the first clear of a date, the streak bonus. */
+export function recordDailyWin(p: Progress, key: string, coins: number): DailyWin {
+  const first = p.dailyDone[key] === undefined;
+  p.dailyDone[key] = Math.max(p.dailyDone[key] ?? 0, coins);
+  let bonus = 0;
+  if (first) {
+    p.dailyStreak = p.dailyLast !== "" && dayNumber(key) - dayNumber(p.dailyLast) === 1 ? p.dailyStreak + 1 : 1;
+    if (key > p.dailyLast) p.dailyLast = key;
+    bonus = DAILY_STREAK_STEP * Math.min(p.dailyStreak, DAILY_STREAK_CAP);
+    const keys = Object.keys(p.dailyDone).sort();
+    for (const k of keys.slice(0, Math.max(0, keys.length - DAILY_KEEP))) delete p.dailyDone[k];
+  }
+  p.coins += coins + bonus;
+  return { bonus, streak: p.dailyStreak, first };
+}
+
+/** Streak to show today: alive if the last clear was today or yesterday. */
+export function liveDailyStreak(p: Progress, today: string): number {
+  if (p.dailyLast === "") return 0;
+  return dayNumber(today) - dayNumber(p.dailyLast) <= 1 ? p.dailyStreak : 0;
 }
 
 /** The rewarded "double today's coins": adds the day's coins again. */

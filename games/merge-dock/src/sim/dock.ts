@@ -327,10 +327,11 @@ export function deliver(s: DayState, slot: number): boolean {
   const tier = s.slots[slot]!;
   ship.needs[tier]!--;
   s.slots[slot] = 0;
-  s.coins += tierUnits(tierOf(tier)) * TUNING.coinsPerUnit;
+  const mult = s.day.coinMult ?? 1;
+  s.coins += Math.round(tierUnits(tierOf(tier)) * TUNING.coinsPerUnit * mult);
   s.events.push({ type: "deliver", slot, tier });
   if (ship.needs.every((n) => n === 0)) {
-    s.coins += Math.ceil(ship.tide) * TUNING.tideBonusPerSecond;
+    s.coins += Math.round(Math.ceil(ship.tide) * TUNING.tideBonusPerSecond * mult);
     s.ship = null;
     s.shipsDone++;
     s.events.push({ type: "ship-sail", happy: true });
