@@ -4,8 +4,8 @@ import { TUNING, initialBoard, isSolved } from "./sim/board";
 import { replay, solve } from "./sim/solver";
 
 describe("levels", () => {
-  it("has 20 levels with unique ids", () => {
-    expect(LEVELS).toHaveLength(20);
+  it("has 40 levels with unique ids", () => {
+    expect(LEVELS).toHaveLength(40);
     expect(new Set(LEVELS.map((l) => l.id)).size).toBe(LEVELS.length);
   });
 
@@ -39,5 +39,23 @@ describe("levels", () => {
         return { id: lv.id, par: lv.par, minMoves: r.minMoves, states: r.states, branching: +r.branching.toFixed(1) };
       }),
     );
+  });
+});
+
+describe("levels 21-40", () => {
+  const late = LEVELS.slice(20);
+  it("are hard but short: proved par 6 to 10, at most 3 loose tiles, solver search small enough for the in-game hint", () => {
+    for (const lv of late) {
+      const r = solve(lv);
+      expect(r.minMoves, lv.id).toBeGreaterThanOrEqual(6);
+      expect(r.minMoves, lv.id).toBeLessThanOrEqual(10);
+      expect(r.states, lv.id).toBeLessThanOrEqual(60_000);
+      expect(lv.pieces.filter((p) => p.mobility === "loose").length, lv.id).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("introduce colour filters", () => {
+    expect(late.some((lv) => lv.filters.length > 0)).toBe(true);
+    expect(LEVELS.slice(0, 20).every((lv) => lv.filters.length === 0)).toBe(true);
   });
 });

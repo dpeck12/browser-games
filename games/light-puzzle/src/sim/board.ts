@@ -56,6 +56,7 @@ export function isFreeCell(level: Level, board: Board, x: number, y: number): bo
   if (!inBounds(level, x, y) || level.walls[y * level.width + x]) return false;
   if (level.sources.some((s) => s.x === x && s.y === y)) return false;
   if (level.lanterns.some((l) => l.x === x && l.y === y)) return false;
+  if (level.filters.some((f) => f.x === x && f.y === y)) return false;
   return !board.some((p) => p.x === x && p.y === y);
 }
 
@@ -114,9 +115,11 @@ export function trace(level: Level, board: Board): TraceResult {
   const solid = new Uint8Array(n);
   const lanternAt = new Int16Array(n).fill(-1);
   const pieceIdx = new Int16Array(n).fill(-1);
+  const filterAt = new Int8Array(n).fill(-1);
   level.walls.forEach((wall, i) => wall && (solid[i] = 1));
   for (const s of level.sources) solid[s.y * w + s.x] = 1;
   level.lanterns.forEach((l, i) => (lanternAt[l.y * w + l.x] = i));
+  level.filters.forEach((f, i) => (filterAt[f.y * w + f.x] = i));
   board.forEach((p, i) => (pieceIdx[p.y * w + p.x] = i));
 
   const segs = new Map<string, Segment>();
@@ -153,6 +156,12 @@ export function trace(level: Level, board: Board): TraceResult {
         const li = lanternAt[ni]!;
         if (li >= 0) {
           received[li]! |= bit;
+          continue;
+        }
+        const fi = filterAt[ni]!;
+        if (fi >= 0) {
+          // Tinted glass: lets the primary through if it is part of its colour, else absorbs it.
+          if (level.filters[fi]!.color & bit) stack.push([nx, ny, d]);
           continue;
         }
         const pi = pieceIdx[ni]!;

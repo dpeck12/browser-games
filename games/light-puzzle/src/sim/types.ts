@@ -30,6 +30,13 @@ export interface Lantern {
   color: Color;
 }
 
+/** Tinted glass: a beam passes straight through only the primaries in `color`; the rest are absorbed. */
+export interface Filter {
+  x: number;
+  y: number;
+  color: Color;
+}
+
 export interface PieceDef {
   kind: PieceKind;
   mobility: Mobility;
@@ -47,6 +54,8 @@ export interface Level {
   walls: boolean[];
   sources: Source[];
   lanterns: Lantern[];
+  /** Fixed colour filters; pieces cannot be dropped on them. */
+  filters: Filter[];
   /** Pieces in their starting positions. Board states are parallel to this array. */
   pieces: PieceDef[];
   /** Fewest moves to solve, as proved by the solver (checked in tests). */

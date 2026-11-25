@@ -19,7 +19,7 @@ export interface SolveResult {
  * a loose piece on a new cell. Used by tests (every shipped level must be
  * solvable at its par) and by the in-game hint.
  */
-export function solve(level: Level, start: Board = initialBoard(level)): SolveResult {
+export function solve(level: Level, start: Board = initialBoard(level), maxStates: number = TUNING.maxSolverStates): SolveResult {
   const startKey = boardKey(start);
   if (isSolved(level, start)) return { solvable: true, minMoves: 0, path: [], states: 1, branching: 0 };
 
@@ -28,7 +28,7 @@ export function solve(level: Level, start: Board = initialBoard(level)): SolveRe
   let explored = 0;
   let movesSeen = 0;
 
-  while (frontier.length && parent.size < TUNING.maxSolverStates) {
+  while (frontier.length && parent.size < maxStates) {
     const next: Board[] = [];
     for (const board of frontier) {
       const key = boardKey(board);

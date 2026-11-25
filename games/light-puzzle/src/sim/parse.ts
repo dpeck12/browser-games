@@ -7,6 +7,7 @@ import type { Color, Dir, Level, Mobility, PieceDef, Rot } from "./types";
  *   .      floor               #      wall
  *   R>     source: colour (R G B Y M C W) then direction (> v < ^)
  *   Lr     lantern: L then colour (r g b y m c w)
+ *   Fr     colour filter: F then colour; only that colour passes straight through
  *   /  \   mirror that turns          /! \!  bolted mirror     /+ \+  loose mirror
  *   s/ s\  splitter that turns        s/! s\!  bolted          s/+ s\+  loose
  *
@@ -51,6 +52,7 @@ export function parseLevel(t: LevelText): Level {
     walls: new Array<boolean>(width * height).fill(false),
     sources: [],
     lanterns: [],
+    filters: [],
     pieces: [],
     par: t.par,
     tip: t.tip,
@@ -65,6 +67,11 @@ export function parseLevel(t: LevelText): Level {
       if (tok === ".") return;
       if (tok === "#") {
         level.walls[y * width + x] = true;
+        return;
+      }
+      if (tok[0] === "F" && tok.length === 2) {
+        const color = COLORS[tok.slice(1)] ?? bad();
+        level.filters.push({ x, y, color });
         return;
       }
       if (tok[0] === "L") {

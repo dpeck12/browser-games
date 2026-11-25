@@ -139,3 +139,23 @@ describe("solve", () => {
     expect(solve(l, turned).minMoves).toBe(1);
   });
 });
+
+describe("colour filters", () => {
+  it("passes only its own colour through, so a yellow beam turns red behind Fr", () => {
+    const l = lv("Y> Fr Lr");
+    expect(l.filters).toEqual([{ x: 1, y: 0, color: RED }]);
+    expect(trace(l, initialBoard(l)).solved).toBe(true);
+    const wrong = lv("Y> Fr Ly");
+    expect(trace(wrong, initialBoard(wrong)).solved).toBe(false);
+  });
+
+  it("absorbs a beam that has none of its colour", () => {
+    const l = lv("B> Fr Lb");
+    expect(trace(l, initialBoard(l)).received).toEqual([0]);
+  });
+
+  it("is not a free cell for loose pieces", () => {
+    const l = lv("R> Fr s/+ Lr");
+    expect(legalMoves(l, initialBoard(l)).some((m) => m.kind === "move" && m.x === 1)).toBe(false);
+  });
+});

@@ -148,6 +148,16 @@ export class BoardView {
     const g = this.things.clear();
     const s = this.cell;
 
+    for (const f of this.level.filters) {
+      const { x, y } = this.centre(f.x, f.y);
+      const col = COLOR_HEX[f.color]!;
+      g.roundRect(x - s * 0.4, y - s * 0.4, s * 0.8, s * 0.8, s * 0.1).fill({ color: col, alpha: 0.22 });
+      g.roundRect(x - s * 0.4, y - s * 0.4, s * 0.8, s * 0.8, s * 0.1).stroke({ color: col, width: 3, alpha: 0.9 });
+      g.moveTo(x - s * 0.4, y).lineTo(x + s * 0.4, y).stroke({ color: col, width: 2, alpha: 0.6 });
+      g.moveTo(x, y - s * 0.4).lineTo(x, y + s * 0.4).stroke({ color: col, width: 2, alpha: 0.6 });
+      drawSymbols(g, x, y, f.color, f.color, s * 0.4, true, col);
+    }
+
     for (const src of this.level.sources) {
       const { x, y } = this.centre(src.x, src.y);
       g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, s * 0.14).fill("#0d1620");
@@ -238,6 +248,7 @@ function targetAngle(rot: 0 | 1): number {
 function isEmpty(level: Level, board: Board, x: number, y: number): boolean {
   if (level.walls[y * level.width + x]) return false;
   if (level.sources.some((s) => s.x === x && s.y === y) || level.lanterns.some((l) => l.x === x && l.y === y)) return false;
+  if (level.filters.some((f) => f.x === x && f.y === y)) return false;
   return !board.some((p) => p.x === x && p.y === y);
 }
 

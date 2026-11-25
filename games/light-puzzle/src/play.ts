@@ -77,7 +77,7 @@ export class PlayScene extends Scene {
 
   private readonly selectTitle = new Text({ text: "Choose a level", style: style(48) });
   private readonly selectBack = new Button("", 64, 64, "#2a4a6e", "back");
-  private readonly levelButtons: Button[] = LEVELS.map((_, i) => new Button(String(i + 1), 132, 96, "#2a4a6e", "none", 40));
+  private readonly levelButtons: Button[] = LEVELS.map((_, i) => new Button(String(i + 1), 100, 92, "#2a4a6e", "none", 36));
   private readonly levelMarks = new Graphics();
 
   private readonly levelText = new Text({ text: "", style: style(30) });
@@ -600,11 +600,11 @@ export class PlayScene extends Scene {
 
     this.selectTitle.position.set(w / 2, 36);
     this.selectBack.place(24, 24);
-    const cols = 5;
-    const bw = 132;
-    const bh = 96;
-    const gx = 28;
-    const gy = 28;
+    const cols = 10; // 40 levels fit as 10 x 4 under the 720 px stage height
+    const bw = 100;
+    const bh = 92;
+    const gx = 16;
+    const gy = 24;
     const x0 = w / 2 - (cols * bw + (cols - 1) * gx) / 2;
     this.levelButtons.forEach((b, i) => b.place(x0 + (i % cols) * (bw + gx), 140 + Math.floor(i / cols) * (bh + gy)));
 
