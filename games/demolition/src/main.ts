@@ -1,6 +1,7 @@
-import { Game } from "@bg/core";
+import { Game, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import { theme } from "./theme";
 
 const parent = document.getElementById("app");
 if (!parent) throw new Error("#app element missing");
@@ -12,7 +13,7 @@ if (import.meta.env.DEV) {
   if (level) startLevel = Number(level) - 1;
 }
 
-const game = new Game({ id: "topple-crew", parent, background: "#8ecae6", fit: "expand", orientation: "landscape", actionKeys: [] });
+const game = new Game({ id: "topple-crew", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape", actionKeys: [] });
 const portal = createPortal({
   onAdStart: () => (game.paused = true),
   onAdEnd: () => (game.paused = false),
@@ -21,6 +22,7 @@ const portal = createPortal({
 // Load the portal SDK in parallel; enable play once it's ready (see Gust).
 const portalReady = portal.init();
 await game.start();
+await loadThemeFonts(theme);
 const scene = new PlayScene(game, portal, startLevel);
 await game.scenes.switchTo(scene);
 await portalReady;

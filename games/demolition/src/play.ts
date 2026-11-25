@@ -1,9 +1,10 @@
-import { Scene, type Game, type TapTarget } from "@bg/core";
+import { Button, Scene, bodyStyle, darken, displayStyle, drawPanel, themeCase, type Game, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
-import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
+import { Container, Graphics, Text } from "pixi.js";
 import { LEVELS } from "./levels";
 import { PPM, SiteView } from "./render";
 import { Demolition, GROUND_Y, type Result } from "./sim/world";
+import { theme } from "./theme";
 
 /**
  * plan      place charges (drag from the tray), then tap Detonate
@@ -16,15 +17,6 @@ type Mode = "plan" | "fuse" | "blast" | "results" | "paused" | "busy";
 
 const FUSE_S = 0.6;
 const PICK_RADIUS_M = 0.6;
-const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
-const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
-  fill: "#ffffff",
-  fontFamily: FONT,
-  fontSize: size,
-  fontWeight: "800",
-  stroke: { color: "#3a2a1a", width: 5 },
-  ...extra,
-});
 
 interface Progress {
   unlocked: number;
@@ -56,10 +48,10 @@ export class PlayScene extends Scene {
 
   private readonly hud = new Container();
   private readonly ui = new Graphics();
-  private readonly title = new Text({ text: "", style: style(28) });
-  private readonly goal = new Text({ text: "", style: style(20, { fontWeight: "600" }) });
-  private readonly hint = new Text({ text: "", style: style(26, { fontWeight: "700" }) });
-  private readonly detonateText = new Text({ text: "Detonate!", style: style(28) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, 32, { fill: theme.colors.text }) });
+  private readonly goal = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: theme.colors.textMuted }) });
+  private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: theme.colors.text }) });
+  private readonly detonateText = new Text({ text: themeCase(theme, "Detonate!"), style: displayStyle(theme, theme.scale.button, { fill: theme.colors.onPrimary }) });
   private readonly panel = new Container();
   private pauseRect: Rect = { x: 0, y: 8, w: 88, h: 88 };
   private trayRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
@@ -78,9 +70,9 @@ export class PlayScene extends Scene {
     super(game);
     this.progress = game.storage.get<Progress>("progress-v1", { unlocked: 0, stars: {} });
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
-    this.view = new SiteView(game.designHeight);
-    this.title.position.set(24, 16);
-    this.goal.position.set(24, 54);
+    this.view = new SiteView(game.designHeight, theme);
+    this.title.position.set(24, 14);
+    this.goal.position.set(24, 58);
     this.hint.anchor.set(0.5);
     this.detonateText.anchor.set(0.5);
     this.hud.addChild(this.ui, this.title, this.goal, this.hint, this.detonateText);
@@ -105,10 +97,10 @@ export class PlayScene extends Scene {
     const h = this.game.designHeight;
     this.view.setViewWidth(w);
     this.pauseRect = { x: w - 100, y: 8, w: 88, h: 88 };
-    this.trayRect = { x: 24, y: h - 108, w: 240, h: 88 };
-    this.detonateRect = { x: w - 244, y: h - 108, w: 220, h: 88 };
-    this.detonateText.position.set(this.detonateRect.x + 110, this.detonateRect.y + 44);
-    this.hint.position.set(w / 2, 120);
+    this.trayRect = { x: 24, y: h - 118, w: 240, h: 88 };
+    this.detonateRect = { x: w - 284, y: h - 118, w: 260, h: 88 };
+    this.detonateText.position.set(this.detonateRect.x + 130, this.detonateRect.y + 44);
+    this.hint.position.set(w / 2, 130);
     if (this.mode === "results") this.showResults();
     if (this.mode === "paused") this.showPaused();
   }
@@ -222,7 +214,7 @@ export class PlayScene extends Scene {
     this.started = false;
     this.panel.removeChildren();
     this.buttons = [];
-    this.title.text = `${this.levelIndex + 1}/${LEVELS.length} · ${lv.name}`;
+    this.title.text = themeCase(theme, `${this.levelIndex + 1}/${LEVELS.length} · ${lv.name}`);
     this.goal.text = `Drop ${Math.round(lv.goal * 100)}% of the blocks on the target · don't hit the cottage`;
     this.setMode("plan");
   }
@@ -248,10 +240,15 @@ export class PlayScene extends Scene {
       r.cottageSafe ? "Cottage untouched ★" : "Cottage got a dent",
       r.chargesUsed < this.site.level.charges ? "Charges to spare ★" : `Used all ${r.chargesUsed} charges`,
     ];
-    this.openPanel(r.cleared ? `${"★".repeat(r.stars)}${"☆".repeat(3 - r.stars)}` : "Still standing!", lines.join("\n"));
+    this.openPanel(r.cleared ? `${"★".repeat(r.stars)}${"☆".repeat(3 - r.stars)}` : "Still standing!", lines.join("\n"), undefined, 560);
     const last = this.levelIndex === LEVELS.length - 1;
-    this.addButton(w / 2 - 230, 470, 200, 70, "Retry", () => void this.leaveResults(this.levelIndex));
-    if (r.cleared) this.addButton(w / 2 + 30, 470, 200, 70, last ? "Play again" : "Next", () => void this.leaveResults(last ? 0 : this.levelIndex + 1));
+    const cy = 470;
+    if (r.cleared) {
+      this.addButton(w / 2 - 170, cy, 300, "Retry", "secondary", () => void this.leaveResults(this.levelIndex));
+      this.addButton(w / 2 + 170, cy, 300, last ? "Play again" : "Next", "primary", () => void this.leaveResults(last ? 0 : this.levelIndex + 1));
+    } else {
+      this.addButton(w / 2, cy, 300, "Retry", "primary", () => void this.leaveResults(this.levelIndex));
+    }
   }
 
   private async leaveResults(next: number): Promise<void> {
@@ -272,7 +269,7 @@ export class PlayScene extends Scene {
   }
 
   private showPaused(): void {
-    this.openPanel("Paused", LEVELS[this.levelIndex]!.name, "Tap to resume");
+    this.openPanel("Paused", LEVELS[this.levelIndex]!.name, "Tap to resume", 340);
   }
 
   private async resume(): Promise<void> {
@@ -293,55 +290,63 @@ export class PlayScene extends Scene {
   private drawHud(): void {
     const g = this.ui.clear();
     const b = this.pauseRect;
-    g.roundRect(b.x, b.y, b.w, b.h, 18).fill({ color: "#000000", alpha: 0.3 }).rect(b.x + 28, b.y + 22, 12, 44).rect(b.x + 48, b.y + 22, 12, 44).fill("#ffffff");
+    const sh = theme.shape;
+    g.roundRect(b.x, b.y + sh.lip, b.w, b.h, sh.radius).fill(darken(theme.colors.surface, 0.3));
+    g.roundRect(b.x, b.y, b.w, b.h, sh.radius).fill(theme.colors.surface).stroke({ color: theme.colors.ink, width: sh.outline });
+    g.roundRect(b.x + 28, b.y + 22, 12, 44, 4).roundRect(b.x + 48, b.y + 22, 12, 44, 4).fill(theme.colors.ink);
     const planning = this.mode === "plan";
     this.detonateText.visible = planning;
     this.hint.visible = planning && this.charges.length === 0 && !this.dragging;
     this.hint.text = this.sdkReady ? "Drag a charge onto the tower" : "Loading…";
     if (!planning) return;
     const t = this.trayRect;
-    g.roundRect(t.x, t.y, t.w, t.h, 14).fill({ color: "#3a2a1a", alpha: 0.55 });
+    g.roundRect(t.x, t.y + sh.lip, t.w, t.h, sh.radius).fill(darken(theme.colors.surface, 0.3));
+    g.roundRect(t.x, t.y, t.w, t.h, sh.radius).fill(theme.colors.surface).stroke({ color: theme.colors.ink, width: sh.outline });
     const left = this.site.level.charges - this.charges.length - (this.dragging ? 1 : 0);
     for (let i = 0; i < this.site.level.charges; i++) {
       const x = t.x + 40 + i * 58;
       if (i < left) this.view.drawTrayCharge(g, x, t.y + t.h / 2 + 6);
-      else g.roundRect(x - 11, t.y + 22, 22, 28, 5).stroke({ color: "#ffffff", width: 2, alpha: 0.3 });
+      else g.roundRect(x - 12, t.y + 30, 24, 28, 7).stroke({ color: theme.colors.ink, width: 3, alpha: 0.35 });
     }
     const d = this.detonateRect;
     const ready = this.charges.length > 0;
-    g.roundRect(d.x, d.y, d.w, d.h, 14).fill(ready ? "#e63946" : "#6b5f57").stroke({ color: "#00000055", width: 3 });
-    this.detonateText.alpha = ready ? 0.85 + 0.15 * Math.sin(this.time * 6) : 0.5;
+    const fill = ready ? theme.colors.danger : theme.colors.textMuted;
+    g.roundRect(d.x, d.y + sh.lip, d.w, d.h, sh.radius).fill(darken(fill, 0.3));
+    g.roundRect(d.x, d.y, d.w, d.h, sh.radius).fill(fill).stroke({ color: theme.colors.ink, width: sh.outline });
+    this.detonateText.alpha = ready ? 0.9 + 0.1 * Math.sin(this.time * 6) : 0.85;
     if (this.hint.visible) this.hint.alpha = 0.7 + 0.3 * Math.sin(this.time * 4);
   }
 
-  private openPanel(title: string, body: string, prompt?: string): void {
+  private openPanel(title: string, body: string, prompt?: string, panelH = 520): void {
     this.panel.removeChildren();
     this.buttons = [];
     const w = this.game.viewWidth;
     const h = this.game.designHeight;
-    this.panel.addChild(new Graphics().rect(0, 0, w, h).fill({ color: "#1a120a", alpha: 0.7 }));
-    const t = new Text({ text: title, style: style(64, { fill: "#ffd166" }) });
+    const pw = 760;
+    const py = Math.round((h - panelH) / 2);
+    this.panel.addChild(new Graphics().rect(0, 0, w, h).fill({ color: theme.colors.overlay, alpha: 0.75 }));
+    this.panel.addChild(drawPanel(new Graphics(), theme, (w - pw) / 2, py, pw, panelH));
+    const t = new Text({ text: themeCase(theme, title), style: displayStyle(theme, theme.scale.heading, { fill: theme.colors.accent }) });
     t.anchor.set(0.5);
-    t.position.set(w / 2, 140);
-    const b = new Text({ text: body, style: style(26, { fontWeight: "600", align: "center" }) });
+    t.position.set(w / 2, py + 70);
+    const b = new Text({ text: body, style: bodyStyle(theme, theme.scale.body, { fill: theme.colors.text, align: "center", lineHeight: 42 }) });
     b.anchor.set(0.5, 0);
-    b.position.set(w / 2, 220);
+    b.position.set(w / 2, py + 130);
     this.panel.addChild(t, b);
     if (prompt) {
-      const pr = new Text({ text: prompt, style: style(34, { fill: "#ffd166" }) });
+      const pr = new Text({ text: prompt, style: displayStyle(theme, theme.scale.button, { fill: theme.colors.primary }) });
       pr.anchor.set(0.5);
-      pr.position.set(w / 2, h * 0.72);
+      pr.position.set(w / 2, py + panelH - 75);
       this.panel.addChild(pr);
     }
   }
 
-  private addButton(x: number, y: number, w: number, h: number, label: string, onTap: () => void): void {
-    const g = new Graphics().roundRect(x, y, w, h, 14).fill("#e9783a").stroke({ color: "#00000055", width: 3 });
-    const t = new Text({ text: label, style: style(30) });
-    t.anchor.set(0.5);
-    t.position.set(x + w / 2, y + h / 2);
-    this.panel.addChild(g, t);
-    this.buttons.push({ x, y, w, h, onTap, label });
+  private addButton(cx: number, y: number, w: number, label: string, kind: "primary" | "secondary", onTap: () => void): void {
+    const btn = new Button(theme, label, kind, w);
+    const h = theme.shape.buttonHeight;
+    btn.place(cx, y + h / 2);
+    this.panel.addChild(btn.root);
+    this.buttons.push({ x: cx - w / 2, y, w, h, onTap, label });
   }
 }
 
