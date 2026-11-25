@@ -25,6 +25,7 @@
     "dev:abyss-serpent": "npm run dev -w games/abyss-serpent",
     "dev:blast-chain": "npm run dev -w games/blast-chain",
     "dev:block-spin": "npm run dev -w games/block-spin",
+    "dev:hold-still": "npm run dev -w games/hold-still",
     "build": "npm run build --workspaces --if-present",
     "build:display": "npm run build --workspaces --if-present -- --outDir dist-display --emptyOutDir",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
