@@ -1,6 +1,7 @@
-import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { MuteButton, Particles, Rng, Scene, Shake, hashSeed, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
+import { ACHIEVEMENTS, awardNew } from "./achievements";
 import { formatDuration, formatNumber } from "./format";
 import { currentGoal, formatPercent, GOALS, isPurchaseMilestone, totalBuildings, visibleGoals } from "./goals";
 import { loadColony, saveColony } from "./progress";
@@ -8,18 +9,26 @@ import { ColonyView, drawRocket, ROCK, style } from "./render";
 import {
   advance,
   BUILDINGS,
+  UPGRADES,
   buy,
+  buyUpgrade,
   canAfford,
+  canAffordUpgrade,
   canLaunch,
+  collectVein,
   costOf,
   launch,
   launchMultiplier,
+  metalPerSecond,
   mine,
   offlineSeconds,
   ratePerSecond,
   rockCapacity,
   rockLeft,
+  stepEvent,
   tap,
+  upgradeBought,
+  type ColonyEvent,
   type ColonyState,
 } from "./sim/economy";
 
@@ -30,12 +39,13 @@ import {
  * playing   colony screen active: gameplayStart has been sent
  * paused    pause overlay; tap to resume
  * launch    the rock is mined out and the colony has launched; tap for the new rock
+ * upgrades  the metal upgrades and achievements screen
  * busy      waiting on an ad; ignores input
  *
  * The economy keeps running in every mode (it is wall-clock idle time), except
  * while an ad has the whole game paused.
  */
-type Mode = "title" | "welcome" | "ready" | "playing" | "paused" | "launch" | "busy";
+type Mode = "title" | "welcome" | "ready" | "playing" | "paused" | "launch" | "upgrades" | "busy";
 
 const SAVE_EVERY_S = 10;
 /** Shorter absences than this are credited silently, without the welcome screen. */
@@ -64,6 +74,27 @@ export class PlayScene extends Scene {
   private hiddenAt: number | null = null;
 
   private readonly view = new ColonyView();
+  /** Random source for ore events (live play only). */
+  private readonly rng = new Rng(hashSeed(`colony-events-${Date.now()}`));
+  private readonly metalText = new Text({ text: "", style: style(22, { fill: "#c9f0ff", fontWeight: "600" }) });
+  private readonly eventText = new Text({ text: "", style: style(28, { stroke: { color: "#1b1026", width: 6 } }) });
+  private readonly upgradesRect: Button = { x: 24, y: 612, w: 170, h: 88 };
+  private readonly upgradesLabel = new Text({ text: "Upgrades", style: style(26) });
+  // Upgrades and awards screen.
+  private readonly upg = new Container();
+  private readonly upgGfx = new Graphics();
+  private readonly upgTitle = new Text({ text: "Colony upgrades", style: style(54) });
+  private readonly upgMetal = new Text({ text: "", style: style(32, { fill: "#c9f0ff" }) });
+  private readonly upgRows = UPGRADES.map(() => ({
+    name: new Text({ text: "", style: style(30) }),
+    desc: new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) }),
+    cost: new Text({ text: "", style: style(30, { fill: "#c9f0ff" }) }),
+  }));
+  private readonly upgRects: Button[] = UPGRADES.map((_, i) => ({ x: 40, y: 124 + i * 98, w: 740, h: 88 }));
+  private readonly upgBack: Button = { x: 40, y: 624, w: 260, h: 88 };
+  private readonly upgBackText = new Text({ text: "Back", style: style(32) });
+  private readonly awardTitle = new Text({ text: "", style: style(30, { fill: "#ffd36b" }) });
+  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: style(19, { fontWeight: "600", lineHeight: 22 }) }));
   private readonly hud = new Container();
   private readonly oreText = new Text({ text: "", style: style(52) });
   private readonly rateText = new Text({ text: "", style: style(24, { fill: "#d8c8ff", fontWeight: "500" }) });
@@ -170,6 +201,11 @@ export class PlayScene extends Scene {
       out.push({ ...this.pauseRect, label: "pause" });
       this.shopRects.forEach((r, i) => out.push({ ...r, label: `shop ${i + 1}` }));
       out.push({ ...this.launchRect, label: "launch" });
+      out.push({ ...this.upgradesRect, label: "upgrades" });
+    }
+    if (this.mode === "upgrades") {
+      this.upgRects.forEach((r, i) => out.push({ ...r, label: `upgrade ${i + 1}` }));
+      out.push({ ...this.upgBack, label: "back" });
     }
     if (this.mode === "title" || this.mode === "welcome") out.push({ ...this.rectA, label: this.buttonAText.text });
     if (this.mode === "welcome") out.push({ ...this.rectB, label: this.buttonBText.text });
@@ -193,6 +229,11 @@ export class PlayScene extends Scene {
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (click !== null && inside(click, this.pauseRect));
 
     if (this.mode !== "launch") advance(this.state, dt * this.speed);
+    // Ore events happen only in live play, never while paused, away or on the upgrades screen.
+    if (this.mode === "playing") {
+      const started = stepEvent(this.state, dt, this.rng);
+      if (started) this.onEventStart(started);
+    }
 
     switch (this.mode) {
       case "title":
@@ -224,6 +265,11 @@ export class PlayScene extends Scene {
         if (click || pausePressed || space) this.startPlaying();
         break;
 
+      case "upgrades":
+        if (pausePressed || (click && inside(click, this.upgBack))) this.closeUpgrades();
+        else if (click) this.handleUpgradesClick(click);
+        break;
+
       case "launch":
         if (click || space) void this.toNewRock();
         break;
@@ -236,6 +282,8 @@ export class PlayScene extends Scene {
     if (this.saveTimer >= SAVE_EVERY_S && this.mode !== "title") this.save();
 
     this.view.draw(this.state, this.time, dt, this.mode === "playing" || this.mode === "ready");
+    this.view.drawEvent(this.mode === "playing" || this.mode === "upgrades" ? this.state.event : null, this.time);
+    this.checkAchievements();
     this.fx.update(dt);
     this.shake.update(dt);
     this.shake.apply(this.view.root);
@@ -319,6 +367,23 @@ export class PlayScene extends Scene {
   }
 
   private handlePlayClick(p: { x: number; y: number }): void {
+    if (inside(p, this.upgradesRect)) {
+      this.openUpgrades();
+      return;
+    }
+    // A vein sits on the rock, so it is checked before a plain rock tap.
+    const ev = this.state.event;
+    if (ev?.kind === "vein") {
+      const vx = ROCK.x + Math.cos(ev.angle) * ROCK.r * 0.78;
+      const vy = ROCK.y + Math.sin(ev.angle) * ROCK.r * 0.78;
+      if ((p.x - vx) ** 2 + (p.y - vy) ** 2 <= 56 * 56) {
+        const got = collectVein(this.state);
+        this.sfx("buy", "coin", 0.7);
+        this.view.tapAt(vx, vy, `+${formatNumber(got)}`);
+        this.celebrate(`Ore vein! +${formatNumber(got)}`, 0.4, 24);
+        return;
+      }
+    }
     const dx = p.x - ROCK.x;
     const dy = p.y - ROCK.y;
     if (dx * dx + dy * dy <= ROCK.r * ROCK.r * 1.1) {
@@ -341,6 +406,79 @@ export class PlayScene extends Scene {
     this.view.tapAt(x, y, got > 0 ? `+${formatNumber(got)}` : "Mined out!");
     if (got > 0) this.fx.burst(x, y, { count: 6, colors: ORE_COLORS, speed: [70, 230], spread: Math.PI * 1.1, angle: -Math.PI / 2, life: [0.25, 0.5], size: [2.5, 5], gravity: 520 });
     this.shake.add(0.2);
+  }
+
+  private onEventStart(ev: ColonyEvent): void {
+    this.audio.play(ev.kind === "vein" ? "coin" : "win", { volume: 0.4 });
+    this.shake.add(0.25);
+  }
+
+  /** Awards any achievement now earned, with a toast; many at once (an older save) are summed up. */
+  private checkAchievements(): void {
+    if (this.mode === "title" || this.mode === "busy") return;
+    const fresh = awardNew(this.state);
+    if (fresh.length === 0) return;
+    if (this.mode === "playing" || this.mode === "ready") {
+      this.celebrate(fresh.length === 1 ? `Achievement: ${fresh[0]!.name}` : `${fresh.length} achievements unlocked`, 0.3, 16);
+      this.audio.play("coin");
+    }
+    this.save();
+  }
+
+  // --- upgrades and achievements screen ---------------------------------
+
+  private openUpgrades(): void {
+    this.mode = "upgrades";
+    this.upg.visible = true;
+  }
+
+  private closeUpgrades(): void {
+    this.upg.visible = false;
+    this.mode = "playing";
+  }
+
+  private handleUpgradesClick(p: { x: number; y: number }): void {
+    for (let i = 0; i < this.upgRects.length; i++) {
+      if (!inside(p, this.upgRects[i]!)) continue;
+      if (buyUpgrade(this.state, i)) {
+        this.sfx("buy", "click", 0.6);
+        this.save();
+      } else if (!upgradeBought(this.state, i)) this.sfx("nobuy", "lose", 0.5);
+      return;
+    }
+  }
+
+  private drawUpgrades(): void {
+    const s = this.state;
+    const g = this.upgGfx.clear();
+    g.rect(0, 0, 1280, 720).fill({ color: 0x0c0614, alpha: 0.92 });
+    setText(this.upgMetal, `Metal ${formatNumber(s.metal)}  ·  +${formatNumber(metalPerSecond(s))}/s`);
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
+    UPGRADES.forEach((u, i) => {
+      const r = this.upgRects[i]!;
+      const bought = upgradeBought(s, i);
+      const ok = canAffordUpgrade(s, i);
+      g.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: bought ? 0x1f4a3a : ok ? 0x3b2a55 : 0x221a30, alpha: 0.95 });
+      if (ok) g.roundRect(r.x, r.y, r.w, r.h, 18).stroke({ color: 0xffd36b, width: 3 + pulse * 2 });
+      const t = this.upgRows[i]!;
+      setText(t.name, u.name);
+      setText(t.desc, u.desc);
+      setText(t.cost, bought ? "Bought" : `${formatNumber(u.cost)} metal`);
+      t.name.alpha = t.desc.alpha = t.cost.alpha = bought || ok ? 1 : 0.6;
+    });
+    const b = this.upgBack;
+    g.roundRect(b.x, b.y, b.w, b.h, 20).fill({ color: 0xc9a7ff, alpha: 0.9 });
+    // Achievements, on the right.
+    const earned = s.achievements.length;
+    setText(this.awardTitle, `Achievements ${earned}/${ACHIEVEMENTS.length}`);
+    g.roundRect(810, 112, 440, 600, 18).fill({ color: 0x221a30, alpha: 0.9 });
+    ACHIEVEMENTS.forEach((a, i) => {
+      const done = s.achievements.includes(a.id);
+      const t = this.awardTexts[i]!;
+      setText(t, `${done ? "✓" : "·"} ${a.name}\n   ${a.desc}`);
+      t.alpha = done ? 1 : 0.5;
+      t.style.fill = done ? "#9dffb8" : "#ffffff";
+    });
   }
 
   private onBought(i: number): void {
@@ -452,7 +590,36 @@ export class PlayScene extends Scene {
       t.anchor.set(0, 0.5);
       t.position.set(GOAL_CHIP.x + i * (GOAL_CHIP.w + GOAL_CHIP.gap) + 14, GOAL_CHIP.y + GOAL_CHIP.h / 2 - 4);
     });
-    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.rockText, this.pauseButton, this.hint, this.goalToast);
+    this.metalText.position.set(42, 114);
+    this.eventText.anchor.set(0.5);
+    this.eventText.position.set(ROCK.x, 172);
+    this.upgradesLabel.anchor.set(0.5);
+    this.upgradesLabel.position.set(this.upgradesRect.x + this.upgradesRect.w / 2, this.upgradesRect.y + this.upgradesRect.h / 2);
+    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesLabel);
+
+    // Upgrades and achievements screen (hidden until opened; above the HUD, below the mute button).
+    this.upgTitle.position.set(40, 28);
+    this.upgMetal.anchor.set(1, 0);
+    this.upgMetal.position.set(790, 40);
+    this.awardTitle.position.set(830, 122);
+    this.upgBackText.anchor.set(0.5);
+    this.upgBackText.position.set(this.upgBack.x + this.upgBack.w / 2, this.upgBack.y + this.upgBack.h / 2);
+    this.upg.addChild(this.upgGfx, this.upgTitle, this.upgMetal, this.awardTitle);
+    this.upgRows.forEach((t, i) => {
+      const r = this.upgRects[i]!;
+      t.name.position.set(r.x + 22, r.y + 10);
+      t.desc.position.set(r.x + 22, r.y + 52);
+      t.cost.anchor.set(1, 0.5);
+      t.cost.position.set(r.x + r.w - 22, r.y + r.h / 2);
+      this.upg.addChild(t.name, t.desc, t.cost);
+    });
+    this.awardTexts.forEach((t, i) => {
+      t.position.set(830, 160 + i * 45);
+      this.upg.addChild(t);
+    });
+    this.upg.addChild(this.upgBackText);
+    this.upg.visible = false;
+    this.hud.addChild(this.upg);
     // Mute is added to the scene root (above the overlay) in the constructor; 12 px gap from pause.
     this.mute.place(this.pauseRect.x - BUTTON - 12, this.pauseRect.y);
     for (const rect of this.shopRects) {
@@ -529,9 +696,24 @@ export class PlayScene extends Scene {
     const eta = rate > 0 && rockLeft(s) > 0 ? `  ·  about ${formatDuration(rockLeft(s) / rate)} to launch at this rate` : "";
     setText(this.rockText, canLaunch(s) ? "Rock mined out: launch!" : `Rock ${formatPercent(frac)} mined${eta}`);
 
+    // Metal (shown once there is any), the running event and the Upgrades button with a badge when something is affordable.
+    setText(this.metalText, s.metalTotal > 0 || (s.counts[BUILDINGS.findIndex((b) => b.id === "smelter")] ?? 0) > 0 ? `Metal ${formatNumber(s.metal)}  ·  +${formatNumber(metalPerSecond(s))}/s` : "");
+    const ev = s.event;
+    const evLabel = !ev ? "" : ev.kind === "vein" ? "Ore vein! Tap the glow" : ev.kind === "meteors" ? `Meteor shower! Taps pay more · ${Math.ceil(ev.left)}s` : `Power surge! Ore x2 · ${Math.ceil(ev.left)}s`;
+    setText(this.eventText, this.mode === "playing" ? evLabel : "");
+    this.eventText.style.fill = ev?.kind === "vein" ? "#ffd36b" : ev?.kind === "meteors" ? "#ffb27a" : "#7fe3ff";
+    const upgAffordable = UPGRADES.some((_, i) => canAffordUpgrade(s, i));
+    setText(this.upgradesLabel, upgAffordable ? "Upgrades!" : "Upgrades");
+    this.upgradesLabel.visible = this.mode === "playing" || this.mode === "ready";
+    if (this.mode === "upgrades") this.drawUpgrades();
+
     this.drawGoals();
 
     const g = this.shop.clear();
+    if (this.mode === "playing" || this.mode === "ready") {
+      g.roundRect(this.upgradesRect.x, this.upgradesRect.y, this.upgradesRect.w, this.upgradesRect.h, 18).fill({ color: upgAffordable ? 0x3b2a55 : 0x221a30, alpha: 0.92 });
+      if (upgAffordable) g.roundRect(this.upgradesRect.x, this.upgradesRect.y, this.upgradesRect.w, this.upgradesRect.h, 18).stroke({ color: 0xffd36b, width: 3 });
+    }
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
     BUILDINGS.forEach((b, i) => {
       const r = this.shopRects[i]!;

@@ -1,4 +1,4 @@
-import { BUILDINGS, advance, buy, canLaunch, costOf, launchMultiplier, ratePerSecond, tap, tapValue, type ColonyState } from "./economy";
+import { BUILDINGS, UPGRADES, advance, buy, buyUpgrade, canLaunch, costOf, launchMultiplier, ratePerSecond, tap, tapValue, type ColonyState } from "./economy";
 
 /**
  * Simulated player for pacing tests: taps at a steady pace and always buys
@@ -12,6 +12,8 @@ export interface SimOptions {
   step: number;
   /** Give up after this many seconds. */
   maxSeconds: number;
+  /** Also buy upgrades with metal as soon as they are affordable (cheapest first). Off by default, so the base pacing tests are unchanged. */
+  upgrades: boolean;
 }
 
 export interface SimResult {
@@ -23,6 +25,8 @@ export interface SimResult {
   longestWait: number;
   /** Time of each purchase. */
   purchases: { t: number; index: number }[];
+  /** Time each upgrade was bought, by upgrade index (Infinity if never). Empty unless `upgrades` is on. */
+  upgradeTimes: number[];
 }
 
 /**
@@ -47,7 +51,8 @@ export function bestValue(s: ColonyState, income: number): number {
 }
 
 export function simulate(s: ColonyState, opts: Partial<SimOptions> = {}): SimResult {
-  const { tapsPerSecond = 3, step = 0.1, maxSeconds = 3 * 3600 } = opts;
+  const { tapsPerSecond = 3, step = 0.1, maxSeconds = 3 * 3600, upgrades = false } = opts;
+  const upgradeTimes = UPGRADES.map(() => Infinity);
   const purchases: { t: number; index: number }[] = [];
   let t = 0;
   let tapDebt = 0;
@@ -62,6 +67,7 @@ export function simulate(s: ColonyState, opts: Partial<SimOptions> = {}): SimRes
     }
     advance(s, step);
     t += step;
+    if (upgrades) for (let u = 0; u < UPGRADES.length; u++) if (buyUpgrade(s, u)) upgradeTimes[u] = t;
     for (;;) {
       const i = bestValue(s, ratePerSecond(s) + tapsPerSecond * tapValue(s));
       if (!buy(s, i)) break;
@@ -71,5 +77,5 @@ export function simulate(s: ColonyState, opts: Partial<SimOptions> = {}): SimRes
       if (i === 0 && firstDrone === Infinity) firstDrone = t;
     }
   }
-  return { firstDrone, launchAt: canLaunch(s) ? t : Infinity, longestWait, purchases };
+  return { firstDrone, launchAt: canLaunch(s) ? t : Infinity, longestWait, purchases, upgradeTimes };
 }

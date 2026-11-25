@@ -1,5 +1,6 @@
 import type { SafeStorage } from "@bg/core";
-import { BUILDINGS, newColony, type ColonyState } from "./sim/economy";
+import { ACHIEVEMENTS } from "./achievements";
+import { BUILDINGS, UPGRADES, newColony, type ColonyState } from "./sim/economy";
 
 /**
  * Saves. One key, one JSON object with a version number. Every older version
@@ -7,15 +8,16 @@ import { BUILDINGS, newColony, type ColonyState } from "./sim/economy";
  *
  *   v1  milestone 1: { v: 1, ore, counts: { [id]: n }, lastSeen }
  *   v2  adds the rock (mined), launches and lifetime stats
+ *   v3  adds metal, upgrades, veins tapped and achievements
  *
  * Building counts are keyed by id, so reordering or adding buildings never
  * shifts a saved count onto the wrong building.
  */
 export const SAVE_KEY = "colony";
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
-export interface SaveV2 {
-  v: 2;
+export interface SaveV3 {
+  v: 3;
   ore: number;
   mined: number;
   counts: Record<string, number>;
@@ -24,6 +26,13 @@ export interface SaveV2 {
   taps: number;
   /** Wall clock (ms) when the game last ran, for offline earnings. */
   lastSeen: number;
+  metal: number;
+  metalTotal: number;
+  /** Bought upgrades by id (1 = bought). Keyed by id so adding or reordering upgrades is safe. */
+  upgrades: Record<string, number>;
+  veins: number;
+  /** Ids of earned achievements. */
+  achievements: string[];
 }
 
 export interface Loaded {
@@ -32,7 +41,7 @@ export interface Loaded {
   lastSeen: number | null;
 }
 
-export function toSave(s: ColonyState, nowMs: number): SaveV2 {
+export function toSave(s: ColonyState, nowMs: number): SaveV3 {
   const counts: Record<string, number> = {};
   BUILDINGS.forEach((b, i) => (counts[b.id] = s.counts[i] ?? 0));
   return {
@@ -44,6 +53,11 @@ export function toSave(s: ColonyState, nowMs: number): SaveV2 {
     totalMined: s.totalMined,
     taps: s.taps,
     lastSeen: nowMs,
+    metal: s.metal,
+    metalTotal: s.metalTotal,
+    upgrades: Object.fromEntries(UPGRADES.map((u, i) => [u.id, s.upgrades[i] ?? 0])),
+    veins: s.veins,
+    achievements: [...s.achievements],
   };
 }
 
@@ -60,6 +74,14 @@ export function fromSave(raw: unknown): Loaded {
   // v1 had no rock: count what it held as mined from the first rock.
   state.mined = r.v === 1 ? state.ore : num(r.mined);
   state.totalMined = Math.max(num(r.totalMined), state.mined);
+  // v3 fields: older saves have none, so they start with no metal, upgrades or achievements.
+  state.metal = num(r.metal);
+  state.metalTotal = Math.max(num(r.metalTotal), state.metal);
+  const ups = (r.upgrades && typeof r.upgrades === "object" ? r.upgrades : {}) as Record<string, unknown>;
+  state.upgrades = UPGRADES.map((u) => (num(ups[u.id]) > 0 ? 1 : 0));
+  state.veins = Math.floor(num(r.veins));
+  const known = new Set(ACHIEVEMENTS.map((a) => a.id));
+  state.achievements = Array.isArray(r.achievements) ? [...new Set(r.achievements.filter((id): id is string => typeof id === "string" && known.has(id)))] : [];
   const lastSeen = typeof r.lastSeen === "number" && Number.isFinite(r.lastSeen) ? r.lastSeen : null;
   return { state, lastSeen };
 }

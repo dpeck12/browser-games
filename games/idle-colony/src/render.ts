@@ -1,5 +1,5 @@
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
-import { rockCapacity, type ColonyState } from "./sim/economy";
+import { rockCapacity, type ColonyEvent, type ColonyState } from "./sim/economy";
 
 /**
  * The colony view: a lumpy rock that fills up with buildings and drones as
@@ -47,6 +47,7 @@ export class ColonyView {
   private readonly buildings = new Graphics();
   private readonly drones = new Graphics();
   private readonly glow = new Graphics();
+  private readonly eventGfx = new Graphics();
   private readonly popLayer = new Container();
   private readonly pops: Pop[] = [];
   private builtKey = "";
@@ -64,7 +65,7 @@ export class ColonyView {
     this.drawRock();
     this.rock.position.set(ROCK.x, ROCK.y);
     this.rock.addChild(this.glow, this.rockBody, this.buildings, this.drones);
-    this.root.addChild(this.stars, this.rock, this.popLayer);
+    this.root.addChild(this.stars, this.rock, this.eventGfx, this.popLayer);
   }
 
   /** Called on a tap on the rock: a little squash and a "+N" pop. */
@@ -84,6 +85,32 @@ export class ColonyView {
     pop.text.visible = true;
     pop.life = 1;
     pop.vy = -90;
+  }
+
+  /** Draws the ore event: a glowing vein to tap on the rock, or a pulsing ring for a meteor shower or a surge. */
+  drawEvent(ev: ColonyEvent | null, time: number): void {
+    const g = this.eventGfx.clear();
+    if (!ev) return;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 8);
+    if (ev.kind === "vein") {
+      const x = ROCK.x + Math.cos(ev.angle) * ROCK.r * 0.78;
+      const y = ROCK.y + Math.sin(ev.angle) * ROCK.r * 0.78;
+      const fade = Math.min(1, ev.left / 2);
+      g.circle(x, y, 48 + pulse * 10).fill({ color: 0xffd36b, alpha: 0.2 * fade });
+      g.circle(x, y, 30).fill({ color: 0xffd36b, alpha: 0.95 * fade }).stroke({ color: 0xffffff, width: 4, alpha: fade });
+      g.poly([x, y - 16, x + 11, y, x, y + 16, x - 11, y]).fill({ color: 0xfff7d0, alpha: fade });
+      return;
+    }
+    const color = ev.kind === "meteors" ? 0xff8a4c : 0x7fe3ff;
+    g.circle(ROCK.x, ROCK.y, ROCK.r + 16 + pulse * 6).stroke({ color, width: 7, alpha: 0.35 + 0.35 * pulse });
+    if (ev.kind === "meteors") {
+      // A few streaks falling past the rock.
+      for (let i = 0; i < 6; i++) {
+        const x = ROCK.x - 260 + ((i * 97 + time * 220) % 520);
+        const y = ROCK.y - 300 + ((i * 131 + time * 380) % 560);
+        g.moveTo(x, y).lineTo(x - 26, y - 44).stroke({ color: 0xffb27a, width: 4, alpha: 0.7 });
+      }
+    }
   }
 
   draw(s: ColonyState, time: number, dt: number, canTap: boolean): void {
