@@ -1,0 +1,187 @@
+// Draft theme derivation for docs/design-system.md (section 3 and 4).
+// Usage: node scripts/design/derive-theme.mjs            -> prints example themes and checks
+//        import { deriveTheme, contrast } from "./derive-theme.mjs"
+// Colours are computed in OKLCH and written out as sRGB hex. No dependencies.
+
+// ---- Seed table (the part to tune) -------------------------------------------------
+// Hue angles are OKLCH degrees: red 25, orange 55, yellow 95, green 145, teal 190, cyan 215, blue 255, violet 300, pink 350.
+// Each setting has a background hue (seed) and an action hue (used for the main button and the player).
+// The action hue is chosen by hand to sit well against the seed, not computed, because a computed one gave
+// off-theme results (a purple button on a farm game).
+export const SETTINGS = {
+  space: { seed: 270, action: 70 }, // night sky, stars, orbits: indigo with amber
+  sea: { seed: 225, action: 40 }, // sea, harbour, rivers: deep blue with coral
+  sky: { seed: 240, action: 90 }, // daytime sky, air, kites: blue with sun yellow
+  forest: { seed: 150, action: 55 }, // forest, farm, garden: green with terracotta
+  desert: { seed: 75, action: 235 }, // sand, canyon, dust: sand with sky blue
+  fire: { seed: 35, action: 200 }, // forge, volcano, lava: ember with cyan
+  ice: { seed: 215, action: 30 }, // snow, ice, frost: pale blue with warm red
+  candy: { seed: 345, action: 190 }, // toys, sweets, party: pink with teal
+  ruins: { seed: 295, action: 95 }, // castles, dusk, ghosts: violet with gold
+  neon: { seed: 325, action: 195 }, // city at night, arcade: magenta with cyan
+  workshop: { seed: 60, action: 250 }, // machines, building sites, scrapyards: tan with blue
+  cosy: { seed: 50, action: 160 }, // kitchens, shops, bakeries: warm with green
+  swamp: { seed: 140, action: 80 }, // bog, spooky wood: murky green with yellow
+  abstract: null, // puzzle with no setting: both hues come from the mood table
+};
+
+// Mood sets the background: lightness (dark mode, light mode), chroma, and a hue nudge.
+export const MOODS = {
+  calm: { dark: 0.2, light: 0.93, chroma: 0.03, nudge: 0, abstract: { seed: 200, action: 20 } },
+  tense: { dark: 0.16, light: 0.88, chroma: 0.05, nudge: 0, abstract: { seed: 20, action: 100 } },
+  playful: { dark: 0.27, light: 0.9, chroma: 0.07, nudge: 0, abstract: { seed: 300, action: 130 } },
+  cosy: { dark: 0.22, light: 0.92, chroma: 0.05, nudge: -10, abstract: { seed: 55, action: 175 } },
+  eerie: { dark: 0.17, light: 0.85, chroma: 0.06, nudge: 8, abstract: { seed: 285, action: 120 } },
+  heroic: { dark: 0.24, light: 0.9, chroma: 0.07, nudge: 0, abstract: { seed: 255, action: 60 } },
+  mechanical: { dark: 0.19, light: 0.9, chroma: 0.02, nudge: 5, abstract: { seed: 245, action: 30 } },
+};
+
+// Energy sets how strong the action colours are.
+export const ENERGY = {
+  low: { chroma: 0.1 },
+  medium: { chroma: 0.15 },
+  high: { chroma: 0.2 },
+};
+
+// ---- Colour maths (OKLCH <-> sRGB) --------------------------------------------------
+const toRad = (d) => (d * Math.PI) / 180;
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+function oklchToLinear(L, C, Hdeg) {
+  const a = C * Math.cos(toRad(Hdeg));
+  const b = C * Math.sin(toRad(Hdeg));
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ ** 3, m = m_ ** 3, s = s_ ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+const inGamut = (rgb) => rgb.every((v) => v >= -0.0001 && v <= 1.0001);
+const encode = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+
+/** OKLCH to hex. If the colour is outside sRGB, chroma is reduced until it fits. */
+export function oklch(L, C, H) {
+  let c = C;
+  let rgb = oklchToLinear(L, c, H);
+  while (!inGamut(rgb) && c > 0) {
+    c = Math.max(0, c - 0.002);
+    rgb = oklchToLinear(L, c, H);
+  }
+  return "#" + rgb.map((v) => Math.round(clamp01(encode(clamp01(v))) * 255).toString(16).padStart(2, "0")).join("");
+}
+
+function hexToLinear(hex) {
+  return [1, 3, 5].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+}
+export function hexToOklab(hex) {
+  const [r, g, b] = hexToLinear(hex);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+/** Distance between two colours in OKLab (about 0.02 is a just-noticeable difference). */
+export function distance(hexA, hexB) {
+  const a = hexToOklab(hexA), b = hexToOklab(hexB);
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+/** WCAG contrast ratio. */
+export function contrast(fg, bg) {
+  const lum = (h) => { const [r, g, b] = hexToLinear(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const x = lum(fg), y = lum(bg);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+// ---- Derivation ---------------------------------------------------------------------
+const wrap = (h) => ((h % 360) + 360) % 360;
+
+/** brief: { setting, mood, mode: "dark" | "light", energy: "low" | "medium" | "high" } */
+export function deriveTheme(brief) {
+  const mood = MOODS[brief.mood];
+  const energy = ENERGY[brief.energy];
+  if (!mood || !energy) throw new Error(`Unknown mood or energy in ${JSON.stringify(brief)}`);
+  const dark = brief.mode === "dark";
+  const hues = SETTINGS[brief.setting] ?? mood.abstract;
+  const seed = wrap(hues.seed + mood.nudge);
+
+  const bgL = dark ? mood.dark : mood.light;
+  const step = dark ? 0.07 : -0.06; // surface sits a step toward the text colour
+  const text = dark ? oklch(0.96, 0.015, seed) : oklch(0.2, 0.03, seed);
+  const bg = oklch(bgL, mood.chroma, seed);
+
+  // Action colours: primary uses the setting's action hue; accent sits 160 degrees from it; secondary 45 degrees.
+  // Light mode uses darker action colours so a white label reaches 4.5:1.
+  const primaryHue = wrap(hues.action);
+  const accentHue = wrap(primaryHue + 160);
+  const secondaryHue = wrap(primaryHue + 45);
+  const actionL = dark ? 0.78 : 0.5;
+  const primary = oklch(actionL, energy.chroma, primaryHue);
+  const accent = oklch(dark ? 0.86 : 0.45, Math.min(0.2, energy.chroma + 0.02), accentHue);
+  const secondary = oklch(actionL, energy.chroma * 0.9, secondaryHue);
+
+  // Label colour on action buttons: whichever of dark bg or white-ish text contrasts more.
+  const pickOn = (fill) => (contrast(bg, fill) >= contrast("#ffffff", fill) ? bg : "#ffffff");
+
+  return {
+    brief,
+    seedHue: Math.round(seed),
+    bg,
+    surface: oklch(bgL + step, mood.chroma, seed),
+    overlay: oklch(Math.max(0.05, bgL * 0.45), mood.chroma, seed), // use at alpha 0.75
+    text,
+    textMuted: oklch(dark ? 0.78 : 0.42, 0.03, seed),
+    primary,
+    onPrimary: pickOn(primary),
+    secondary,
+    accent,
+    positive: oklch(actionL, 0.16, 145),
+    danger: oklch(dark ? 0.7 : 0.58, 0.19, 25),
+  };
+}
+
+// ---- Example run --------------------------------------------------------------------
+const EXAMPLES = [
+  ["Moonlit Fang", { setting: "ruins", mood: "eerie", mode: "dark", energy: "medium" }],
+  ["Abyss Serpent", { setting: "sea", mood: "tense", mode: "dark", energy: "high" }],
+  ["Perfect Drop", { setting: "abstract", mood: "playful", mode: "dark", energy: "high" }],
+  ["Sprout Empire", { setting: "forest", mood: "cosy", mode: "light", energy: "low" }],
+  ["Wet Paint", { setting: "candy", mood: "playful", mode: "light", energy: "medium" }],
+  ["Ringhop", { setting: "space", mood: "heroic", mode: "dark", energy: "medium" }],
+  ["Topple Crew", { setting: "workshop", mood: "playful", mode: "light", energy: "medium" }],
+  ["Beam Blend", { setting: "abstract", mood: "mechanical", mode: "dark", energy: "low" }],
+];
+
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").split("/").pop())) {
+  const themes = EXAMPLES.map(([name, brief]) => ({ name, ...deriveTheme(brief) }));
+  const roles = ["bg", "surface", "text", "textMuted", "primary", "onPrimary", "secondary", "accent", "positive", "danger"];
+  console.log("name".padEnd(14), "hue", roles.map((r) => r.padEnd(9)).join(" "));
+  for (const t of themes) console.log(t.name.padEnd(14), String(t.seedHue).padEnd(3), roles.map((r) => t[r].padEnd(9)).join(" "));
+
+  console.log("\nContrast (minimum 4.5; * = large title text, minimum 3):");
+  for (const t of themes) {
+    const pairs = [["text/bg", t.text, t.bg], ["text/surface", t.text, t.surface], ["muted/bg", t.textMuted, t.bg], ["muted/surface", t.textMuted, t.surface], ["onPrimary/primary", t.onPrimary, t.primary], ["accent/bg*", t.accent, t.bg]];
+    const res = pairs.map(([n, f, b]) => { const c = contrast(f, b); const min = n.startsWith("accent") ? 3 : 4.5; return `${n} ${c.toFixed(1)}${c < min ? " FAIL" : ""}`; });
+    console.log(t.name.padEnd(14), res.join(" | "));
+  }
+
+  console.log("\nPortfolio distinctness (bg and primary distance, OKLab; want > 0.08 on bg or > 0.12 on primary):");
+  let worst = Infinity;
+  for (let i = 0; i < themes.length; i++) for (let j = i + 1; j < themes.length; j++) {
+    const db = distance(themes[i].bg, themes[j].bg), dp = distance(themes[i].primary, themes[j].primary);
+    const flag = db <= 0.08 && dp <= 0.12 ? "  TOO SIMILAR" : "";
+    worst = Math.min(worst, Math.max(db / 0.08, dp / 0.12));
+    if (flag) console.log(`${themes[i].name} vs ${themes[j].name}: bg ${db.toFixed(3)}, primary ${dp.toFixed(3)}${flag}`);
+  }
+  console.log("done");
+}

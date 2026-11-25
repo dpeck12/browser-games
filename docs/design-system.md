@@ -25,10 +25,10 @@ Every game defines the same set of roles, once. Code, covers and agent-made art 
 | `overlay` | Pause and game-over dimmer | Derived: `bg` darkened, alpha 0.75. One rule, not ten tints |
 | `text` | Body text and titles | Near-white on dark `bg`, near-black on light `bg`, tinted slightly toward the seed hue |
 | `textMuted` | Hints, footer, secondary labels | `text` mixed 35% toward `bg` (must still pass contrast) |
-| `primary` | The one main call to action (Play), progress, the player | Chosen from the brief, hue at least 40 degrees from `bg` |
+| `primary` | The one main call to action (Play), progress, the player | Action hue of the setting, strength from energy (section 3) |
 | `onPrimary` | Label on a `primary` button | Whichever of `bg` or `text` passes contrast |
-| `accent` | Titles, score, highlights, rewards | Hue 120 to 180 degrees from `primary` |
-| `secondary` | Second button and secondary actions | `primary` hue shifted 30 to 60 degrees |
+| `accent` | Titles, score, highlights, rewards | `primary` hue plus 160 degrees |
+| `secondary` | Second button and secondary actions | `primary` hue plus 45 degrees |
 | `positive` | Success, gain, health | Fixed green family, lightness matched to the theme |
 | `danger` | Hazards, losing, damage | Fixed red family, lightness matched to the theme |
 | `entity1`..`entity4` | The game's own objects (units, tiles, pieces) | Up to four hues spread evenly around the seed, equal chroma and lightness so none dominates |
@@ -38,16 +38,73 @@ Notes:
 - `positive` and `danger` keep recognisable hues in every theme so meaning never depends on the seed, and the checks below also keep them distinguishable for colour-blind players (never rely on red versus green alone; pair with an icon or shape).
 - The colour space for the derivation is **OKLCH** (lightness, chroma, hue), because equal steps look equal. That is what makes "8 points lighter" and "hue 40 degrees away" meaningful and repeatable by a script or an agent.
 
-## 3. From brief to seed
+## 3. From brief to seed (draft seed table)
 
-The brief is four short answers per game:
+The brief is four short answers per game: **setting**, **mood**, **mode** (dark or light) and **energy** (low, medium, high). The tables below turn them into colours. They live in code in [scripts/design/derive-theme.mjs](../scripts/design/derive-theme.mjs), so an agent or a script applies the same mapping every time. Hue numbers are OKLCH degrees (red 25, orange 55, yellow 95, green 145, teal 190, cyan 215, blue 255, violet 300, pink 350).
 
-1. **Subject and setting** (for example "rooftops at night", "harbour at dawn", "toy construction site").
-2. **Mood** (one or two words from a fixed list: calm, tense, playful, cosy, eerie, heroic, mechanical).
-3. **Mode** (dark or light).
-4. **Energy** (low, medium, high), which sets how saturated `primary` and `accent` are.
+### Setting: background hue and action hue
 
-A lookup maps subject and mood to a **seed hue** and a **chroma band** (for example eerie plus night gives a blue-violet hue with low chroma `bg`, calm plus sea gives teal). The lookup is a table in the repo, so an agent applies the same mapping every time. The table is the part that needs the most design judgement and is the first thing to draft with you.
+The **seed hue** sets `bg`. The **action hue** sets `primary` (main button, the player). The action hue is chosen by hand, not computed: a computed one (split-complementary) gave off-theme results such as a purple button on a farm game.
+
+| Setting | Covers | Seed hue | Action hue | Reads as |
+|---|---|---|---|---|
+| space | night sky, stars, orbits | 270 | 70 | indigo with amber |
+| sea | sea, harbour, rivers | 225 | 40 | deep blue with coral |
+| sky | daytime sky, air, kites | 240 | 90 | blue with sun yellow |
+| forest | forest, farm, garden | 150 | 55 | green with terracotta |
+| desert | sand, canyon, dust | 75 | 235 | sand with sky blue |
+| fire | forge, volcano, lava | 35 | 200 | ember with cyan |
+| ice | snow, ice, frost | 215 | 30 | pale blue with warm red |
+| candy | toys, sweets, party | 345 | 190 | pink with teal |
+| ruins | castles, dusk, ghosts | 295 | 95 | violet with gold |
+| neon | city at night, arcade | 325 | 195 | magenta with cyan |
+| workshop | machines, building sites, scrapyards | 60 | 250 | tan with blue |
+| cosy | kitchens, shops, bakeries | 50 | 160 | warm with green |
+| swamp | bog, spooky wood | 140 | 80 | murky green with yellow |
+| abstract | puzzles with no setting | from mood | from mood | see mood table |
+
+### Mood: background lightness and chroma
+
+| Mood | `bg` lightness (dark / light) | `bg` chroma | Hue nudge | Abstract seed / action hue |
+|---|---|---|---|---|
+| calm | 0.20 / 0.93 | 0.03 | 0 | 200 / 20 |
+| tense | 0.16 / 0.88 | 0.05 | 0 | 20 / 100 |
+| playful | 0.27 / 0.90 | 0.07 | 0 | 300 / 130 |
+| cosy | 0.22 / 0.92 | 0.05 | -10 | 55 / 175 |
+| eerie | 0.17 / 0.85 | 0.06 | +8 | 285 / 120 |
+| heroic | 0.24 / 0.90 | 0.07 | 0 | 255 / 60 |
+| mechanical | 0.19 / 0.90 | 0.02 | +5 | 245 / 30 |
+
+### Energy: strength of the action colours
+
+| Energy | `primary` chroma |
+|---|---|
+| low | 0.10 |
+| medium | 0.15 |
+| high | 0.20 |
+
+`primary` lightness is fixed at 0.78 in dark mode and 0.50 in light mode (darker, so a white label passes contrast). `accent` sits 160 degrees from `primary`, `secondary` 45 degrees. Colours outside the sRGB range are pulled in by lowering chroma.
+
+### Test run: eight example briefs
+
+Run with `node scripts/design/derive-theme.mjs`. The briefs are my guesses at what each existing game would be called, not what they are today.
+
+| Brief | `bg` | `primary` | `accent` | `text` |
+|---|---|---|---|---|
+| Moonlit Fang: ruins, eerie, dark, medium | #150724 | #d6b529 | #b3d4ff | #f4f0fa |
+| Abyss Serpent: sea, tense, dark, high | #001017 | #fe9975 | #03edf7 | #e8f4f9 |
+| Perfect Drop: abstract, playful, dark, high | #2c1d43 | #8bcf23 | #d0c9ff | #f3f0fb |
+| Sprout Empire: forest, cosy, light, low | #d4edce | #8e5224 | #056070 | #0f190c |
+| Wet Paint: candy, playful, light, medium | #fecee8 | #02736e | #941862 | #201019 |
+| Ringhop: space, heroic, dark, medium | #131c40 | #f4a437 | #95dcff | #eef2fc |
+| Topple Crew: workshop, playful, light, medium | #ffd5b4 | #0465af | #873d02 | #201308 |
+| Beam Blend: abstract, mechanical, dark, low | #0d151c | #f19f91 | #60eae2 | #ebf3fc |
+
+**Results:**
+- **Contrast: every example passes.** Text on `bg` and `surface` is 12 to 17:1, muted text 5 to 10:1, the label on `primary` 5.7 to 9.7:1 and `accent` titles 5.7 to 13:1 (minimum 3:1 for large text).
+- **Distinctness: the check works, and it flags a real crowding problem.** Beam Blend collides with Abyss Serpent (`bg` distance 0.034, `primary` 0.037) and nearly with Ringhop. Dark, low-chroma backgrounds sit close together whatever the hue. Honest consequence: a dark navy game is the hardest look to keep distinct, which is exactly what the five template games show today. Options: allow at most a few dark backgrounds per hue family, or make new games light mode or high-chroma unless the brief justifies dark navy.
+- **Not yet checked:** how these look. The numbers pass, but nobody has seen a game rendered in one of these themes. The next test is to render a title screen and a play screen in two or three of them.
+
 
 ## 4. Automated checks (run per game, fail the build or a lint step)
 
@@ -68,7 +125,7 @@ A lookup maps subject and mood to a **seed hue** and a **chroma band** (for exam
 
 ## 6. Still to do
 
-1. **Seed table** (subject and mood to hue and chroma): draft with Dan.
+1. **Seed table:** first draft done (section 3, with a script). Needs Dan's review of the hue choices, and a rendered test in two or three themes.
 2. **Typography:** an allowed set of free-licence fonts per mood, bundled and checked against the 5 s load budget.
 3. **Shape language:** corner radius, outline weight, shadow and highlight rules per mood, so generated art matches the UI.
 4. **UI components:** shared `Button`, text style, panel and HUD in `packages/core`, reading from the theme.
