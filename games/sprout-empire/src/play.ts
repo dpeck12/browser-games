@@ -1,0 +1,283 @@
+import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text } from "pixi.js";
+import { advance, buy, canFestival, costOf, festival, harvestValue, newFarm, seasonGoal, tap, type Farm, type Kind } from "./sim/farm";
+import { Button, style } from "./ui";
+
+/**
+ * title     title screen with Play
+ * farm      the season: tap ready plots to harvest, buy from the shop
+ * paused    pause overlay; tap to resume
+ */
+type Mode = "title" | "farm" | "paused";
+
+const PLOT_COLS = 4;
+const PLOT_SIZE = 150;
+const PLOT_GAP = 22;
+const GRID_X = 70;
+const GRID_Y = 170;
+const SHOP_X = 880;
+const SHOP: { kind: Kind; label: string; color: string }[] = [
+  { kind: "plot", label: "Plot", color: "#8ee36b" },
+  { kind: "barn", label: "Barn", color: "#ffb86b" },
+  { kind: "sprinkler", label: "Sprinkler", color: "#6bd4ff" },
+  { kind: "market", label: "Market", color: "#d38bff" },
+];
+
+export class PlayScene extends Scene {
+  private mode: Mode = "title";
+  private sdkReady = false;
+  private farmTick = 0;
+  private farm: Farm;
+  private readonly grid = new Graphics();
+  private readonly hud = new Container();
+  private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
+  private readonly coinText = new Text({ text: "", style: style(44, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 6 } }) });
+  private readonly seasonText = new Text({ text: "", style: style(26, { fill: "#ffffff" }) });
+  private readonly rateText = new Text({ text: "", style: style(22, { fill: "#cfd8ff", fontWeight: "500" }) });
+  private readonly barBack = new Graphics();
+  private readonly barFill = new Graphics();
+  private readonly title = new Text({ text: "", style: style(64, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 8 } }) });
+  private readonly body = new Text({ text: "", style: style(28, { fontWeight: "500", align: "center", lineHeight: 40 }) });
+  private readonly playButton = new Button("Loading…", "#8ee36b", 320);
+  private readonly festivalButton = new Button("Festival", "#ffe36b", 320);
+  private readonly shopButtons = SHOP.map((s) => new Button(s.label, s.color, 320, 74));
+  private readonly legal = new Text({
+    text: "Terms & Privacy: Sprout Empire saves your farm in this browser. No personal information is collected.",
+    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+  });
+
+  private readonly onVisibility = () => {
+    if (document.hidden && this.mode === "farm") this.pause();
+  };
+
+  /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
+  private sfx(name: string, fallback: SoundName, volume: number): void {
+    if (!this.audio.playSample(name, volume)) this.audio.play(fallback);
+  }
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    private readonly audio: GameAudio,
+  ) {
+    super(game);
+    this.farm = this.load();
+    this.buildHud();
+    this.root.addChild(this.grid, this.hud, this.overlay);
+  }
+
+  override enter(): void {
+    document.addEventListener("visibilitychange", this.onVisibility);
+    this.toTitle();
+  }
+
+  override exit(): void {
+    document.removeEventListener("visibilitychange", this.onVisibility);
+    this.save();
+  }
+
+  /** Call once the portal SDK is initialised; enables the Play button. */
+  markReady(): void {
+    this.sdkReady = true;
+    this.playButton.setText("Play");
+  }
+
+  update(dt: number): void {
+    const input = this.game.input;
+    const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+    const press = input.pressed;
+
+    switch (this.mode) {
+      case "title":
+        if (this.sdkReady && press && this.playButton.contains(p)) this.startFarm();
+        break;
+
+      case "farm":
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP")) {
+          this.pause();
+          break;
+        }
+        if (press) this.onTap(p);
+        advance(this.farm, dt);
+        this.farmTick += dt;
+        if (this.farmTick >= 5) {
+          this.farmTick = 0;
+          this.save();
+        }
+        break;
+
+      case "paused":
+        if (press || input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+        break;
+    }
+
+    this.draw();
+  }
+
+
+
+  private onTap(p: { x: number; y: number }): void {
+    if (this.festivalButton.root.visible && this.festivalButton.contains(p)) {
+      this.doFestival();
+      return;
+    }
+    for (let i = 0; i < this.shopButtons.length; i++) {
+      if (this.shopButtons[i]!.root.visible && this.shopButtons[i]!.contains(p)) {
+        this.doBuy(SHOP[i]!.kind);
+        return;
+      }
+    }
+    const plot = this.plotAt(p.x, p.y);
+    if (plot !== null) {
+      const gained = tap(this.farm, plot);
+      if (gained > 0) this.sfx("harvest", "click", 0.5);
+    }
+  }
+
+  private doBuy(kind: Kind): void {
+    if (buy(this.farm, kind)) {
+      this.sfx("buy", "click", 0.6);
+      this.save();
+    } else {
+      this.sfx("nobuy", "lose", 0.5);
+    }
+  }
+
+  private doFestival(): void {
+    if (!festival(this.farm)) return;
+    this.sfx("festival", "win", 0.7);
+    this.save();
+    this.portal.commercialBreak().catch(() => undefined);
+  }
+
+  private startFarm(): void {
+    this.mode = "farm";
+    this.overlay.visible = false;
+    this.hud.visible = true;
+    this.portal.gameplayStart();
+  }
+
+  private pause(): void {
+    this.mode = "paused";
+    this.portal.gameplayStop();
+    this.overlay.visible = true;
+    this.showOverlay("Paused", "Tap to resume");
+    this.showButtons([]);
+  }
+
+  private resume(): void {
+    this.mode = "farm";
+    this.overlay.visible = false;
+    this.portal.gameplayStart();
+  }
+
+  private toTitle(): void {
+    this.mode = "title";
+    this.portal.gameplayStop();
+    this.hud.visible = false;
+    this.overlay.visible = true;
+    this.showOverlay("Sprout Empire", "Tap ready plots to harvest. Buy plots, barns, sprinklers and markets.\nReach each season's goal for a festival and a permanent bonus.");
+    this.showButtons([this.playButton]);
+  }
+
+  private plotCount(): number {
+    return this.farm.plots.length;
+  }
+
+  /** Index of the plot under a design-space point, or null. */
+  private plotAt(x: number, y: number): number | null {
+    for (let i = 0; i < this.plotCount(); i++) {
+      const r = this.plotRect(i);
+      if (x >= r.x && x <= r.x + PLOT_SIZE && y >= r.y && y <= r.y + PLOT_SIZE) return i;
+    }
+    return null;
+  }
+
+  private plotRect(i: number): { x: number; y: number } {
+    const col = i % PLOT_COLS;
+    const row = Math.floor(i / PLOT_COLS);
+    return { x: GRID_X + col * (PLOT_SIZE + PLOT_GAP), y: GRID_Y + row * (PLOT_SIZE + PLOT_GAP) };
+  }
+
+  private buildHud(): void {
+    this.coinText.position.set(70, 14);
+    this.seasonText.position.set(70, 74);
+    this.rateText.position.set(70, 112);
+    this.barBack.roundRect(70, 146, 700, 10, 5).fill("#2a1f4a");
+    this.legal.anchor.set(0.5, 1);
+    this.legal.position.set(640, 718);
+    this.hud.addChild(this.coinText, this.seasonText, this.rateText, this.barBack, this.barFill, this.legal);
+    this.shopButtons.forEach((b, i) => {
+      b.place(SHOP_X + 160, 200 + i * 96);
+      this.hud.addChild(b.root);
+    });
+    this.festivalButton.place(SHOP_X + 160, 200 + SHOP.length * 96 + 20);
+    this.hud.addChild(this.festivalButton.root);
+
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
+    this.title.anchor.set(0.5);
+    this.title.position.set(640, 170);
+    this.body.anchor.set(0.5);
+    this.body.position.set(640, 320);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root);
+    this.playButton.place(640, 500);
+  }
+
+  private showOverlay(title: string, body: string): void {
+    this.title.text = title;
+    this.body.text = body;
+    this.overlay.visible = true;
+  }
+
+  private showButtons(list: Button[]): void {
+    this.playButton.root.visible = list.includes(this.playButton);
+  }
+
+  private draw(): void {
+    if (this.mode === "title") {
+      this.grid.clear();
+      return;
+    }
+    const f = this.farm;
+    const g = this.grid.clear();
+    this.coinText.text = `${Math.floor(f.coins)} coins`;
+    const goal = seasonGoal(f.season);
+    this.seasonText.text = `Season ${f.season + 1}  ·  ${Math.floor(f.seasonEarned)} / ${goal} earned`;
+    this.rateText.text = `${harvestValue(f).toFixed(1)} per harvest · ${f.plots.length} plots · ${f.barns} barns`;
+    this.barFill.clear().roundRect(70, 146, 700 * Math.min(1, f.seasonEarned / goal), 10, 5).fill(canFestival(f) ? "#ffe36b" : "#8ee36b");
+
+    for (let i = 0; i < f.plots.length; i++) {
+      const { x, y } = this.plotRect(i);
+      const p = f.plots[i]!;
+      const ready = p >= 1;
+      g.roundRect(x, y, PLOT_SIZE, PLOT_SIZE, 14).fill(ready ? "#5c3d1e" : "#3f2e1f");
+      g.roundRect(x + 12, y + PLOT_SIZE - 26, PLOT_SIZE - 24, 12, 6).fill("#2a1f4a");
+      g.roundRect(x + 12, y + PLOT_SIZE - 26, (PLOT_SIZE - 24) * p, 12, 6).fill(ready ? "#ffe36b" : "#8ee36b");
+      if (ready) g.circle(x + PLOT_SIZE / 2, y + PLOT_SIZE / 2 - 10, 34).fill("#ffb86b");
+      else if (p > 0.05) g.circle(x + PLOT_SIZE / 2, y + PLOT_SIZE / 2 - 10, 10 + 24 * p).fill("#8ee36b");
+    }
+
+    this.shopButtons.forEach((b, i) => {
+      const kind = SHOP[i]!.kind;
+      b.setText(`${SHOP[i]!.label}  ${costOf(f, kind)}`);
+    });
+    this.festivalButton.root.visible = canFestival(f);
+    this.festivalButton.setText(`Festival · season ${f.season + 2}`);
+  }
+
+  private save(): void {
+    try {
+      this.game.storage.set("farm", this.farm);
+    } catch {
+      // Storage can be unavailable; the farm still plays.
+    }
+  }
+
+  private load(): Farm {
+    const saved = this.game.storage.get<Farm | null>("farm", null);
+    if (saved && Array.isArray(saved.plots) && saved.plots.length > 0) return { ...newFarm(), ...saved };
+    return newFarm();
+  }
+}

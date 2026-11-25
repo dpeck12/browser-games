@@ -1,0 +1,37 @@
+import { Game, GameAudio } from "@bg/core";
+import { createPortal } from "@bg/portal";
+import { PlayScene } from "./play";
+
+// Sprout Empire. Plan: docs/plan-itch-third-set.md
+// Portals: itch.io first; others after the itch.io page is live.
+const parent = document.getElementById("app");
+if (!parent) throw new Error("#app element missing");
+
+const game = new Game({ id: "sprout-empire", parent, background: "#2a1f4a", fit: "expand", orientation: "landscape" });
+const audio = new GameAudio(game.storage);
+// Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
+void audio.loadSample("harvest", "./sfx/harvest.ogg");
+void audio.loadSample("buy", "./sfx/buy.ogg");
+void audio.loadSample("nobuy", "./sfx/nobuy.ogg");
+void audio.loadSample("festival", "./sfx/festival.ogg");
+
+const portal = createPortal({
+  onAdStart: () => {
+    game.paused = true;
+    audio.setAdPlaying(true);
+  },
+  onAdEnd: () => {
+    game.paused = false;
+    audio.setAdPlaying(false);
+  },
+  onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
+});
+
+const portalReady = portal.init();
+await game.start();
+const scene = new PlayScene(game, portal, audio);
+await game.scenes.switchTo(scene);
+await portalReady;
+game.useSaveBackend(portal.saveBackend());
+portal.loadingFinished();
+scene.markReady();

@@ -1,0 +1,345 @@
+import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text } from "pixi.js";
+import { CAMPAIGN, generateLevel, type Level } from "./levels";
+import { move, neighbours, newState, openMoves, parseLevel, pos, undo, type WetState } from "./sim/grid";
+import { solve } from "./sim/solver";
+import { Button, style } from "./ui";
+
+/**
+ * title     title screen with Play
+ * playing   tap an open tile to step there; the tile you leave stays wet
+ * won       every tile painted: stars, Next and Menu
+ * stuck     no way on: Undo, Retry and Menu
+ * paused    pause overlay; tap to resume
+ */
+type Mode = "title" | "playing" | "won" | "stuck" | "paused";
+
+/** Dev only: the bot. Given a state, returns the next tile to step to, or null. */
+export type Autopilot = (s: WetState) => number | null;
+
+const FIELD_TOP = 150;
+const FIELD_H = 480;
+const FLOOR = "#f4ead7";
+const WALL = "#2b2140";
+const WET = "#5ab8ff";
+const WET_EDGE = "#2f7fd1";
+const CURRENT = "#ffe36b";
+const OPEN = "#c8f7c5";
+
+export class PlayScene extends Scene {
+  private mode: Mode = "title";
+  private modeTime = 0;
+  private sdkReady = false;
+  private levels: Level[] = CAMPAIGN;
+  private levelIndex = 0;
+  private level: Level = CAMPAIGN[0]!;
+  private state!: WetState;
+  private unlocked: number;
+  private readonly grid = new Graphics();
+  private readonly hud = new Container();
+  private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
+  private readonly title = new Text({ text: "", style: style(64, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 8 } }) });
+  private readonly body = new Text({ text: "", style: style(28, { fontWeight: "500", align: "center", lineHeight: 40 }) });
+  private readonly levelText = new Text({ text: "", style: style(32, { stroke: { color: "#1b1040", width: 5 } }) });
+  private readonly paintText = new Text({ text: "", style: style(24, { fill: "#cfd8ff" }) });
+  private readonly playButton = new Button("Loading…", "#8ee36b", 320);
+  private readonly nextButton = new Button("Next", "#8ee36b", 300);
+  /** Undo during play (HUD, always visible in a level). */
+  private readonly undoButton = new Button("Undo", "#b9c3ff", 220);
+  /** Undo on the stuck screen (overlay). */
+  private readonly stuckUndoButton = new Button("Undo", "#b9c3ff", 260);
+  private readonly retryButton = new Button("Retry", "#ffe36b", 260);
+  private readonly menuButton = new Button("Menu", "#b9c3ff", 260);
+  private readonly legal = new Text({
+    text: "Terms & Privacy: Wet Paint saves your progress in this browser. No personal information is collected.",
+    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+  });
+
+  private readonly onVisibility = () => {
+    if (document.hidden && this.mode === "playing") this.mode = "paused";
+  };
+
+  /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
+  private sfx(name: string, fallback: SoundName, volume: number): void {
+    if (!this.audio.playSample(name, volume)) this.audio.play(fallback);
+  }
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    private readonly audio: GameAudio,
+    /** Dev only: the bot that walks the level. */
+    private readonly autopilot?: Autopilot,
+  ) {
+    super(game);
+    this.unlocked = game.storage.get<number>("unlocked", 0);
+    this.buildHud();
+    this.root.addChild(this.grid, this.hud, this.overlay);
+  }
+
+  override enter(): void {
+    document.addEventListener("visibilitychange", this.onVisibility);
+    this.toTitle();
+  }
+
+  override exit(): void {
+    document.removeEventListener("visibilitychange", this.onVisibility);
+  }
+
+  /** Call once the portal SDK is initialised; enables the Play button. */
+  markReady(): void {
+    this.sdkReady = true;
+    this.playButton.setText("Play");
+  }
+
+  update(dt: number): void {
+    this.modeTime += dt;
+    const input = this.game.input;
+    if (this.game.blocked && this.mode === "playing") this.mode = "paused";
+
+    const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+    const tap = input.pressed;
+    const auto = this.autopilot !== undefined && this.modeTime > 1;
+
+    switch (this.mode) {
+      case "title":
+        if (this.sdkReady && ((tap && this.playButton.contains(p)) || auto)) this.startLevel(this.unlocked);
+        break;
+
+      case "playing": {
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP")) {
+          this.mode = "paused";
+          this.showPause();
+          break;
+        }
+        if (input.wasPressed("KeyM")) this.audio.toggleMute();
+        if (input.wasPressed("KeyZ") || (tap && this.undoButton.contains(p))) this.doUndo();
+        const target = this.inputTarget(tap ? p : null, input);
+        if (auto && this.autopilot) {
+          const next = this.autopilot(this.state);
+          if (next !== null) this.doMove(next);
+        } else if (target !== null) {
+          this.doMove(target);
+        }
+        break;
+      }
+
+      case "won":
+        if (this.modeTime > 0.5 && tap) {
+          if (this.nextButton.contains(p)) this.nextLevel();
+          else if (this.menuButton.contains(p)) this.toTitle();
+        }
+        if (auto && this.modeTime > 2) this.nextLevel();
+        break;
+
+      case "stuck":
+        if (this.modeTime > 0.5 && tap) {
+          if (this.stuckUndoButton.contains(p)) this.doUndo();
+          else if (this.retryButton.contains(p)) this.startLevel(this.levelIndex);
+          else if (this.menuButton.contains(p)) this.toTitle();
+        }
+        if (auto && this.modeTime > 1) this.doUndo();
+        break;
+
+      case "paused":
+        if (tap || input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+        break;
+    }
+
+    this.draw();
+  }
+
+  /** Which open tile the player tapped, or the arrow-key direction, if any. */
+  private inputTarget(p: { x: number; y: number } | null, input: { wasPressed(code: string): boolean }): number | null {
+    const open = openMoves(this.state);
+    if (open.length === 0) return null;
+    if (p) {
+      const t = this.tileAt(p.x, p.y);
+      return t !== null && open.includes(t) ? t : null;
+    }
+    const cur = pos(this.state);
+    const w = this.state.board.w;
+    const dirs: [string, number][] = [
+      ["ArrowUp", -w],
+      ["ArrowDown", w],
+      ["ArrowLeft", -1],
+      ["ArrowRight", 1],
+    ];
+    for (const [key, delta] of dirs) {
+      if (!input.wasPressed(key)) continue;
+      const t = cur + delta;
+      if (open.includes(t) && neighbours(this.state.board, cur).includes(t)) return t;
+    }
+    return null;
+  }
+
+  private doMove(to: number): void {
+    const before = this.state.status;
+    if (!move(this.state, to)) return;
+    this.sfx("step", "click", 0.5);
+    if (this.state.status === "won" && before !== "won") this.onWon();
+    else if (this.state.status === "stuck") this.onStuck();
+  }
+
+  private doUndo(): void {
+    if (this.mode !== "playing" && this.mode !== "stuck") return;
+    if (!undo(this.state)) return;
+    this.sfx("undo", "click", 0.5);
+    this.mode = "playing";
+    this.overlay.visible = false;
+  }
+
+  private onWon(): void {
+    this.portal.gameplayStop();
+    this.sfx("win", "win", 0.7);
+    const stars = this.stars();
+    const saved = this.game.storage.get<Record<string, number>>("stars", {});
+    if ((saved[this.level.id] ?? 0) < stars) {
+      saved[this.level.id] = stars;
+      this.game.storage.set("stars", saved);
+    }
+    if (this.levelIndex >= this.unlocked && this.levelIndex < this.levels.length - 1) {
+      this.unlocked = this.levelIndex + 1;
+      this.game.storage.set("unlocked", this.unlocked);
+    }
+    this.mode = "won";
+    this.modeTime = 0;
+    this.showOverlay("Every tile dry", `${"★".repeat(stars)}${"☆".repeat(3 - stars)}   ${this.state.undos} undo${this.state.undos === 1 ? "" : "s"}`);
+    this.showButtons([this.nextButton, this.menuButton]);
+  }
+
+  private onStuck(): void {
+    this.portal.gameplayStop();
+    this.sfx("stuck", "lose", 0.6);
+    this.mode = "stuck";
+    this.modeTime = 0;
+    this.showOverlay("Stuck!", "No dry tile next to you.\nUndo a step, or retry the level.");
+    this.showButtons([this.stuckUndoButton, this.retryButton, this.menuButton]);
+  }
+
+  /** Stars: 3 with no undos, 2 with one, 1 with more. */
+  private stars(): number {
+    return this.state.undos === 0 ? 3 : this.state.undos === 1 ? 2 : 1;
+  }
+
+  private startLevel(index: number): void {
+    this.levelIndex = index;
+    this.level = index < this.levels.length ? this.levels[index]! : generateLevel(1000 + index);
+    this.state = newState(parseLevel([...this.level.rows]));
+    this.mode = "playing";
+    this.modeTime = 0;
+    this.overlay.visible = false;
+    this.hud.visible = true;
+    this.portal.gameplayStart();
+  }
+
+  private nextLevel(): void {
+    this.startLevel(this.levelIndex + 1);
+  }
+
+  private toTitle(): void {
+    this.mode = "title";
+    this.modeTime = 0;
+    this.portal.gameplayStop();
+    this.hud.visible = false;
+    this.grid.clear();
+    this.overlay.visible = true;
+    this.showOverlay("Wet Paint", "Walk every tile. Each tile you step on stays wet.\nYou can't step on wet paint. Undo costs you a star.");
+    this.showButtons([this.playButton]);
+  }
+
+  private showPause(): void {
+    this.overlay.visible = true;
+    this.showOverlay("Paused", "Tap to resume");
+    this.showButtons([]);
+  }
+
+  private resume(): void {
+    this.mode = "playing";
+    this.overlay.visible = false;
+  }
+
+  private buildHud(): void {
+    this.levelText.position.set(28, 22);
+    this.paintText.position.set(28, 70);
+    this.legal.anchor.set(0.5, 1);
+    this.legal.position.set(640, 718);
+    this.undoButton.place(150, 650);
+    this.hud.addChild(this.levelText, this.paintText, this.legal, this.undoButton.root);
+
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
+    this.title.anchor.set(0.5);
+    this.title.position.set(640, 170);
+    this.body.anchor.set(0.5);
+    this.body.position.set(640, 300);
+    this.overlay.addChild(this.overlayDim, this.title, this.body);
+    for (const b of [this.playButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) this.overlay.addChild(b.root);
+    this.playButton.place(640, 470);
+    this.nextButton.place(470, 470);
+    this.menuButton.place(810, 470);
+    this.retryButton.place(470, 470);
+    this.stuckUndoButton.place(640, 470);
+  }
+
+  private showOverlay(title: string, body: string): void {
+    this.title.text = title;
+    this.body.text = body;
+    this.overlay.visible = true;
+  }
+
+  private showButtons(list: Button[]): void {
+    for (const b of [this.playButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) b.root.visible = list.includes(b);
+  }
+
+  /** Layout: the board is centred in the field area. */
+  private layout(): { size: number; x0: number; y0: number } {
+    const { w, h } = this.state.board;
+    const size = Math.min(84, Math.floor(FIELD_H / Math.max(w, h)));
+    const x0 = 640 - (w * size) / 2;
+    const y0 = FIELD_TOP + (FIELD_H - h * size) / 2;
+    return { size, x0, y0 };
+  }
+
+  /** The tile under a design-space point, or null. */
+  private tileAt(x: number, y: number): number | null {
+    const { size, x0, y0 } = this.layout();
+    const c = Math.floor((x - x0) / size);
+    const r = Math.floor((y - y0) / size);
+    if (c < 0 || r < 0 || c >= this.state.board.w || r >= this.state.board.h) return null;
+    return r * this.state.board.w + c;
+  }
+
+  private draw(): void {
+    const g = this.grid.clear();
+    const active = this.mode === "playing" || this.mode === "stuck" || this.mode === "won" || this.mode === "paused";
+    this.hud.visible = active;
+    this.undoButton.root.visible = this.mode === "playing";
+    if (!active) return;
+
+    const b = this.state.board;
+    const { size, x0, y0 } = this.layout();
+    const open = new Set(openMoves(this.state));
+    const cur = pos(this.state);
+    this.levelText.text = this.levelIndex < this.levels.length ? `Level ${this.levelIndex + 1}` : `Endless ${this.levelIndex - this.levels.length + 1}`;
+    this.paintText.text = `${this.state.path.length} / ${b.floorCount} painted · ${this.state.undos} undo${this.state.undos === 1 ? "" : "s"}`;
+
+    for (let i = 0; i < b.w * b.h; i++) {
+      const r = Math.floor(i / b.w);
+      const c = i % b.w;
+      const x = x0 + c * size;
+      const y = y0 + r * size;
+      const pad = 3;
+      if (!b.floor[i]) {
+        g.roundRect(x + pad, y + pad, size - pad * 2, size - pad * 2, 8).fill(WALL);
+        continue;
+      }
+      const fill = this.state.painted[i] ? WET : FLOOR;
+      g.roundRect(x + pad, y + pad, size - pad * 2, size - pad * 2, 8).fill(fill);
+      if (this.state.painted[i]) g.roundRect(x + pad, y + pad, size - pad * 2, size - pad * 2, 8).stroke({ color: WET_EDGE, width: 3 });
+      if (open.has(i)) g.roundRect(x + pad + 6, y + pad + 6, size - pad * 2 - 12, size - pad * 2 - 12, 6).stroke({ color: OPEN, width: 4, alpha: 0.9 });
+      if (i === cur) g.circle(x + size / 2, y + size / 2, size * 0.22).fill(CURRENT);
+    }
+  }
+}

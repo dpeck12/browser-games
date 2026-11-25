@@ -1,0 +1,42 @@
+import { Game, GameAudio } from "@bg/core";
+import { createPortal } from "@bg/portal";
+import { PlayScene } from "./play";
+
+// Perfect Drop. Plan: docs/plan-itch-third-set.md
+// Portals: itch.io first; others after the itch.io page is live.
+const parent = document.getElementById("app");
+if (!parent) throw new Error("#app element missing");
+
+const game = new Game({ id: "perfect-drop", parent, background: "#1b1040", fit: "expand", orientation: "landscape" });
+const audio = new GameAudio(game.storage);
+// Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
+void audio.loadSample("drop", "./sfx/drop.ogg");
+void audio.loadSample("perfect", "./sfx/perfect.ogg");
+void audio.loadSample("miss", "./sfx/miss.ogg");
+
+const portal = createPortal({
+  onAdStart: () => {
+    game.paused = true;
+    audio.setAdPlaying(true);
+  },
+  onAdEnd: () => {
+    game.paused = false;
+    audio.setAdPlaying(false);
+  },
+  onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
+});
+
+const portalReady = portal.init();
+await game.start();
+// Dev-only URL option (stripped from production builds): ?autopilot drops blocks for you.
+let autopilot: ((s: import("./sim/stack").StackState) => boolean) | undefined;
+if (import.meta.env.DEV && new URLSearchParams(location.search).has("autopilot")) {
+  const { autopilotShouldDrop } = await import("./sim/persona");
+  autopilot = autopilotShouldDrop;
+}
+const scene = new PlayScene(game, portal, audio, autopilot);
+await game.scenes.switchTo(scene);
+await portalReady;
+game.useSaveBackend(portal.saveBackend());
+portal.loadingFinished();
+scene.markReady();
