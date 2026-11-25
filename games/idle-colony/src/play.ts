@@ -1,11 +1,11 @@
-import { MuteButton, Particles, Rng, Scene, Shake, hashSeed, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, MuteButton, Particles, Rng, Scene, Shake, bodyStyle, darken, displayStyle, hashSeed, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
 import { formatDuration, formatNumber } from "./format";
 import { currentGoal, formatPercent, GOALS, isPurchaseMilestone, totalBuildings, visibleGoals } from "./goals";
 import { loadColony, saveColony } from "./progress";
-import { ColonyView, drawRocket, ROCK, style } from "./render";
+import { ColonyView, drawRocket, hexNum, ROCK } from "./render";
 import {
   advance,
   BUILDINGS,
@@ -34,6 +34,7 @@ import {
   type ColonyEvent,
   type ColonyState,
 } from "./sim/economy";
+import { theme } from "./theme";
 
 /**
  * title     title screen with a Play button (waits for the portal SDK)
@@ -56,10 +57,23 @@ const WELCOME_MIN_S = 60;
 /** HUD buttons are at least this big in design px (about 44 px on a phone). */
 const BUTTON = 88;
 /** Goal chips in the top strip: current goal plus the next two. */
-const GOAL_CHIP = { x: 470, y: 14, w: 190, h: 74, gap: 10 };
-const ORE_COLORS = [0xffc95c, 0xffd36b, 0xfff2a8, 0xff8a4c];
+const GOAL_CHIP = { x: 320, y: 14, w: 232, h: 74, gap: 8 };
 
-interface Button {
+const C = theme.colors;
+const M = theme.materials;
+const PANEL_R = theme.shape.panel;
+/** Particle colours (the particle system takes numbers). */
+const ORE_COLORS = [M.gold!, M.sand!, M.fire!, C.text].map(hexNum);
+const CONFETTI_COLORS = [M.gold!, C.text, M.glow!, M.crystal!, M.fire!].map(hexNum);
+/** One puff colour per shop row: drone, smelter, habitat, deep drill. */
+const BUILD_COLORS = [M.sand!, M.fire!, M.glow!, M.crystal!].map(hexNum);
+const WHITE = hexNum(C.text);
+/** Row fills: affordable, not affordable, bought. */
+const FILL_OK = C.secondary;
+const FILL_NO = C.surface;
+const FILL_DONE = darken(C.positive, 0.65);
+
+interface Rect {
   x: number;
   y: number;
   w: number;
@@ -79,70 +93,72 @@ export class PlayScene extends Scene {
   private readonly view = new ColonyView();
   /** Random source for ore events (live play only). */
   private readonly rng = new Rng(hashSeed(`colony-events-${Date.now()}`));
-  private readonly metalText = new Text({ text: "", style: style(22, { fill: "#c9f0ff", fontWeight: "600" }) });
-  private readonly eventText = new Text({ text: "", style: style(28, { stroke: { color: "#1b1026", width: 6 } }) });
-  private readonly upgradesRect: Button = { x: 24, y: 612, w: 170, h: 88 };
-  private readonly upgradesLabel = new Text({ text: "Upgrades", style: style(26) });
+  private readonly metalText = new Text({ text: "", style: bodyStyle(theme, 24, { fill: M.metal! }) });
+  private readonly eventText = new Text({ text: "", style: displayStyle(theme, 30, { stroke: { color: C.ink, width: 6 } }) });
+  private readonly upgradesRect: Rect = { x: 24, y: 612, w: 220, h: 88 };
+  private readonly upgradesBtn = new Button(theme, "Upgrades", "secondary", 220);
+  private readonly upgradesBtnHot = new Button(theme, "Upgrades!", "primary", 220);
   // Upgrades and awards screen.
   private readonly upg = new Container();
   private readonly upgGfx = new Graphics();
-  private readonly upgTitle = new Text({ text: "Colony upgrades", style: style(54) });
-  private readonly upgMetal = new Text({ text: "", style: style(32, { fill: "#c9f0ff" }) });
+  private readonly upgTitle = new Text({ text: "Colony upgrades", style: displayStyle(theme, theme.scale.heading) });
+  private readonly upgMetal = new Text({ text: "", style: displayStyle(theme, 28, { fill: M.metal! }) });
   private readonly upgRows = UPGRADES.map(() => ({
-    name: new Text({ text: "", style: style(30) }),
-    desc: new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) }),
-    cost: new Text({ text: "", style: style(30, { fill: "#c9f0ff" }) }),
+    name: new Text({ text: "", style: displayStyle(theme, 30) }),
+    desc: new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) }),
+    cost: new Text({ text: "", style: displayStyle(theme, 28, { fill: M.metal! }) }),
   }));
-  private readonly upgRects: Button[] = UPGRADES.map((_, i) => ({ x: 40, y: 130 + i * 98, w: 1200, h: 88 }));
-  private readonly upgBack: Button = { x: 40, y: 624, w: 260, h: 88 };
-  private readonly upgBackText = new Text({ text: "Back", style: style(32) });
+  private readonly upgRects: Rect[] = UPGRADES.map((_, i) => ({ x: 40, y: 130 + i * 98, w: 1200, h: 88 }));
+  private readonly upgBack: Rect = { x: 40, y: 624, w: 260, h: 88 };
+  private readonly upgBackBtn = new Button(theme, "Back", "primary", 260);
   /** 0 = flat upgrades, 1 = doctrine (choices that reset each launch), 2 = achievements. */
   private upgTab = 0;
-  private readonly tabRects: Button[] = [0, 1, 2].map((i) => ({ x: 40 + i * 270, y: 24, w: 250, h: 88 }));
-  private readonly tabTexts = ["Upgrades", "Doctrine", "Achievements"].map((t) => new Text({ text: t, style: style(26) }));
-  private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: style(24, { fill: "#ffd36b" }) }));
-  private readonly doctrineRects: Button[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 160 + ti * 150, w: 380, h: 108 })));
-  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: style(26) }), desc: new Text({ text: "", style: style(19, { fontWeight: "500", fill: "#e8dcff", wordWrap: true, wordWrapWidth: 350 }) }) })));
-  private readonly doctrineNote = new Text({ text: "Pick one option per tier. They reset every launch, so each new rock is a fresh choice.", style: style(20, { fill: "#d8c8ff", fontWeight: "500" }) });
-  private readonly awardTitle = new Text({ text: "", style: style(30, { fill: "#ffd36b" }) });
-  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: style(21, { fontWeight: "600", lineHeight: 26 }) }));
+  private readonly tabRects: Rect[] = [0, 1, 2].map((i) => ({ x: 40 + i * 260, y: 24, w: 250, h: 88 }));
+  private readonly tabTexts = ["Upgrades", "Doctrine", "Achievements"].map((t) => new Text({ text: themeCase(theme, t), style: displayStyle(theme, 30) }));
+  private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: displayStyle(theme, 26, { fill: C.accent }) }));
+  /** Doctrine option boxes: three tiers of three, each box tall enough for a name and two lines of text. */
+  private readonly doctrineRects: Rect[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 190 + ti * 156, w: 380, h: 112 })));
+  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: displayStyle(theme, 28) }), desc: new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted, wordWrap: true, wordWrapWidth: 340, lineHeight: 28 }) }) })));
+  private readonly doctrineNote = new Text({ text: "Pick one option per tier. They reset every launch, so each new rock is a fresh choice.", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
+  private readonly awardTitle = new Text({ text: "", style: displayStyle(theme, 30, { fill: C.accent }) });
+  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: bodyStyle(theme, 24, { lineHeight: 30 }) }));
   private readonly hud = new Container();
-  private readonly oreText = new Text({ text: "", style: style(52) });
-  private readonly rateText = new Text({ text: "", style: style(24, { fill: "#d8c8ff", fontWeight: "500" }) });
+  private readonly oreText = new Text({ text: "", style: displayStyle(theme, 52) });
+  private readonly rateText = new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
   private readonly rockBar = new Graphics();
-  private readonly rockText = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
-  private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#1b1026", width: 6 } }) });
+  private readonly rockText = new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
+  private readonly hint = new Text({ text: "", style: displayStyle(theme, 36, { align: "center", stroke: { color: C.ink, width: 6 } }) });
   private readonly pauseButton = new Graphics();
-  private readonly pauseRect: Button = { x: 1280 - 16 - BUTTON, y: 8, w: BUTTON, h: BUTTON };
+  private readonly pauseRect: Rect = { x: 1280 - 16 - BUTTON, y: 8, w: BUTTON, h: BUTTON };
   private readonly mute: MuteButton;
 
   private readonly shop = new Graphics();
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
-  private readonly shopRects: Button[] = BUILDINGS.map((_, i) => ({ x: 790, y: 104 + i * 112, w: 460, h: 100 }));
+  private readonly shopRects: Rect[] = BUILDINGS.map((_, i) => ({ x: 790, y: 104 + i * 112, w: 460, h: 100 }));
   private readonly goalGfx = new Graphics();
-  private readonly goalTexts = [0, 1, 2].map((i) => new Text({ text: "", style: style(i === 0 ? 24 : 20) }));
-  private readonly goalToast = new Text({ text: "", style: style(40, { fill: "#ffd36b", stroke: { color: "#1b1026", width: 6 } }) });
+  private readonly goalTexts = [0, 1, 2].map((i) => new Text({ text: "", style: bodyStyle(theme, theme.scale.caption) }));
+  private readonly goalToast = new Text({ text: "", style: displayStyle(theme, 40, { fill: C.accent, stroke: { color: C.ink, width: 6 } }) });
   private toastLife = 0;
   /** Index of the current goal as last seen, to celebrate when it moves forward. */
   private goalSeen = 0;
   private readonly fx = new Particles(300);
   private readonly shake = new Shake(14, 0.008, 1.8, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
-  private readonly launchRect: Button = { x: 790, y: 560, w: 460, h: 110 };
-  private readonly launchText = new Text({ text: "", style: style(30) });
-  private readonly launchSub = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
+  private readonly launchRect: Rect = { x: 790, y: 560, w: 460, h: 110 };
+  private readonly launchText = new Text({ text: "", style: displayStyle(theme, 34) });
+  private readonly launchSub = new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
 
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly rocket = new Graphics();
-  private readonly overlayTitle = new Text({ text: "", style: style(72) });
-  private readonly overlayBody = new Text({ text: "", style: style(32, { fontWeight: "500", align: "center" }) });
-  private readonly overlayPrompt = new Text({ text: "", style: style(36, { fill: "#ffd36b" }) });
-  private readonly buttonA = new Graphics();
-  private readonly buttonAText = new Text({ text: "", style: style(34, { fill: "#1b1026" }) });
-  private readonly buttonB = new Graphics();
-  private readonly buttonBText = new Text({ text: "", style: style(30) });
-  private readonly rectA: Button = { x: 440, y: 470, w: 400, h: 96 };
-  private readonly rectB: Button = { x: 440, y: 590, w: 400, h: 80 };
+  private readonly overlayTitle = new Text({ text: "", style: displayStyle(theme, 72, { fill: C.accent }) });
+  private readonly overlayBody = new Text({ text: "", style: bodyStyle(theme, 32, { align: "center", lineHeight: 42 }) });
+  private readonly overlayPrompt = new Text({ text: "", style: displayStyle(theme, 36, { fill: C.accent }) });
+  private readonly buttonA = new Button(theme, "", "primary", 400);
+  private readonly buttonB = new Button(theme, "", "secondary", 400);
+  private buttonALabel = "";
+  private buttonBLabel = "";
+  private readonly rectA: Rect = { x: 440, y: 470, w: 400, h: 88 };
+  private readonly rectB: Rect = { x: 440, y: 590, w: 400, h: 88 };
 
   private readonly onVisibility = () => {
     if (document.hidden) {
@@ -179,6 +195,8 @@ export class PlayScene extends Scene {
       if (gained > 0 && seconds >= WELCOME_MIN_S) this.away = { seconds, gained };
     }
     this.mute = new MuteButton(audio, BUTTON);
+    this.buttonA.place(this.rectA.x + this.rectA.w / 2, this.rectA.y + this.rectA.h / 2);
+    this.buttonB.place(this.rectB.x + this.rectB.w / 2, this.rectB.y + this.rectB.h / 2);
     this.goalSeen = currentGoal(this.state);
     this.buildHud();
     this.view.root.addChild(this.fx.root);
@@ -217,11 +235,11 @@ export class PlayScene extends Scene {
     if (this.mode === "upgrades") {
       this.tabRects.forEach((r, i) => out.push({ ...r, label: `tab ${i + 1}` }));
       if (this.upgTab === 0) this.upgRects.forEach((r, i) => out.push({ ...r, label: `upgrade ${i + 1}` }));
-      if (this.upgTab === 1) this.doctrineRects.flat().forEach((r, i) => out.push({ ...r, y: r.y + 28, h: r.h - 24, label: `doctrine ${i + 1}` }));
+      if (this.upgTab === 1) this.doctrineRects.flat().forEach((r, i) => out.push({ ...r, label: `doctrine ${i + 1}` }));
       out.push({ ...this.upgBack, label: "back" });
     }
-    if (this.mode === "title" || this.mode === "welcome") out.push({ ...this.rectA, label: this.buttonAText.text });
-    if (this.mode === "welcome") out.push({ ...this.rectB, label: this.buttonBText.text });
+    if (this.mode === "title" || this.mode === "welcome") out.push({ ...this.rectA, label: this.buttonALabel });
+    if (this.mode === "welcome") out.push({ ...this.rectB, label: this.buttonBLabel });
     return out;
   }
 
@@ -361,7 +379,7 @@ export class PlayScene extends Scene {
     this.save();
     this.mode = "launch";
     this.sfx("launch", "win", 0.7);
-    this.fx.burst(ROCK.x, ROCK.y, { count: 90, colors: [0xffd36b, 0xffffff, 0x7fe3ff, 0xc9a7ff, 0xff8a4c], speed: [200, 700], life: [0.7, 1.4], size: [4, 9], gravity: 350 });
+    this.fx.burst(ROCK.x, ROCK.y, { count: 90, colors: CONFETTI_COLORS, speed: [200, 700], life: [0.7, 1.4], size: [4, 9], gravity: 350 });
     this.shake.add(1);
     this.showOverlay(
       "Colony launched!",
@@ -485,15 +503,16 @@ export class PlayScene extends Scene {
   private drawUpgrades(): void {
     const s = this.state;
     const g = this.upgGfx.clear();
-    g.rect(0, 0, 1280, 720).fill({ color: 0x0c0614, alpha: 0.94 });
+    g.rect(0, 0, 1280, 720).fill(C.bg);
     setText(this.upgMetal, `Metal ${formatNumber(s.metal)}  ·  +${formatNumber(metalPerSecond(s))}/s`);
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
     // Tabs.
     this.tabRects.forEach((r, i) => {
       const on = i === this.upgTab;
-      g.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: on ? 0x6b4fa0 : 0x221a30, alpha: 0.95 });
-      if (on) g.roundRect(r.x, r.y, r.w, r.h, 18).stroke({ color: 0xffd36b, width: 3 });
-      this.tabTexts[i]!.alpha = on ? 1 : 0.6;
+      g.roundRect(r.x, r.y, r.w, r.h, theme.shape.radius).fill(on ? C.primary : C.surface);
+      const label = this.tabTexts[i]!;
+      label.style.fill = on ? C.onPrimary : C.text;
+      label.alpha = on ? 1 : 0.8;
     });
     // Flat upgrades.
     UPGRADES.forEach((u, i) => {
@@ -504,8 +523,8 @@ export class PlayScene extends Scene {
       if (!show) return;
       const bought = upgradeBought(s, i);
       const ok = canAffordUpgrade(s, i);
-      g.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: bought ? 0x1f4a3a : ok ? 0x3b2a55 : 0x221a30, alpha: 0.95 });
-      if (ok) g.roundRect(r.x, r.y, r.w, r.h, 18).stroke({ color: 0xffd36b, width: 3 + pulse * 2 });
+      g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).fill(bought ? FILL_DONE : ok ? FILL_OK : FILL_NO);
+      if (ok) g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).stroke({ color: C.accent, width: 3 + pulse * 2 });
       setText(t.name, u.name);
       setText(t.desc, u.desc);
       setText(t.cost, bought ? "Bought" : `${formatNumber(u.cost)} metal`);
@@ -526,12 +545,12 @@ export class PlayScene extends Scene {
         const chosen = picked === oi;
         const closed = picked >= 0 && !chosen;
         const ok = canChooseDoctrine(s, ti, oi);
-        g.roundRect(r.x, r.y + 28, r.w, r.h - 28 + 4, 16).fill({ color: chosen ? 0x1f4a3a : ok ? 0x3b2a55 : 0x221a30, alpha: 0.95 });
-        if (ok) g.roundRect(r.x, r.y + 28, r.w, r.h - 28 + 4, 16).stroke({ color: 0xffd36b, width: 3 + pulse * 2 });
+        g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).fill(chosen ? FILL_DONE : ok ? FILL_OK : FILL_NO);
+        if (ok) g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).stroke({ color: C.accent, width: 3 + pulse * 2 });
         setText(t.name, chosen ? `✓ ${o.name}` : o.name);
         setText(t.desc, o.desc);
-        t.name.position.y = r.y + 34;
-        t.desc.position.y = r.y + 70;
+        t.name.position.y = r.y + 8;
+        t.desc.position.y = r.y + 46;
         t.name.alpha = t.desc.alpha = closed ? 0.35 : ok || chosen ? 1 : 0.6;
       });
     });
@@ -545,19 +564,17 @@ export class PlayScene extends Scene {
       t.visible = this.upgTab === 2;
       setText(t, `${done ? "✓" : "·"} ${a.name}\n   ${a.desc}`);
       t.alpha = done ? 1 : 0.5;
-      t.style.fill = done ? "#9dffb8" : "#ffffff";
+      t.style.fill = done ? C.positive : C.text;
     });
-    const b = this.upgBack;
-    g.roundRect(b.x, b.y, b.w, b.h, 20).fill({ color: 0xc9a7ff, alpha: 0.9 });
   }
 
   private onBought(i: number): void {
     this.sfx("buy", "click", 0.6);
     const r = this.shopRects[i]!;
-    const color = [0xfff2a8, 0xff8a4c, 0x7fe3ff, 0xc9a7ff][i] ?? 0xffc95c;
-    this.fx.burst(r.x + r.w - 50, r.y + r.h / 2, { count: 10, colors: [color, 0xffffff], speed: [90, 260], life: [0.3, 0.6], size: [3, 6], gravity: 300 });
+    const color = BUILD_COLORS[i] ?? hexNum(M.gold!);
+    this.fx.burst(r.x + r.w - 50, r.y + r.h / 2, { count: 10, colors: [color, WHITE], speed: [90, 260], life: [0.3, 0.6], size: [3, 6], gravity: 300 });
     // The new machine appears on the rock: a puff where the rock meets the shop.
-    this.fx.burst(ROCK.x + ROCK.r * 0.6, ROCK.y - ROCK.r * 0.3, { count: 8, colors: [color, 0xffffff], speed: [60, 200], life: [0.3, 0.6], size: [3, 6], gravity: 200 });
+    this.fx.burst(ROCK.x + ROCK.r * 0.6, ROCK.y - ROCK.r * 0.3, { count: 8, colors: [color, WHITE], speed: [60, 200], life: [0.3, 0.6], size: [3, 6], gravity: 200 });
     this.shake.add(0.3);
     const total = totalBuildings(this.state);
     if (isPurchaseMilestone(total)) {
@@ -568,7 +585,7 @@ export class PlayScene extends Scene {
 
   /** A burst of confetti over the rock, a shake and a toast line. */
   private celebrate(text: string, trauma: number, count: number): void {
-    this.fx.burst(ROCK.x, ROCK.y - ROCK.r * 0.2, { count, colors: [0xffd36b, 0xffffff, 0x7fe3ff, 0xc9a7ff, 0xff8a4c], speed: [160, 460], life: [0.5, 1], size: [3, 7], gravity: 500 });
+    this.fx.burst(ROCK.x, ROCK.y - ROCK.r * 0.2, { count, colors: CONFETTI_COLORS, speed: [160, 460], life: [0.5, 1], size: [3, 7], gravity: 500 });
     this.shake.add(trauma);
     this.goalToast.text = text;
     this.toastLife = 1.6;
@@ -596,6 +613,7 @@ export class PlayScene extends Scene {
     this.mode = "title";
     this.showOverlay("Pebble Colony", "Mine a little rock. Build a little colony.\nLaunch it to the stars.", "");
     this.setButtons(this.sdkReady ? "Play" : "Loading…", null);
+    this.buttonA.setEnabled(this.sdkReady);
   }
 
   private showWelcome(): void {
@@ -607,7 +625,9 @@ export class PlayScene extends Scene {
       "",
     );
     // Rewarded is optional: on itch.io (no ads) the double is simply free.
-    this.setButtons("Collect", this.portal.hasAds ? "▶  Watch ad: double it" : "Double it");
+    this.buttonA.setEnabled(true);
+    this.setButtons("Collect", "Double it");
+    this.buttonB.setVideoIcon(this.portal.hasAds);
   }
 
   private showReady(text: string): void {
@@ -628,10 +648,16 @@ export class PlayScene extends Scene {
   }
 
   private setButtons(a: string | null, b: string | null): void {
-    this.buttonA.visible = this.buttonAText.visible = a !== null;
-    this.buttonB.visible = this.buttonBText.visible = b !== null;
-    if (a !== null) this.buttonAText.text = a;
-    if (b !== null) this.buttonBText.text = b;
+    this.buttonA.root.visible = a !== null;
+    this.buttonB.root.visible = b !== null;
+    if (a !== null) {
+      this.buttonALabel = a;
+      this.buttonA.setText(a);
+    }
+    if (b !== null) {
+      this.buttonBLabel = b;
+      this.buttonB.setText(b);
+    }
   }
 
   // --- HUD --------------------------------------------------------------
@@ -639,8 +665,7 @@ export class PlayScene extends Scene {
   private buildHud(): void {
     this.oreText.position.set(40, 20);
     this.rateText.position.set(42, 82);
-    this.rockText.anchor.set(0.5, 0);
-    this.rockText.position.set(ROCK.x, 668);
+    this.rockText.position.set(270, 662);
     this.hint.anchor.set(0.5);
     this.hint.position.set(ROCK.x, 128);
 
@@ -648,37 +673,37 @@ export class PlayScene extends Scene {
     const k = r.w / 56;
     this.pauseButton
       .roundRect(r.x, r.y, r.w, r.h, 12 * k)
-      .fill({ color: 0x000000, alpha: 0.3 })
+      .fill({ color: "#000000", alpha: 0.3 })
       .rect(r.x + 18 * k, r.y + 15 * k, 7 * k, 26 * k)
       .rect(r.x + 31 * k, r.y + 15 * k, 7 * k, 26 * k)
-      .fill(0xffffff);
+      .fill(C.text);
 
     this.goalToast.anchor.set(0.5);
     this.goalToast.position.set(ROCK.x, 150);
     this.goalToast.visible = false;
     this.goalTexts.forEach((t, i) => {
       t.anchor.set(0, 0.5);
-      t.position.set(GOAL_CHIP.x + i * (GOAL_CHIP.w + GOAL_CHIP.gap) + 14, GOAL_CHIP.y + GOAL_CHIP.h / 2 - 4);
+      t.position.set(GOAL_CHIP.x + i * (GOAL_CHIP.w + GOAL_CHIP.gap) + 22, GOAL_CHIP.y + GOAL_CHIP.h / 2 - 4);
     });
     this.metalText.position.set(42, 114);
     this.eventText.anchor.set(0.5);
     this.eventText.position.set(ROCK.x, 172);
-    this.upgradesLabel.anchor.set(0.5);
-    this.upgradesLabel.position.set(this.upgradesRect.x + this.upgradesRect.w / 2, this.upgradesRect.y + this.upgradesRect.h / 2);
-    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesLabel);
+    const ur = this.upgradesRect;
+    this.upgradesBtn.place(ur.x + ur.w / 2, ur.y + ur.h / 2);
+    this.upgradesBtnHot.place(ur.x + ur.w / 2, ur.y + ur.h / 2);
+    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesBtn.root, this.upgradesBtnHot.root);
 
     // Upgrades and achievements screen (hidden until opened; above the HUD, below the mute button).
     this.upgTitle.visible = false;
     this.upgMetal.anchor.set(1, 0.5);
-    this.upgMetal.position.set(1240, 68);
+    this.upgMetal.position.set(1056, 68);
     this.awardTitle.position.set(40, 124);
-    this.doctrineNote.position.set(40, 124);
+    this.doctrineNote.position.set(40, 118);
     this.tabTexts.forEach((t, i) => {
       t.anchor.set(0.5);
       t.position.set(this.tabRects[i]!.x + this.tabRects[i]!.w / 2, this.tabRects[i]!.y + this.tabRects[i]!.h / 2);
     });
-    this.upgBackText.anchor.set(0.5);
-    this.upgBackText.position.set(this.upgBack.x + this.upgBack.w / 2, this.upgBack.y + this.upgBack.h / 2);
+    this.upgBackBtn.place(this.upgBack.x + this.upgBack.w / 2, this.upgBack.y + this.upgBack.h / 2);
     this.upg.addChild(this.upgGfx, this.upgTitle, this.upgMetal, this.awardTitle, this.doctrineNote, ...this.tabTexts);
     this.upgRows.forEach((t, i) => {
       const r = this.upgRects[i]!;
@@ -694,52 +719,47 @@ export class PlayScene extends Scene {
       this.upg.addChild(t);
     });
     this.tierTexts.forEach((t, ti) => {
-      t.position.set(40, 124 + ti * 150 + 4 + 28);
+      t.position.set(40, 154 + ti * 156);
       t.visible = false;
       this.upg.addChild(t);
     });
     this.doctrineTexts.forEach((row, ti) =>
       row.forEach((t, oi) => {
         const r = this.doctrineRects[ti]![oi]!;
-        t.name.position.set(r.x + 16, r.y + 10);
-        t.desc.position.set(r.x + 16, r.y + 50);
+        t.name.position.set(r.x + 22, r.y + 8);
+        t.desc.position.set(r.x + 22, r.y + 46);
         this.upg.addChild(t.name, t.desc);
       }),
     );
-    this.upg.addChild(this.upgBackText);
+    this.upg.addChild(this.upgBackBtn.root);
     this.upg.visible = false;
-    this.hud.addChild(this.upg);
     // Mute is added to the scene root (above the overlay) in the constructor; 12 px gap from pause.
     this.mute.place(this.pauseRect.x - BUTTON - 12, this.pauseRect.y);
     for (const rect of this.shopRects) {
-      const name = new Text({ text: "", style: style(28) });
-      const info = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
-      const cost = new Text({ text: "", style: style(30, { fill: "#ffd36b" }) });
-      name.position.set(rect.x + 22, rect.y + 16);
-      info.position.set(rect.x + 22, rect.y + 56);
+      const name = new Text({ text: "", style: displayStyle(theme, 30) });
+      const info = new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
+      const cost = new Text({ text: "", style: displayStyle(theme, 34, { fill: M.gold! }) });
+      name.position.set(rect.x + 28, rect.y + 12);
+      info.position.set(rect.x + 28, rect.y + 56);
       cost.anchor.set(1, 0.5);
-      cost.position.set(rect.x + rect.w - 22, rect.y + rect.h / 2);
+      cost.position.set(rect.x + rect.w - 28, rect.y + rect.h / 2);
       this.hud.addChild(name, info, cost);
       this.shopTexts.push({ name, info, cost });
     }
     this.launchText.anchor.set(0.5);
-    this.launchText.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 38);
+    this.launchText.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 36);
     this.launchSub.anchor.set(0.5);
-    this.launchSub.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 78);
+    this.launchSub.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 76);
     this.hud.addChild(this.launchText, this.launchSub);
+    // The upgrades screen goes last so it covers the shop texts.
+    this.hud.addChild(this.upg);
 
-    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: 0x0c0614, alpha: 0.78 });
-    for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt, this.buttonAText, this.buttonBText]) t.anchor.set(0.5);
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: C.overlay, alpha: 0.75 });
+    for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
     this.overlayTitle.position.set(640, 170);
     this.overlayBody.position.set(640, 330);
     this.overlayPrompt.position.set(640, 560);
-    const a = this.rectA;
-    const b = this.rectB;
-    this.buttonA.roundRect(a.x, a.y, a.w, a.h, 22).fill(0xffd36b);
-    this.buttonAText.position.set(a.x + a.w / 2, a.y + a.h / 2);
-    this.buttonB.roundRect(b.x, b.y, b.w, b.h, 20).fill({ color: 0xffffff, alpha: 0.12 }).stroke({ color: 0xc9a7ff, width: 3 });
-    this.buttonBText.position.set(b.x + b.w / 2, b.y + b.h / 2);
-    this.overlay.addChild(this.overlayDim, this.rocket, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.buttonA, this.buttonAText, this.buttonB, this.buttonBText);
+    this.overlay.addChild(this.overlayDim, this.rocket, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.buttonA.root, this.buttonB.root);
     this.overlay.visible = false;
   }
 
@@ -754,13 +774,16 @@ export class PlayScene extends Scene {
       if (!v) return;
       const x = c.x + i * (c.w + c.gap);
       const current = i === 0;
-      g.roundRect(x, c.y, c.w, c.h, 14).fill({ color: current ? 0x3b2a55 : 0x221a30, alpha: 0.92 });
+      g.roundRect(x, c.y, c.w, c.h, PANEL_R).fill(current ? FILL_OK : FILL_NO);
       if (current) {
-        g.roundRect(x + 14, c.y + c.h - 18, c.w - 28, 8, 4).fill({ color: 0x000000, alpha: 0.4 });
-        g.roundRect(x + 14, c.y + c.h - 18, Math.max(8, (c.w - 28) * v.progress), 8, 4).fill(0xffc95c);
-        g.roundRect(x, c.y, c.w, c.h, 14).stroke({ color: 0xffd36b, width: 2 });
+        g.roundRect(x + 22, c.y + c.h - 18, c.w - 44, 8, 4).fill({ color: "#000000", alpha: 0.4 });
+        g.roundRect(x + 22, c.y + c.h - 18, Math.max(8, (c.w - 44) * v.progress), 8, 4).fill(M.gold!);
+        g.roundRect(x, c.y, c.w, c.h, PANEL_R).stroke({ color: C.accent, width: 2 });
       }
       setText(text, v.goal.label);
+      // A long label shrinks a little rather than spilling out of its chip.
+      text.scale.set(1);
+      text.scale.set(Math.min(1, (c.w - 44) / text.width));
       text.alpha = current ? 1 : 0.5;
     });
   }
@@ -772,17 +795,17 @@ export class PlayScene extends Scene {
     setText(this.rateText, `+${formatNumber(ratePerSecond(s))}/s${bonus}`);
 
     const frac = Math.min(1, s.mined / rockCapacity(s));
-    const bw = 360;
-    const bx = ROCK.x - bw / 2;
+    const bw = 400;
+    const bx = 270;
     this.rockBar
       .clear()
-      .roundRect(bx, 650, bw, 12, 6)
-      .fill({ color: 0x000000, alpha: 0.4 })
-      .roundRect(bx, 650, Math.max(12, bw * frac), 12, 6)
-      .fill(0xffc95c);
+      .roundRect(bx, 640, bw, 12, 6)
+      .fill({ color: "#000000", alpha: 0.4 })
+      .roundRect(bx, 640, Math.max(12, bw * frac), 12, 6)
+      .fill(M.gold!);
     // Progress line toward the first launch: percent mined (with a decimal while small) and a time left at the current rate.
     const rate = ratePerSecond(s);
-    const eta = rate > 0 && rockLeft(s) > 0 ? `  ·  about ${formatDuration(rockLeft(s) / rate)} to launch at this rate` : "";
+    const eta = rate > 0 && rockLeft(s) > 0 ? `  ·  about ${formatDuration(rockLeft(s) / rate)} to launch` : "";
     setText(this.rockText, canLaunch(s) ? "Rock mined out: launch!" : `Rock ${formatPercent(frac)} mined${eta}`);
 
     // Metal (shown once there is any), the running event and the Upgrades button with a badge when something is affordable.
@@ -790,26 +813,23 @@ export class PlayScene extends Scene {
     const ev = s.event;
     const evLabel = !ev ? "" : ev.kind === "vein" ? "Ore vein! Tap the glow" : ev.kind === "meteors" ? `Meteor shower! Taps pay more · ${Math.ceil(ev.left)}s` : `Power surge! Ore x2 · ${Math.ceil(ev.left)}s`;
     setText(this.eventText, this.mode === "playing" ? evLabel : "");
-    this.eventText.style.fill = ev?.kind === "vein" ? "#ffd36b" : ev?.kind === "meteors" ? "#ffb27a" : "#7fe3ff";
+    this.eventText.style.fill = ev?.kind === "vein" ? M.gold! : ev?.kind === "meteors" ? M.fire! : M.glow!;
     const upgAffordable = UPGRADES.some((_, i) => canAffordUpgrade(s, i)) || DOCTRINES.some((t, ti) => t.options.some((_, oi) => canChooseDoctrine(s, ti, oi)));
-    setText(this.upgradesLabel, upgAffordable ? "Upgrades!" : "Upgrades");
-    this.upgradesLabel.visible = this.mode === "playing" || this.mode === "ready";
+    const showUpg = this.mode === "playing" || this.mode === "ready";
+    this.upgradesBtn.root.visible = showUpg && !upgAffordable;
+    this.upgradesBtnHot.root.visible = showUpg && upgAffordable;
     if (this.mode === "upgrades") this.drawUpgrades();
 
     this.drawGoals();
 
     const g = this.shop.clear();
-    if (this.mode === "playing" || this.mode === "ready") {
-      g.roundRect(this.upgradesRect.x, this.upgradesRect.y, this.upgradesRect.w, this.upgradesRect.h, 18).fill({ color: upgAffordable ? 0x3b2a55 : 0x221a30, alpha: 0.92 });
-      if (upgAffordable) g.roundRect(this.upgradesRect.x, this.upgradesRect.y, this.upgradesRect.w, this.upgradesRect.h, 18).stroke({ color: 0xffd36b, width: 3 });
-    }
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
     BUILDINGS.forEach((b, i) => {
       const r = this.shopRects[i]!;
       const ok = canAfford(s, i);
       const owned = s.counts[i] ?? 0;
-      g.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: ok ? 0x3b2a55 : 0x221a30, alpha: 0.92 });
-      if (ok) g.roundRect(r.x, r.y, r.w, r.h, 18).stroke({ color: 0xffd36b, width: owned === 0 ? 3 + pulse * 3 : 3 });
+      g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).fill(ok ? FILL_OK : FILL_NO);
+      if (ok) g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).stroke({ color: C.accent, width: owned === 0 ? 3 + pulse * 3 : 3 });
       const t = this.shopTexts[i]!;
       setText(t.name, `${b.name}  ×${owned}`);
       setText(t.info, `+${formatNumber(b.rate * launchMultiplier(s.launches))} ore/s each`);
@@ -819,8 +839,10 @@ export class PlayScene extends Scene {
 
     const lr = this.launchRect;
     const ready = canLaunch(s);
-    g.roundRect(lr.x, lr.y, lr.w, lr.h, 20).fill({ color: ready ? 0xc9a7ff : 0x221a30, alpha: ready ? 0.6 + 0.4 * pulse : 0.92 });
-    setText(this.launchText, ready ? "LAUNCH COLONY" : "Launch");
+    g.roundRect(lr.x, lr.y, lr.w, lr.h, PANEL_R).fill({ color: ready ? C.primary : FILL_NO, alpha: ready ? 0.6 + 0.4 * pulse : 1 });
+    this.launchText.style.fill = ready ? C.onPrimary : C.text;
+    this.launchSub.style.fill = ready ? C.onPrimary : C.textMuted;
+    setText(this.launchText, ready ? "Launch colony" : "Launch");
     setText(this.launchSub, ready ? `Permanent bonus → x${launchMultiplier(s.launches + 1)}` : "Mine out the rock to launch");
     this.launchText.alpha = ready ? 1 : 0.55;
 
@@ -830,7 +852,7 @@ export class PlayScene extends Scene {
   }
 }
 
-function inside(p: { x: number; y: number }, b: Button): boolean {
+function inside(p: { x: number; y: number }, b: Rect): boolean {
   return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 }
 

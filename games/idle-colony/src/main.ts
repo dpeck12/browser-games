@@ -1,6 +1,7 @@
-import { Game, GameAudio } from "@bg/core";
+import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import { theme } from "./theme";
 
 // "Pebble Colony". Plan: docs/games/idle-colony.md
 // Portals: CrazyGames, GameDistribution, itch.io (see docs/second-set.md).
@@ -12,7 +13,7 @@ if (!parent) throw new Error("#app element missing");
 //   ?reset      start a fresh colony
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "pebble-colony", parent, background: "#140b22", orientation: "landscape" });
+const game = new Game({ id: "pebble-colony", parent, background: theme.colors.bg, orientation: "landscape" });
 
 // Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
 // GamePix names itself; every other portal gets a neutral line.
@@ -45,6 +46,7 @@ const portal = createPortal({
 });
 
 await portal.init();
+await loadThemeFonts(theme);
 // CrazyGames saves through its Data module; other portals keep localStorage.
 game.useSaveBackend(portal.saveBackend());
 await game.start();

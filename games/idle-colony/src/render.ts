@@ -1,19 +1,15 @@
-import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
+import { darken, displayStyle, objectRadius } from "@bg/core";
+import { Container, Graphics, Text } from "pixi.js";
 import { rockCapacity, type ColonyEvent, type ColonyState } from "./sim/economy";
+import { theme } from "./theme";
 
 /**
  * The colony view: a lumpy rock that fills up with buildings and drones as
  * the player buys them, plus floating "+12" pops. Plain Graphics only.
  */
 
-export const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
-export const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
-  fill: "#ffffff",
-  fontFamily: FONT,
-  fontSize: size,
-  fontWeight: "700",
-  ...extra,
-});
+/** "#rrggbb" to the number the particle system wants. */
+export const hexNum = (hex: string): number => parseInt(hex.slice(1), 16);
 
 export const ROCK = { x: 390, y: 400, r: 220 };
 
@@ -22,15 +18,21 @@ const MAX_DRAWN_PER_KIND = 24;
 const MAX_DRONES = 40;
 const GOLDEN = 2.399963;
 
+const M = theme.materials;
 const COLORS = {
-  rock: 0x6b5b7b,
-  rockDark: 0x4a3f57,
-  rockLight: 0x8c7aa0,
-  ore: 0xffc95c,
-  smelter: 0xff8a4c,
-  habitat: 0x7fe3ff,
-  drill: 0xc9a7ff,
-  drone: 0xfff2a8,
+  rock: M.stone!,
+  rockDark: darken(M.stone!, 0.5),
+  rockLight: theme.colors.text,
+  ore: M.gold!,
+  smelter: M.fire!,
+  smelterChimney: darken(M.fire!, 0.5),
+  habitat: M.glow!,
+  drill: M.crystal!,
+  drone: M.sand!,
+  droneCore: darken(M.sand!, 0.7),
+  light: theme.colors.text,
+  meteor: M.fire!,
+  surge: M.glow!,
 };
 
 interface Pop {
@@ -73,7 +75,7 @@ export class ColonyView {
     this.squash = 1;
     let pop = this.pops.find((p) => p.life <= 0) ?? (this.pops.length >= 30 ? this.pops[0] : undefined);
     if (!pop) {
-      const text = new Text({ text: "", style: style(32, { fill: "#ffd36b", stroke: { color: "#1b1026", width: 5 } }) });
+      const text = new Text({ text: "", style: displayStyle(theme, 32, { fill: theme.colors.accent, stroke: { color: theme.colors.ink, width: 5 } }) });
       text.anchor.set(0.5);
       this.popLayer.addChild(text);
       pop = { text, vy: 0, life: 0 };
@@ -96,19 +98,19 @@ export class ColonyView {
       const x = ROCK.x + Math.cos(ev.angle) * ROCK.r * 0.78;
       const y = ROCK.y + Math.sin(ev.angle) * ROCK.r * 0.78;
       const fade = Math.min(1, ev.left / 2);
-      g.circle(x, y, 48 + pulse * 10).fill({ color: 0xffd36b, alpha: 0.2 * fade });
-      g.circle(x, y, 30).fill({ color: 0xffd36b, alpha: 0.95 * fade }).stroke({ color: 0xffffff, width: 4, alpha: fade });
-      g.poly([x, y - 16, x + 11, y, x, y + 16, x - 11, y]).fill({ color: 0xfff7d0, alpha: fade });
+      g.circle(x, y, 48 + pulse * 10).fill({ color: COLORS.ore, alpha: 0.2 * fade });
+      g.circle(x, y, 30).fill({ color: COLORS.ore, alpha: 0.95 * fade }).stroke({ color: COLORS.light, width: 4, alpha: fade });
+      g.poly([x, y - 16, x + 11, y, x, y + 16, x - 11, y]).fill({ color: COLORS.light, alpha: fade });
       return;
     }
-    const color = ev.kind === "meteors" ? 0xff8a4c : 0x7fe3ff;
+    const color = ev.kind === "meteors" ? COLORS.meteor : COLORS.surge;
     g.circle(ROCK.x, ROCK.y, ROCK.r + 16 + pulse * 6).stroke({ color, width: 7, alpha: 0.35 + 0.35 * pulse });
     if (ev.kind === "meteors") {
       // A few streaks falling past the rock.
       for (let i = 0; i < 6; i++) {
         const x = ROCK.x - 260 + ((i * 97 + time * 220) % 520);
         const y = ROCK.y - 300 + ((i * 131 + time * 380) % 560);
-        g.moveTo(x, y).lineTo(x - 26, y - 44).stroke({ color: 0xffb27a, width: 4, alpha: 0.7 });
+        g.moveTo(x, y).lineTo(x - 26, y - 44).stroke({ color: COLORS.meteor, width: 4, alpha: 0.7 });
       }
     }
   }
@@ -155,7 +157,7 @@ export class ColonyView {
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i < 90; i++) {
-      this.stars.circle(rnd() * 1280, rnd() * 720, rnd() * 1.8 + 0.4).fill({ color: 0xffffff, alpha: 0.25 + rnd() * 0.5 });
+      this.stars.circle(rnd() * 1280, rnd() * 720, rnd() * 1.8 + 0.4).fill({ color: theme.colors.textMuted, alpha: 0.15 + rnd() * 0.4 });
     }
   }
 
@@ -175,7 +177,7 @@ export class ColonyView {
       [-130, 40, 14],
     ];
     for (const [x, y, r] of craters) {
-      this.rockBody.circle(x, y, r).fill(COLORS.rockDark).circle(x - r * 0.25, y - r * 0.25, r * 0.6).fill({ color: COLORS.rockLight, alpha: 0.25 });
+      this.rockBody.circle(x, y, r).fill(COLORS.rockDark).circle(x - r * 0.25, y - r * 0.25, r * 0.6).fill({ color: COLORS.rockLight, alpha: 0.2 });
     }
     // Ore veins.
     for (let i = 0; i < 9; i++) {
@@ -189,8 +191,8 @@ export class ColonyView {
   private drawBuildings(s: ColonyState): void {
     const g = this.buildings.clear();
     const kinds: [number, (x: number, y: number, a: number) => void][] = [
-      [s.counts[1] ?? 0, (x, y) => g.roundRect(x - 11, y - 11, 22, 22, 4).fill(COLORS.smelter).rect(x + 3, y - 20, 6, 10).fill(0x9a5536)],
-      [s.counts[2] ?? 0, (x, y) => g.circle(x, y, 13).fill(COLORS.habitat).circle(x, y, 6).fill({ color: 0xffffff, alpha: 0.7 })],
+      [s.counts[1] ?? 0, (x, y) => g.roundRect(x - 11, y - 11, 22, 22, objectRadius(theme, 22, 22)).fill(COLORS.smelter).rect(x + 3, y - 20, 6, 10).fill(COLORS.smelterChimney)],
+      [s.counts[2] ?? 0, (x, y) => g.circle(x, y, 13).fill(COLORS.habitat).circle(x, y, 6).fill({ color: COLORS.light, alpha: 0.7 })],
       [s.counts[3] ?? 0, (x, y, a) => {
         const c = Math.cos(a);
         const sn = Math.sin(a);
@@ -210,7 +212,7 @@ export class ColonyView {
       }
     });
     // The colony beacon: one light per launch.
-    for (let i = 0; i < Math.min(s.launches, 8); i++) g.star(-40 + i * 12, -ROCK.r * 0.2, 5, 6, 3).fill(0xffffff);
+    for (let i = 0; i < Math.min(s.launches, 8); i++) g.star(-40 + i * 12, -ROCK.r * 0.2, 5, 6, 3).fill(COLORS.light);
   }
 
   private drawDrones(count: number, time: number): void {
@@ -222,7 +224,7 @@ export class ColonyView {
       const d = ROCK.r * (1.12 + (i % 4) * 0.07);
       const x = Math.cos(a) * d;
       const y = Math.sin(a) * d * 0.85;
-      g.circle(x, y, 6).fill(COLORS.drone).circle(x, y, 2.5).fill(0x3a2a10);
+      g.circle(x, y, 6).fill(COLORS.drone).circle(x, y, 2.5).fill(COLORS.droneCore);
     }
   }
 }
@@ -232,13 +234,13 @@ export function drawRocket(g: Graphics, x: number, y: number, flame: number): Gr
   return g
     .clear()
     .poly([x, y - 70, x + 24, y - 20, x + 24, y + 30, x - 24, y + 30, x - 24, y - 20])
-    .fill(0xeeeaf7)
+    .fill(COLORS.light)
     .circle(x, y - 10, 10)
-    .fill(0x7fe3ff)
+    .fill(COLORS.habitat)
     .poly([x - 24, y + 10, x - 44, y + 40, x - 24, y + 30])
-    .fill(0xff8a4c)
+    .fill(COLORS.smelter)
     .poly([x + 24, y + 10, x + 44, y + 40, x + 24, y + 30])
-    .fill(0xff8a4c)
+    .fill(COLORS.smelter)
     .poly([x - 14, y + 30, x + 14, y + 30, x, y + 50 + flame * 30])
-    .fill(0xffc95c);
+    .fill(COLORS.ore);
 }
