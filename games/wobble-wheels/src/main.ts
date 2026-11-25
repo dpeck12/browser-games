@@ -3,6 +3,7 @@ import { LEVELS, levelAt, rateRun } from "./levels";
 import { Renderer } from "./render";
 import { STEP, WobbleSim } from "./sim";
 import { installTestHook, noteScreen } from "./test-hook";
+import { applyUiTheme, loadFonts } from "./ui-style";
 
 type Screen = "title" | "select" | "playing" | "crashed" | "result";
 
@@ -17,6 +18,10 @@ const $ = <T extends HTMLElement>(id: string): T => {
 };
 
 installTestHook();
+// Theme the HTML menus and HUD, and load the theme fonts before anything is shown.
+applyUiTheme();
+await loadFonts();
+
 const appEl = $("app");
 const renderer = new Renderer(appEl);
 
