@@ -57,6 +57,8 @@ export class GameMonetizeDriver implements PortalDriver {
   private resumeWaiter: (() => void) | null = null;
   /** SDK_GAME_START arrived, possibly before the break started waiting for it. */
   private resumeSeen = false;
+  /** True only while a banner break is running; SDK events outside a break are ignored. */
+  private breakActive = false;
 
   constructor(private readonly gameId: string = import.meta.env?.VITE_GAMEMONETIZE_GAME_ID ?? "") {}
 
@@ -113,6 +115,8 @@ export class GameMonetizeDriver implements PortalDriver {
         break;
       }
       case "SDK_GAME_START": {
+        // Only events from a live break count; a late one from an earlier break is ignored.
+        if (!this.breakActive) break;
         this.resumeSeen = true;
         const waiter = this.resumeWaiter;
         this.resumeWaiter = null;
@@ -130,28 +134,35 @@ export class GameMonetizeDriver implements PortalDriver {
     const sdk = globals.sdk;
     if (!sdk || typeof sdk.showBanner !== "function") return;
 
+    this.breakActive = true;
     this.resumeSeen = false;
-    const paused = new Promise<boolean>((resolve) => {
-      this.pauseWaiter = () => resolve(true);
-      setTimeout(() => resolve(false), PAUSE_WAIT_MS);
-    });
+    let pauseTimer: ReturnType<typeof setTimeout> | undefined;
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      sdk.showBanner();
-    } catch {
-      this.pauseWaiter = null;
-      return;
-    }
-    if (!(await paused)) {
-      this.pauseWaiter = null;
-      return;
-    }
+      const paused = new Promise<boolean>((resolve) => {
+        this.pauseWaiter = () => resolve(true);
+        pauseTimer = setTimeout(() => resolve(false), PAUSE_WAIT_MS);
+      });
+      try {
+        sdk.showBanner();
+      } catch {
+        return;
+      }
+      if (!(await paused)) return;
 
-    onStart();
-    if (this.resumeSeen) return;
-    await new Promise<void>((resolve) => {
-      this.resumeWaiter = resolve;
-      setTimeout(resolve, RESUME_TIMEOUT_MS);
-    });
-    this.resumeWaiter = null;
+      clearTimeout(pauseTimer);
+      onStart();
+      if (this.resumeSeen) return;
+      await new Promise<void>((resolve) => {
+        this.resumeWaiter = resolve;
+        resumeTimer = setTimeout(resolve, RESUME_TIMEOUT_MS);
+      });
+    } finally {
+      clearTimeout(pauseTimer);
+      clearTimeout(resumeTimer);
+      this.pauseWaiter = null;
+      this.resumeWaiter = null;
+      this.breakActive = false;
+    }
   }
 }
