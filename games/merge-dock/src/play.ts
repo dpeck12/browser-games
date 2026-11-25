@@ -1,6 +1,7 @@
-import { FixedStep, MuteButton, Scene, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button as CoreButton, FixedStep, MuteButton, Scene, bodyStyle, displayStyle, drawPanel, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
-import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
+import { Container, Graphics, Text } from "pixi.js";
+import { theme } from "./theme";
 import { shouldOfferReward, shouldShowMidgame } from "./ad-flow";
 import { dayKey } from "./date";
 import { DAYS } from "./days";
@@ -22,25 +23,41 @@ import type { DayConfig } from "./sim/types";
  */
 type Mode = "title" | "ready" | "playing" | "paused" | "dayEnd" | "upgrades" | "busy";
 
-const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
 const W = 1280;
 const H = 720;
-const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
-  fill: "#ffffff",
-  fontFamily: FONT,
-  fontSize: size,
-  fontWeight: "700",
-  ...extra,
-});
+const { colors } = theme;
 
-interface Button {
-  root: Container;
-  bg: Graphics;
-  label: Text;
-  rect: { x: number; y: number; w: number; h: number };
-  /** Draws a small video icon left of the label (rewarded ads only). */
-  video: boolean;
-  color: string;
+/**
+ * A button that can switch between the theme's primary and secondary looks (core Button fixes its kind at creation, so
+ * both are built and one is shown). `rect` is its tap target in design units.
+ */
+class Btn {
+  readonly root = new Container();
+  readonly rect: { x: number; y: number; w: number; h: number };
+  /** Label as shown, for tap targets. */
+  text = "";
+  private readonly variants: Record<ButtonKind, CoreButton>;
+
+  constructor(w: number) {
+    this.variants = { primary: new CoreButton(theme, "", "primary", w), secondary: new CoreButton(theme, "", "secondary", w) };
+    this.root.addChild(this.variants.primary.root, this.variants.secondary.root);
+    this.rect = { x: 0, y: 0, w, h: theme.shape.buttonHeight };
+  }
+
+  /** Shows the button with `label`, centred on (cx, cy). */
+  set(label: string, cx: number, cy: number, kind: ButtonKind, video: boolean): void {
+    this.text = label;
+    this.root.visible = true;
+    this.rect.x = cx - this.rect.w / 2;
+    this.rect.y = cy - this.rect.h / 2;
+    for (const k of ["primary", "secondary"] as const) {
+      const v = this.variants[k];
+      v.root.visible = k === kind;
+      v.setText(label);
+      v.place(cx, cy);
+      v.setVideoIcon(video && k === kind);
+    }
+  }
 }
 
 export class PlayScene extends Scene {
@@ -76,35 +93,39 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
 
   private readonly hud = new Container();
-  private readonly dayText = new Text({ text: "", style: style(30, { stroke: { color: "#3a2410", width: 5 } }) });
-  private readonly shipText = new Text({ text: "", style: style(26, { fill: "#fff6e0", stroke: { color: "#3a2410", width: 4 } }) });
-  private readonly coinText = new Text({ text: "", style: style(30, { fill: "#ffe066", stroke: { color: "#3a2410", width: 5 } }) });
+  private readonly dayText = new Text({ text: "", style: displayStyle(theme, theme.scale.body) });
+  private readonly shipText = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: colors.textMuted }) });
+  private readonly coinText = new Text({ text: "", style: displayStyle(theme, theme.scale.body, { fill: colors.accent }) });
   private readonly pauseButton = new Graphics();
   private readonly pauseRect = { x: W - 100, y: 8, w: 88, h: 88 };
-  private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#3a2410", width: 6 }, align: "center" }) });
+  private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", wordWrap: true, wordWrapWidth: 1000 }) });
+  /** Surface plate behind the hint so it reads over both the water and the planks. */
+  private readonly hintPlate = new Graphics();
+  private hintPlateFor = "";
 
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly overlayTitle = new Text({ text: "", style: style(72, { stroke: { color: "#3a2410", width: 8 } }) });
-  private readonly overlayBody = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
-  private readonly primary: Button;
-  private readonly secondary: Button;
-  private readonly prevDay: Button;
-  private readonly nextDay: Button;
+  private readonly overlayPanel = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: colors.accent }) });
+  private readonly overlayBody = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 42 }) });
+  private readonly primary: Btn;
+  private readonly secondary: Btn;
+  private readonly prevDay: Btn;
+  private readonly nextDay: Btn;
   /** The upgrade shop: a full-screen layer above the overlay. */
   private readonly shop = new Container();
-  private readonly shopTitle = new Text({ text: "Dock upgrades", style: style(60, { stroke: { color: "#3a2410", width: 7 } }) });
-  private readonly shopCoins = new Text({ text: "", style: style(34, { fill: "#ffe066", stroke: { color: "#3a2410", width: 5 } }) });
+  private readonly shopTitle = new Text({ text: "Dock upgrades", style: displayStyle(theme, theme.scale.heading, { fill: colors.accent }) });
+  private readonly shopCoins = new Text({ text: "", style: displayStyle(theme, 34, { fill: colors.accent }) });
   private readonly shopRows = UPGRADES.map(() => ({
-    name: new Text({ text: "", style: style(36, { stroke: { color: "#3a2410", width: 5 } }) }),
-    desc: new Text({ text: "", style: style(26, { fontWeight: "500", fill: "#fff6e0" }) }),
+    name: new Text({ text: "", style: displayStyle(theme, 36) }),
+    desc: new Text({ text: "", style: bodyStyle(theme, 26, { fill: colors.textMuted }) }),
     pips: new Graphics(),
   }));
-  private readonly buyButtons: Button[];
-  private readonly shopBack: Button;
-  private readonly upgradesButton: Button;
-  private readonly rushButton: Button;
-  private readonly dailyButton: Button;
+  private readonly buyButtons: Btn[];
+  private readonly shopBack: Btn;
+  private readonly upgradesButton: Btn;
+  private readonly rushButton: Btn;
+  private readonly dailyButton: Btn;
   /** Where the shop was opened from, so Back returns there. */
   private shopFrom: "title" | "dayEnd" = "title";
 
@@ -123,15 +144,15 @@ export class PlayScene extends Scene {
     this.rush = this.progress.rushOn;
     this.dayIndex = clampDay(startDay ?? this.progress.unlocked);
     this.mute = new MuteButton(audio, 88);
-    this.primary = makeButton("", 340, 88, "#3fbf6a");
-    this.secondary = makeButton("", 400, 88, "#2b8fc4");
-    this.prevDay = makeButton("<", 88, 88, "#8a5a32");
-    this.nextDay = makeButton(">", 88, 88, "#8a5a32");
-    this.upgradesButton = makeButton("Upgrades", 300, 88, "#c98a2b");
-    this.rushButton = makeButton("Rush", 300, 88, "#c8402f");
-    this.dailyButton = makeButton("Daily", 300, 88, "#6b4fa0");
-    this.buyButtons = UPGRADES.map(() => makeButton("", 320, 88, "#3fbf6a"));
-    this.shopBack = makeButton("Back", 260, 88, "#8a5a32");
+    this.primary = new Btn(340);
+    this.secondary = new Btn(520);
+    this.prevDay = new Btn(88);
+    this.nextDay = new Btn(88);
+    this.upgradesButton = new Btn(300);
+    this.rushButton = new Btn(300);
+    this.dailyButton = new Btn(300);
+    this.buyButtons = UPGRADES.map(() => new Btn(320));
+    this.shopBack = new Btn(260);
     this.buildHud();
     // Mute sits above the overlay so it works on the title, pause and day-end screens.
     this.root.addChild(this.view.root, this.hud, this.overlay, this.shop, this.mute.root);
@@ -155,7 +176,7 @@ export class PlayScene extends Scene {
 
   override tapTargets(): TapTarget[] {
     const out: TapTarget[] = [];
-    const add = (b: Button): void => void out.push({ ...b.rect, label: b.label.text });
+    const add = (b: Btn): void => void out.push({ ...b.rect, label: b.text });
     if (this.hud.visible && this.mode === "playing") out.push({ ...this.pauseRect, label: "pause" });
     if (this.mode === "title") {
       add(this.primary);
@@ -317,17 +338,17 @@ export class PlayScene extends Scene {
     const dailyLine = this.progress.dailyDone[today] !== undefined ? `Daily harbour done today${streak > 1 ? ` · ${streak} day streak` : ""}` : streak > 0 ? `Daily harbour: ${streak} day streak to keep` : "Daily harbour: a new set of orders every day";
     this.showOverlay("Merge Dock", `Merge the cargo. Fill the orders. Beat the tide.\n\nDay ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}${this.rush ? "  ·  RUSH x" + RUSH_COIN_MULT : ""}\n${dailyLine}`);
     this.overlayBody.y = H * 0.44;
-    this.setButton(this.primary, this.sdkReady ? "Play" : "Loading…", W / 2, H * 0.72);
+    this.setButton(this.primary, this.sdkReady ? "Play" : "Loading…", W / 2, H * 0.72, false, "primary");
     this.secondary.root.visible = false;
     this.prevDay.root.visible = this.dayIndex > 0;
     this.nextDay.root.visible = this.dayIndex < this.progress.unlocked;
-    this.setButton(this.prevDay, "<", W / 2 - 300, H * 0.72);
-    this.setButton(this.nextDay, ">", W / 2 + 300, H * 0.72);
+    this.setButton(this.prevDay, "<", W / 2 - 300, H * 0.72, false, "secondary");
+    this.setButton(this.nextDay, ">", W / 2 + 300, H * 0.72, false, "secondary");
     // Bottom row: Rush (only on a cleared day), Daily, Upgrades.
     const cleared = dayCleared(this.progress, day.id);
-    this.setButton(this.dailyButton, "Daily", cleared ? W / 2 : W / 2 - 170, H * 0.87);
-    this.setButton(this.upgradesButton, anyAffordable(this.progress) ? "Upgrades!" : "Upgrades", cleared ? W / 2 + 320 : W / 2 + 170, H * 0.87);
-    if (cleared) this.setButton(this.rushButton, this.rush ? "Rush: ON" : "Rush: off", W / 2 - 320, H * 0.87);
+    this.setButton(this.dailyButton, "Daily", cleared ? W / 2 : W / 2 - 170, H * 0.87, false, "secondary");
+    this.setButton(this.upgradesButton, anyAffordable(this.progress) ? "Upgrades!" : "Upgrades", cleared ? W / 2 + 320 : W / 2 + 170, H * 0.87, false, anyAffordable(this.progress) ? "primary" : "secondary");
+    if (cleared) this.setButton(this.rushButton, this.rush ? "Rush: ON" : "Rush: off", W / 2 - 320, H * 0.87, false, this.rush ? "primary" : "secondary");
     else this.rushButton.root.visible = false;
   }
 
@@ -417,13 +438,15 @@ export class PlayScene extends Scene {
       this.showOverlay(
         this.daily ? "Daily clear!" : this.rush ? "Rush clear!" : last ? "Harbour done!" : "Day clear!",
         `${this.cfg.name}: all ${s.orders.length} ships sailed full.\n+${s.coins} coins${best ? " · best yet" : ""}${extra}`,
+        false,
+        colors.positive,
       );
       this.rewardStage = shouldOfferReward({ coins: s.coins, offeredThisSession: this.rewardOffered });
       if (this.rewardStage) {
         // Rewarded offer alone first, once per session; the Next day button only appears afterwards.
         this.rewardOffered = true;
-        this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.66, this.portal.hasAds);
-        this.setButton(this.primary, "No thanks", W / 2, H * 0.82);
+        this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.66, this.portal.hasAds, "primary");
+        this.setButton(this.primary, "No thanks", W / 2, H * 0.82, false, "secondary");
       } else {
         this.showNextStage();
       }
@@ -434,9 +457,11 @@ export class PlayScene extends Scene {
         s.lossReason === "ship-missed"
           ? `A ship sailed without its cargo.\nShips filled: ${s.shipsDone} of ${s.orders.length}`
           : `No room for the next crate. Merge early to keep space.\nShips filled: ${s.shipsDone} of ${s.orders.length}`,
+        false,
+        colors.danger,
       );
       this.rewardStage = false;
-      this.setButton(this.primary, "Try again", W / 2, H * 0.7);
+      this.setButton(this.primary, "Try again", W / 2, H * 0.7, false, "primary");
       this.showSpendButton();
     }
     this.overlayBody.y = H * 0.44;
@@ -450,13 +475,13 @@ export class PlayScene extends Scene {
     this.rewardStage = false;
     const special = this.daily !== null || this.rush;
     const last = this.dayIndex === DAYS.length - 1;
-    this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", W / 2, H * 0.7);
+    this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", W / 2, H * 0.7, false, "primary");
     this.showSpendButton();
   }
 
   /** The Upgrades button on day-end screens, with a badge when something can be bought. */
   private showSpendButton(): void {
-    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", W / 2, H * 0.84);
+    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", W / 2, H * 0.84, false, "secondary");
   }
 
   private async continueAfterDay(): Promise<void> {
@@ -508,8 +533,8 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
-    this.showOverlay("Paused", `${this.daily ? "Daily harbour" : "Day " + (this.dayIndex + 1) + " · " + this.cfg.name}\n\nTap to resume`);
-    this.overlayBody.y = H * 0.55;
+    this.showOverlay("Paused", `${this.daily ? "Daily harbour" : "Day " + (this.dayIndex + 1) + " · " + this.cfg.name}\n\nTap to resume`, true);
+    this.overlayBody.y = H * 0.46;
     this.primary.root.visible = this.secondary.root.visible = this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
   }
 
@@ -530,41 +555,42 @@ export class PlayScene extends Scene {
     this.coinText.position.set(W - 218, 26);
     this.mute.place(W - 200, 8);
     this.hint.anchor.set(0.5);
-    this.hint.position.set(W / 2 + 140, H - 44);
+    this.hint.position.set(W / 2, H - 44);
     const b = this.pauseRect;
     this.pauseButton
       .roundRect(b.x, b.y, b.w, b.h, 18)
       .fill({ color: "#000000", alpha: 0.3 })
       .rect(b.x + 27, b.y + 22, 12, 44)
       .rect(b.x + 49, b.y + 22, 12, 44)
-      .fill("#ffffff");
-    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hint);
+      .fill(colors.onPrimary);
+    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hintPlate, this.hint);
 
-    this.overlayDim.rect(0, 0, W, H).fill({ color: "#10283a", alpha: 0.78 });
+    this.overlayDim.rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
     this.overlayTitle.anchor.set(0.5);
     this.overlayTitle.position.set(W / 2, H * 0.2);
     this.overlayBody.anchor.set(0.5);
     this.overlayBody.position.set(W / 2, H * 0.44);
-    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody);
     for (const btn of [this.primary, this.secondary, this.prevDay, this.nextDay, this.upgradesButton, this.rushButton, this.dailyButton]) this.overlay.addChild(btn.root);
     this.overlay.visible = false;
     this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
 
     // Upgrade shop layer.
-    const shopDim = new Graphics().rect(0, 0, W, H).fill({ color: "#10283a", alpha: 0.94 });
+    const shopDim = new Graphics().rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
+    const shopPanel = drawPanel(new Graphics(), theme, 40, 14, W - 80, H - 28);
     this.shopTitle.anchor.set(0.5);
     this.shopTitle.position.set(W / 2, 66);
     this.shopCoins.anchor.set(1, 0.5);
-    this.shopCoins.position.set(W - 200, 66);
-    this.shop.addChild(shopDim, this.shopTitle, this.shopCoins);
+    this.shopCoins.position.set(W - 240, 66);
+    this.shop.addChild(shopDim, shopPanel, this.shopTitle, this.shopCoins);
     this.shopRows.forEach((r, i) => {
       r.name.position.set(120, 140 + i * 118);
       r.desc.position.set(120, 140 + i * 118 + 46);
       this.shop.addChild(r.name, r.desc, r.pips);
-      this.setButton(this.buyButtons[i]!, "", W - 120 - 160, 140 + i * 118 + 36);
+      this.setButton(this.buyButtons[i]!, "", W - 120 - 160, 140 + i * 118 + 36, false, "secondary");
       this.shop.addChild(this.buyButtons[i]!.root);
     });
-    this.setButton(this.shopBack, "Back", W / 2, H - 62);
+    this.setButton(this.shopBack, "Back", W / 2, H - 62, false, "primary");
     this.shop.addChild(this.shopBack.root);
     this.shop.visible = false;
   }
@@ -612,32 +638,29 @@ export class PlayScene extends Scene {
       row.desc.text = maxed ? `${u.levels[u.levels.length - 1]!.text}  (max)` : u.levels[level]!.text;
       // Level pips next to the name.
       const g = row.pips.clear();
-      u.levels.forEach((_, k) => g.circle(row.name.x + 330 + k * 34, row.name.y + 22, 11).fill(k < level ? "#ffe066" : "#000000").stroke({ color: "#ffe066", width: 3, alpha: k < level ? 1 : 0.5 }));
+      u.levels.forEach((_, k) => g.circle(row.name.x + 330 + k * 34, row.name.y + 22, 11).fill(k < level ? colors.accent : colors.surface).stroke({ color: colors.accent, width: 3, alpha: k < level ? 1 : 0.5 }));
       const b = this.buyButtons[i]!;
       const cost = nextCost(p, u.id as UpgradeId);
       const afford = canAfford(p, u.id as UpgradeId);
-      b.color = maxed ? "#5d5d5d" : afford ? "#3fbf6a" : "#8a5a32";
-      b.label.text = maxed ? "Maxed" : `Buy · ${cost}`;
+      this.setButton(b, maxed ? "Maxed" : `Buy · ${cost}`, b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2, false, afford && !maxed ? "primary" : "secondary");
       b.root.alpha = maxed ? 0.6 : afford ? 1 : 0.7;
-      drawButton(b);
     });
   }
 
-  private showOverlay(title: string, body: string): void {
+  /** `small` is the compact pause panel; `titleColor` defaults to the accent. */
+  private showOverlay(title: string, body: string, small = false, titleColor: string = colors.accent): void {
     this.overlayTitle.text = title;
+    this.overlayTitle.style.fill = titleColor;
     this.overlayBody.text = body;
     this.overlay.visible = true;
     this.primary.root.visible = true;
+    const g = this.overlayPanel.clear();
+    if (small) drawPanel(g, theme, 340, 70, 600, 380);
+    else drawPanel(g, theme, 120, 36, 1040, 650);
   }
 
-  private setButton(b: Button, label: string, cx: number, cy: number, video = false): void {
-    b.label.text = label;
-    b.video = video;
-    b.root.visible = true;
-    const r = b.rect;
-    r.x = cx - r.w / 2;
-    r.y = cy - r.h / 2;
-    drawButton(b);
+  private setButton(b: Btn, label: string, cx: number, cy: number, video: boolean, kind: ButtonKind): void {
+    b.set(label, cx, cy, kind, video);
   }
 
   private updateHud(): void {
@@ -651,32 +674,18 @@ export class PlayScene extends Scene {
       this.hint.visible = false;
       this.tipUntil = 0;
     }
-    if (this.hint.visible) this.hint.alpha = 0.7 + 0.3 * Math.sin(this.time * 4);
+    this.hintPlate.visible = this.hint.visible;
+    if (this.hint.visible) {
+      const key = `${this.hint.text}|${this.hint.width}`;
+      if (key !== this.hintPlateFor) {
+        this.hintPlateFor = key;
+        const w = this.hint.width + 48;
+        const h = this.hint.height + 16;
+        drawPanel(this.hintPlate.clear(), theme, this.hint.x - w / 2, this.hint.y - h / 2, w, h);
+      }
+      this.hintPlate.alpha = this.hint.alpha = 0.8 + 0.2 * Math.sin(this.time * 4);
+    }
   }
-}
-
-function makeButton(label: string, w: number, h: number, color: string): Button {
-  const root = new Container();
-  const bg = new Graphics();
-  const text = new Text({ text: label, style: style(h > 75 ? 40 : 30) });
-  text.anchor.set(0.5);
-  root.addChild(bg, text);
-  return { root, bg, label: text, rect: { x: 0, y: 0, w, h }, video: false, color };
-}
-
-function drawButton(b: Button): void {
-  const r = b.rect;
-  const color = b.color;
-  b.bg.clear().roundRect(r.x, r.y + 6, r.w, r.h, 18).fill({ color: "#000000", alpha: 0.3 }).roundRect(r.x, r.y, r.w, r.h, 18).fill(color);
-  let cx = r.x + r.w / 2;
-  if (b.video) {
-    // Small video-camera icon: tells the player an ad will play.
-    const ix = r.x + 30;
-    const iy = r.y + r.h / 2;
-    b.bg.roundRect(ix, iy - 11, 28, 22, 4).fill("#ffffff").poly([ix + 30, iy, ix + 42, iy - 9, ix + 42, iy + 9]).fill("#ffffff");
-    cx += 22;
-  }
-  b.label.position.set(cx, r.y + r.h / 2);
 }
 
 function hit(r: { x: number; y: number; w: number; h: number }, p: { x: number; y: number }): boolean {
