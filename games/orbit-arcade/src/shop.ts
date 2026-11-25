@@ -1,4 +1,5 @@
 import type { Progress } from "./progress";
+import { theme } from "./theme";
 
 /**
  * The stardust shop: cosmetic ships and trails only, so nothing changes how the
@@ -27,17 +28,21 @@ export interface ShopItem {
 export const DEFAULT_SHIP = "classic";
 export const DEFAULT_TRAIL = "spark";
 
+const { colors, materials: m } = theme;
+
+// Ships differ by hull shape and material; trails by material and style.
+// Classic and Scout share a shape but not a colour; Nova and Aurora share one the same way.
 export const ITEMS: readonly ShopItem[] = [
-  { id: "classic", kind: "ship", name: "Classic", price: 0, color: "#ffffff", accent: "#ffd166", shape: "arrow" },
-  { id: "scout", kind: "ship", name: "Scout", price: 15, color: "#7cf3ff", accent: "#ffffff", shape: "arrow" },
-  { id: "ember", kind: "ship", name: "Ember", price: 50, color: "#ff8a5b", accent: "#ffd166", shape: "dart" },
-  { id: "nova", kind: "ship", name: "Nova", price: 120, color: "#ff6bd6", accent: "#ffffff", shape: "wing" },
-  { id: "aurora", kind: "ship", name: "Aurora", price: 260, color: "#8dffc9", accent: "#a78bff", shape: "wing" },
-  { id: "spark", kind: "trail", name: "Spark", price: 0, color: "#ffd166", accent: "#ffd166", trailStyle: "plain" },
-  { id: "frost", kind: "trail", name: "Frost", price: 30, color: "#7cf3ff", accent: "#ffffff", trailStyle: "plain" },
-  { id: "rose", kind: "trail", name: "Rose", price: 80, color: "#ff6bd6", accent: "#ff4d6d", trailStyle: "plain" },
-  { id: "prism", kind: "trail", name: "Prism", price: 180, color: "#ff4d6d", accent: "#4ad0ff", trailStyle: "rainbow" },
-  { id: "ghost", kind: "trail", name: "Ghost", price: 380, color: "#ffffff", accent: "#b9c3ff", trailStyle: "ghost" },
+  { id: "classic", kind: "ship", name: "Classic", price: 0, color: colors.text, accent: colors.primary, shape: "arrow" },
+  { id: "scout", kind: "ship", name: "Scout", price: 15, color: m.water!, accent: colors.text, shape: "arrow" },
+  { id: "ember", kind: "ship", name: "Ember", price: 50, color: m.fire!, accent: colors.primary, shape: "dart" },
+  { id: "nova", kind: "ship", name: "Nova", price: 120, color: m.crystal!, accent: colors.text, shape: "wing" },
+  { id: "aurora", kind: "ship", name: "Aurora", price: 260, color: m.grass!, accent: m.crystal!, shape: "wing" },
+  { id: "spark", kind: "trail", name: "Spark", price: 0, color: colors.primary, accent: colors.primary, trailStyle: "plain" },
+  { id: "frost", kind: "trail", name: "Frost", price: 30, color: m.ice!, accent: colors.text, trailStyle: "plain" },
+  { id: "rose", kind: "trail", name: "Rose", price: 80, color: m.brick!, accent: m.fire!, trailStyle: "plain" },
+  { id: "prism", kind: "trail", name: "Prism", price: 180, color: m.fire!, accent: colors.accent, trailStyle: "rainbow" },
+  { id: "ghost", kind: "trail", name: "Ghost", price: 380, color: colors.text, accent: colors.textMuted, trailStyle: "ghost" },
 ];
 
 export function itemById(id: string): ShopItem | undefined {

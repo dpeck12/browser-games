@@ -1,17 +1,17 @@
 import { CommandBuffer } from "./cmd-buffer";
-import { FixedStep, HitStop, MuteButton, Particles, Scene, Shake, hashSeed, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, hashSeed, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { afterBreak, tipsDone } from "./flow";
 import { Hangar } from "./hangar";
 import { Interpolator } from "./interp";
 import { loadProgress, recordRun, saveProgress, type Progress } from "./progress";
-import { WorldView } from "./render";
+import { WorldView, hexNum } from "./render";
 import { applyRun, dayKey, liveStreak, missionDay, missionsForDay, type MissionResult } from "./missions";
 import { balance, hasAffordableUnlock, nextUnlock } from "./shop";
 import { activeWorld } from "./worlds";
 import { TapHold, initialState, revive, score, stepOrbit, type Command, type OrbitState } from "./sim/orbit";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
 
 /**
  * title     title screen with a Play button
@@ -36,8 +36,14 @@ const REDUCED_MOTION = (() => {
     return false;
   }
 })();
+const colors = theme.colors;
+const display = (size: number, extra = {}) => displayStyle(theme, size, extra);
+const body = (size: number, extra = {}) => bodyStyle(theme, size, extra);
 /** HUD buttons are this big in design px (about 44 px on a phone). */
 const BTN = 88;
+/** Mission panel: first row offset and row pitch (two lines of text, a count line and a bar). */
+const ROW0 = 44;
+const ROW_PITCH = 124;
 /** A run must last this long before "Continue?" is offered. */
 const CONTINUE_MIN_TIME = 15;
 
@@ -69,37 +75,38 @@ export class PlayScene extends Scene {
   private readonly world = new Container();
   private readonly goalHint = new Container();
   private readonly goalIcons = new Graphics();
-  private readonly goalDust = new Text({ text: "Grab for points", style: style(26, { fill: "#ffd166", stroke: { color: "#0b0f24", width: 5 } }) });
-  private readonly goalDebris = new Text({ text: "Dodge", style: style(26, { fill: "#ff8a5b", stroke: { color: "#0b0f24", width: 5 } }) });
+  private readonly goalDust = new Text({ text: "Grab for points", style: body(26, { fill: colors.primary, stroke: { color: colors.bg, width: 5 } }) });
+  private readonly goalDebris = new Text({ text: "Dodge", style: body(26, { fill: colors.danger, stroke: { color: colors.bg, width: 5 } }) });
   private sdkReady = false;
 
   private readonly hud = new Container();
-  private readonly scoreText = new Text({ text: "", style: style(44) });
-  private readonly bestText = new Text({ text: "", style: style(26, { fill: "#b9c3ff", fontWeight: "500" }) });
-  private readonly dustText = new Text({ text: "", style: style(28, { fill: "#ffd166" }) });
+  private readonly scoreText = new Text({ text: "", style: display(52) });
+  private readonly bestText = new Text({ text: "", style: body(24, { fill: colors.textMuted }) });
+  private readonly dustText = new Text({ text: "", style: display(32, { fill: colors.primary }) });
   private readonly pauseButton = new Graphics();
   private pauseRect = { x: 0, y: 12, w: BTN, h: BTN };
-  private readonly hint = new Text({ text: "", style: style(36, { align: "center", stroke: { color: "#0b0f24", width: 6 } }) });
-  private readonly subHint = new Text({ text: "", style: style(26, { fill: "#b9c3ff", fontWeight: "500", align: "center", stroke: { color: "#0b0f24", width: 5 } }) });
+  private readonly hint = new Text({ text: "", style: display(40, { align: "center", stroke: { color: colors.bg, width: 3 } }) });
+  private readonly subHint = new Text({ text: "", style: body(26, { fill: colors.textMuted, align: "center", stroke: { color: colors.bg, width: 5 } }) });
   private readonly hopArrow = new Graphics();
 
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly overlayTitle = new Text({ text: "", style: style(72) });
-  private readonly overlayBody = new Text({ text: "", style: style(32, { fontWeight: "500", align: "center" }) });
+  private readonly overlayTitle = new Text({ text: "", style: display(theme.scale.title) });
+  private readonly overlayBody = new Text({ text: "", style: body(theme.scale.body, { align: "center" }) });
   /** Terms and privacy line, always on the overlay. No external link: nothing is collected or shared. */
-  private readonly legal = new Text({ text: import.meta.env.VITE_PORTAL === "gamepix" ? "Terms & Privacy: Ringhop saves your best score, stats and recent runs in this browser through GamePix. No personal information is collected." : "Terms & Privacy: Ringhop saves your best score, stats and recent runs. On CrazyGames these save to your account; elsewhere they stay in your browser. No personal information is collected.",style: style(20, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }) });
-  private readonly playButton = new Button("Play", "#ffd166");
-  private readonly retryButton = new Button("Retry", "#ffd166");
-  private readonly menuButton = new Button("Menu", "#b9c3ff");
-  private readonly continueButton = new Button("Continue", "#7cf3ff", 320);
-  private readonly skipButton = new Button("No thanks", "#b9c3ff", 320);
-  private readonly hangarButton = new Button("Hangar", "#7cf3ff", 280, 88);
+  private readonly legal = new Text({ text: import.meta.env.VITE_PORTAL === "gamepix" ? "Terms & Privacy: Ringhop saves your best score, stats and recent runs in this browser through GamePix. No personal information is collected." : "Terms & Privacy: Ringhop saves your best score, stats and recent runs. On CrazyGames these save to your account; elsewhere they stay in your browser. No personal information is collected.",style: body(theme.scale.legal, { fill: colors.textMuted, align: "center", wordWrap: true, wordWrapWidth: 1100 }) });
+  private readonly playButton = new Button(theme, "Play", "primary", 280);
+  private readonly retryButton = new Button(theme, "Retry", "primary", 280);
+  private readonly menuButton = new Button(theme, "Menu", "secondary", 280);
+  private readonly continueButton = new Button(theme, "Continue", "primary", 340);
+  private readonly skipButton = new Button(theme, "No thanks", "secondary", 340);
+  private readonly hangarButton = new Button(theme, "Hangar", "secondary", 280);
   /** Today's missions, shown on the title and game-over screens at the left. */
   private readonly missionPanel = new Container();
   private readonly missionBars = new Graphics();
-  private readonly missionHead = new Text({ text: "", style: style(26, { fill: "#ffd166" }) });
-  private readonly missionRows: Text[] = [0, 1, 2].map(() => new Text({ text: "", style: style(21, { fontWeight: "600", wordWrap: true, wordWrapWidth: 300 }) }));
+  private readonly missionLabels: Text[] = [0, 1, 2].map(() => new Text({ text: "", style: display(theme.scale.caption) }));
+  private readonly missionHead = new Text({ text: "", style: display(theme.scale.caption, { fill: colors.primary }) });
+  private readonly missionRows: Text[] = [0, 1, 2].map(() => new Text({ text: "", style: body(theme.scale.caption, { wordWrap: true, wordWrapWidth: 296 }) }));
   /** What the run that just ended did to the missions, until the next run starts. */
   private missionRes: MissionResult | null = null;
   private readonly hangar: Hangar;
@@ -283,7 +290,7 @@ export class PlayScene extends Scene {
     if (this.state.hops > hopsBefore) {
       this.sfx("hop", "click", 0.4);
       if (!REDUCED_MOTION) this.hopPulse = 1;
-      this.burst(at, 5, { colors: [0xffffff, 0xffd166], speed: [40, 140], life: [0.15, 0.3], size: [2, 4] });
+      this.burst(at, 5, { colors: [hexNum(colors.text), hexNum(colors.primary)], speed: [40, 140], life: [0.15, 0.3], size: [2, 4] });
       if (this.state.ring > ringBefore) this.learnedHop = true;
       else if (this.state.ring < ringBefore) this.learnedDrop = true;
       if (!this.progress.tipsDone && tipsDone(this.learnedHop, this.learnedDrop)) {
@@ -294,13 +301,13 @@ export class PlayScene extends Scene {
     if (this.state.dustCollected > dustBefore) {
       this.sfx("stardust", "coin", 0.5);
       this.dustPulse = REDUCED_MOTION ? 0 : 1;
-      this.burst(at, 12, { colors: [0xffd166, 0xfff1b8, 0xffffff], speed: [60, 240], life: [0.3, 0.6], size: [2, 5] });
+      this.burst(at, 12, { colors: [hexNum(colors.primary), hexNum(colors.accent), hexNum(colors.text)], speed: [60, 240], life: [0.3, 0.6], size: [2, 5] });
     }
     if (this.state.status === "crashed") {
       this.sfx("crash", "lose", 0.6);
       this.shake.add(0.85);
       if (!REDUCED_MOTION) this.hitStop.trigger(0.07);
-      this.burst(at, 28, { colors: [0xffd166, 0xffffff, 0xff8a5b], speed: [120, 420], life: [0.4, 0.9], size: [3, 7] });
+      this.burst(at, 28, { colors: [hexNum(colors.primary), hexNum(colors.text), hexNum(theme.materials.fire!)], speed: [120, 420], life: [0.4, 0.9], size: [3, 7] });
       this.onCrash();
     }
   }
@@ -337,8 +344,8 @@ export class PlayScene extends Scene {
     this.setMode("title");
     this.state = initialState(this.nextSeed(), activeWorld(this.progress).rules);
     this.interp.reset();
-    this.showOverlay("Ringhop", "Hop between orbits. Dodge the debris.\nGrab stardust. Chase your best score.");
-    this.overlayTitle.style.fill = "#ffd166";
+    this.showOverlay(themeCase(theme, "Ringhop"), "Hop between orbits. Dodge the debris.\nGrab stardust. Chase your best score.");
+    this.overlayTitle.style.fill = colors.accent;
     this.showButtons(this.playButton, this.hangarButton);
     this.missionRes = null;
     this.showMissions();
@@ -393,8 +400,8 @@ export class PlayScene extends Scene {
 
   private showOffer(): void {
     this.setMode("offer");
-    this.showOverlay("Crashed!", `Score ${score(this.state)}`);
-    this.overlayTitle.style.fill = "#ff8a5b";
+    this.showOverlay(themeCase(theme, "Crashed!"), `Score ${score(this.state)}`);
+    this.overlayTitle.style.fill = colors.danger;
     this.showButtons(this.continueButton, this.skipButton);
   }
 
@@ -426,7 +433,7 @@ export class PlayScene extends Scene {
       this.sfx("stardust", "coin", 0.5);
       const w = this.game.viewWidth;
       const h = this.game.designHeight;
-      this.burst({ x: w / 2, y: h * 0.24 }, 36, { colors: [0xffd166, 0xfff1b8, 0x7cf3ff, 0xffffff], angle: -Math.PI / 2, spread: Math.PI * 1.1, speed: [180, 520], life: [0.7, 1.3], size: [3, 7] });
+      this.burst({ x: w / 2, y: h * 0.24 }, 36, { colors: [hexNum(colors.primary), hexNum(colors.accent), hexNum(colors.accent), hexNum(colors.text)], angle: -Math.PI / 2, spread: Math.PI * 1.1, speed: [180, 520], life: [0.7, 1.3], size: [3, 7] });
     }
   }
 
@@ -437,8 +444,8 @@ export class PlayScene extends Scene {
     const head = this.newBest ? "New best!" : "Game over";
     const next = nextUnlock(this.progress);
     const shop = next ? `◆ ${balance(this.progress)} to spend  ·  next: ${next.name} ◆ ${next.price}` : `◆ ${balance(this.progress)} to spend`;
-    this.showOverlay(head, `Score ${score(s)}   ·   Best ${this.progress.best}\n${s.time.toFixed(1)} s   ·   ${s.dustCollected} stardust\n${shop}`);
-    this.overlayTitle.style.fill = this.newBest ? "#ffd166" : "#ffffff";
+    this.showOverlay(themeCase(theme, head), `Score ${score(s)}   ·   Best ${this.progress.best}\n${s.time.toFixed(1)} s   ·   ${s.dustCollected} stardust\n${shop}`);
+    this.overlayTitle.style.fill = this.newBest ? colors.primary : colors.text;
     this.showButtons(this.retryButton, this.menuButton, this.hangarButton);
     this.showMissions();
   }
@@ -478,8 +485,8 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.setMode("paused");
     this.portal.gameplayStop();
-    this.showOverlay("Paused", "Tap to resume");
-    this.overlayTitle.style.fill = "#ffffff";
+    this.showOverlay(themeCase(theme, "Paused"), "Tap to resume");
+    this.overlayTitle.style.fill = colors.text;
     this.showButtons();
   }
 
@@ -491,8 +498,8 @@ export class PlayScene extends Scene {
 
   private buildHud(): void {
     this.scoreText.position.set(28, 16);
-    this.bestText.position.set(28, 70);
-    this.dustText.position.set(28, 104);
+    this.bestText.position.set(28, 76);
+    this.dustText.position.set(28, 110);
     this.hint.anchor.set(0.5);
     this.subHint.anchor.set(0.5);
     this.goalHint.addChild(this.goalIcons, this.goalDust, this.goalDebris);
@@ -502,10 +509,10 @@ export class PlayScene extends Scene {
 
     this.overlayTitle.anchor.set(0.5);
     this.overlayBody.anchor.set(0.5);
-    this.missionPanel.addChild(this.missionBars, this.missionHead, ...this.missionRows);
+    this.missionPanel.addChild(this.missionBars, this.missionHead, ...this.missionRows, ...this.missionLabels);
     this.missionPanel.visible = false;
-    this.overlay.addChild(this.missionPanel);
-    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.legal);
+    // The missions sit above the dimmer so their text stays readable.
+    this.overlay.addChild(this.overlayDim, this.missionPanel, this.overlayTitle, this.overlayBody, this.legal);
     this.legal.anchor.set(0.5);
     for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton, this.hangarButton]) this.overlay.addChild(b.root);
   }
@@ -518,26 +525,26 @@ export class PlayScene extends Scene {
     const b = (this.pauseRect = { x: w - BTN - 12, y: 12, w: BTN, h: BTN });
     this.pauseButton
       .clear()
-      .roundRect(b.x, b.y, b.w, b.h, 20)
+      .roundRect(b.x, b.y, b.w, b.h, theme.shape.radius)
       .fill({ color: "#000000", alpha: 0.35 })
       .rect(b.x + 28, b.y + 24, 12, 40)
       .rect(b.x + 48, b.y + 24, 12, 40)
-      .fill("#ffffff");
+      .fill(colors.text);
     this.muteButton.place(w - 2 * BTN - 24, 12);
     // Goal hint, icon first, bottom left (clear of the rings).
     const gy = h - 150;
     this.goalIcons
       .clear()
       .poly([42, gy - 14, 56, gy, 42, gy + 14, 28, gy])
-      .fill("#ffd166")
+      .fill(colors.primary)
       .poly([28, gy + 62, 35, gy + 49, 49, gy + 49, 56, gy + 62, 49, gy + 75, 35, gy + 75])
-      .fill("#ff8a5b");
+      .fill(colors.danger);
     this.goalDust.position.set(72, gy);
     this.goalDebris.position.set(72, gy + 62);
     this.hint.position.set(w / 2, h - 76);
     this.subHint.position.set(w / 2, h - 34);
 
-    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#05081a", alpha: 0.72 });
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: colors.overlay, alpha: 0.75 });
     this.overlayTitle.position.set(w / 2, h * 0.24);
     this.overlayBody.position.set(w / 2, h * 0.43);
     this.legal.position.set(w / 2, h - 48);
@@ -549,9 +556,9 @@ export class PlayScene extends Scene {
     // Below Play / Retry, and clear of the legal line at the bottom (h - 48).
     this.hangarButton.place(w / 2, h * 0.6 + 104);
     // Missions: a column at the left, clear of the rings (the widest ring reaches w / 2 - 275 - 12).
-    this.missionPanel.position.set(Math.max(16, Math.min(28, w / 2 - 330 - 316)), 120);
+    this.missionPanel.position.set(Math.max(32, Math.min(44, w / 2 - 330 - 300)), 124);
     this.missionHead.position.set(0, 0);
-    this.missionRows.forEach((t, i) => t.position.set(0, 48 + i * 84));
+    this.missionRows.forEach((t, i) => t.position.set(0, ROW0 + i * ROW_PITCH));
     this.hangar.layout(w, h);
     this.continueButton.setVideoIcon(this.portal.hasAds);
   }
@@ -571,21 +578,27 @@ export class PlayScene extends Scene {
     const streak = liveStreak(this.progress, today);
     const res = this.missionRes;
     this.missionHead.text = res && res.reward > 0 ? `Mission done!  +◆ ${res.reward}` : streak > 0 ? `Missions  ·  ${streak} day streak` : "Today's missions";
-    this.missionHead.style.fill = res && res.reward > 0 ? "#7cf3ff" : "#ffd166";
+    this.missionHead.style.fill = res && res.reward > 0 ? colors.positive : colors.primary;
     const g = this.missionBars.clear();
+    drawPanel(g, theme, -16, -14, 328, ROW0 + 3 * ROW_PITCH + 6);
     missions.forEach((m, i) => {
       const done = day.done[i] === true;
       const got = Math.min(day.progress[i] ?? 0, m.target);
       const row = this.missionRows[i]!;
       row.text = `${done ? "✓ " : ""}${m.text}`;
-      row.style.fill = done ? "#7cf3ff" : "#ffffff";
+      row.style.fill = done ? colors.positive : colors.text;
       row.alpha = done ? 0.8 : 1;
-      const y = 48 + i * 84;
-      g.roundRect(0, y + 46, 300, 10, 5).fill({ color: "#2c3a7a", alpha: 0.9 });
-      if (got > 0) g.roundRect(0, y + 46, Math.max(10, (300 * got) / m.target), 10, 5).fill(done ? "#7cf3ff" : "#ffd166");
+      const y = ROW0 + i * ROW_PITCH;
+      // The count line sits right under however many lines the mission text wrapped to, then the bar.
+      const ly = y + row.height + 2;
+      this.missionLabels[i]!.position.set(0, ly);
+      g.roundRect(0, ly + 36, 296, 10, 5).fill(colors.secondary);
+      if (got > 0) g.roundRect(0, ly + 36, Math.max(10, (296 * got) / m.target), 10, 5).fill(done ? colors.positive : colors.primary);
       // Reward on the right of the bar's row.
       const label = `${Math.floor(got)} / ${m.target}   ◆ ${m.reward}`;
-      row.text += `\n${label}`;
+      const lab = this.missionLabels[i]!;
+      lab.text = label;
+      lab.style.fill = done ? colors.positive : colors.textMuted;
     });
     this.missionPanel.visible = true;
   }
@@ -652,9 +665,9 @@ export class PlayScene extends Scene {
       this.hopArrow
         .moveTo(from.x + dx * 22, from.y + dy * 22)
         .lineTo(tipX, tipY)
-        .stroke({ color: "#ffd166", width: 5 })
+        .stroke({ color: colors.primary, width: 5 })
         .poly([tipX + dx * 14, tipY + dy * 14, tipX - dy * 10, tipY + dx * 10, tipX + dy * 10, tipY - dx * 10])
-        .fill("#ffd166");
+        .fill(colors.primary);
     }
   }
 }

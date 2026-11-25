@@ -2,23 +2,34 @@ import { Rng } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
 import { DEFAULT_SHIP, DEFAULT_TRAIL, itemById, trailColor, type ShipShape, type ShopItem } from "./shop";
 import { TUNING, gateBlockedRings, isLive, type Hazard, type OrbitState } from "./sim/orbit";
+import { theme } from "./theme";
 import { DEFAULT_WORLD, worldById, type WorldDef } from "./worlds";
 
+const { colors, materials } = theme;
+
+/** Colours of the things on the playfield, all read from the theme (roles and materials). */
 export const COLORS = {
-  bg: "#0b0f24",
-  planet: "#5b6cff",
-  planetGlow: "#8f9bff",
-  ring: "#2c3a7a",
-  ringActive: "#4ad0ff",
-  ship: "#ffffff",
-  shipTrim: "#ffd166",
-  debris: "#ff8a5b",
-  comet: "#7cf3ff",
-  warn: "#ff4d6d",
-  dust: "#ffd166",
-  shield: "#7cf3ff",
+  bg: colors.bg,
+  ship: colors.text,
+  shipTrim: colors.primary,
+  /** Debris is made of fire; the red warning ring and the satellite light use the danger role. */
+  debris: materials.fire!,
+  comet: colors.accent,
+  warn: colors.danger,
+  dust: colors.primary,
+  shield: colors.accent,
+  satellitePanel: materials.metal!,
+  satelliteBody: colors.text,
+  holeHalo: materials.crystal!,
+  holeCore: colors.ink,
+  gate: materials.brick!,
+  ink: colors.ink,
 };
 
+/** "#rrggbb" to the 0xrrggbb number that particles take. */
+export function hexNum(hex: string): number {
+  return parseInt(hex.slice(1), 16);
+}
 /** Per-frame drawing options: interpolated pose and effect state. */
 export interface DrawFx {
   /** Seconds since the crash; set to draw the crash burst instead of the ship. */
@@ -55,7 +66,10 @@ export function shipPoints(shape: ShipShape, sx: number, sy: number, dirX: numbe
 export function drawShip(g: Graphics, ship: ShopItem, sx: number, sy: number, dirX: number, dirY: number, scale: number, alpha = 1): void {
   const L = 15 * scale;
   const W = 10 * scale;
-  g.poly(shipPoints(ship.shape ?? "arrow", sx, sy, dirX, dirY, L, W)).fill({ color: ship.color, alpha });
+  const hull = shipPoints(ship.shape ?? "arrow", sx, sy, dirX, dirY, L, W);
+  // The ink outline goes down first so only its outer half shows around the hull.
+  if (theme.shape.outline > 0) g.poly(hull).stroke({ color: COLORS.ink, width: theme.shape.outline, alpha, join: "round" });
+  g.poly(hull).fill({ color: ship.color, alpha });
   // A small trim spot toward the nose.
   g.circle(sx + dirX * L * 0.15, sy + dirY * L * 0.15, 2.6 * scale).fill({ color: ship.accent, alpha });
 }
@@ -101,7 +115,7 @@ export class WorldView {
     const rng = new Rng(9);
     this.stars.clear();
     for (let i = 0; i < 120; i++) {
-      this.stars.circle(rng.range(0, w), rng.range(0, this.height), rng.range(0.8, 2.2)).fill({ color: "#ffffff", alpha: rng.range(0.15, 0.6) });
+      this.stars.circle(rng.range(0, w), rng.range(0, this.height), rng.range(0.8, 2.2)).fill({ color: colors.text, alpha: rng.range(0.15, 0.6) });
     }
   }
 
@@ -111,8 +125,9 @@ export class WorldView {
     // Planet.
     const wd = this.world;
     g.circle(cx, cy, 70).fill({ color: wd.glow, alpha: 0.18 });
+    g.circle(cx, cy, 58).stroke({ color: COLORS.ink, width: theme.shape.outline });
     g.circle(cx, cy, 58).fill(wd.planet);
-    g.circle(cx - 16, cy - 16, 18).fill({ color: "#ffffff", alpha: 0.12 });
+    g.circle(cx - 16, cy - 16, 18).fill({ color: colors.text, alpha: 0.12 });
     TUNING.ringRadii.forEach((r, i) => {
       const active = i === s.ring;
       g.circle(cx, cy, r).stroke({ color: active ? wd.ringActive : wd.ring, width: active ? 4 : 3, alpha: active ? 0.7 : 1 });
@@ -162,29 +177,32 @@ export class WorldView {
         for (const side of [-1, 1]) {
           const px = p.x + ux * side * r * 0.62;
           const py = p.y + uy * side * r * 0.62;
-          t.poly([px - uy * 8 + ux * 8, py + ux * 8 + uy * 8, px - uy * 8 - ux * 8, py + ux * 8 - uy * 8, px + uy * 8 - ux * 8, py - ux * 8 - uy * 8, px + uy * 8 + ux * 8, py - ux * 8 + uy * 8]).fill({ color: "#6f8fd8", alpha });
+          const panel = [px - uy * 8 + ux * 8, py + ux * 8 + uy * 8, px - uy * 8 - ux * 8, py + ux * 8 - uy * 8, px + uy * 8 - ux * 8, py - ux * 8 - uy * 8, px + uy * 8 + ux * 8, py - ux * 8 + uy * 8];
+          t.poly(panel).stroke({ color: COLORS.ink, width: theme.shape.outline, alpha, join: "round" });
+          t.poly(panel).fill({ color: COLORS.satellitePanel, alpha });
         }
-        t.circle(p.x, p.y, 11).fill({ color: "#d9e2ff", alpha }).circle(p.x, p.y, 5).fill({ color: "#ff4d6d", alpha });
+        t.circle(p.x, p.y, 11).stroke({ color: COLORS.ink, width: theme.shape.outline, alpha });
+        t.circle(p.x, p.y, 11).fill({ color: COLORS.satelliteBody, alpha }).circle(p.x, p.y, 5).fill({ color: COLORS.warn, alpha });
       } else if (h.kind === "hole") {
         const spin = time * 3;
         const rz = TUNING.holePullArc * TUNING.ringRadii[h.ring]!;
         // Gravity well: a faint halo showing where the ship is slowed.
-        t.circle(p.x, p.y, rz).stroke({ color: "#b98bff", width: 2, alpha: 0.3 * alpha });
-        for (let i = 0; i < 3; i++) t.arc(p.x, p.y, 24, spin + (i * Math.PI * 2) / 3, spin + (i * Math.PI * 2) / 3 + 1.2).stroke({ color: "#b98bff", width: 4, alpha });
-        t.circle(p.x, p.y, TUNING.holeRadius).fill({ color: "#05030d", alpha });
-        t.circle(p.x, p.y, TUNING.holeRadius).stroke({ color: "#e08bff", width: 2, alpha });
+        t.circle(p.x, p.y, rz).stroke({ color: COLORS.holeHalo, width: 2, alpha: 0.3 * alpha });
+        for (let i = 0; i < 3; i++) t.arc(p.x, p.y, 24, spin + (i * Math.PI * 2) / 3, spin + (i * Math.PI * 2) / 3 + 1.2).stroke({ color: COLORS.holeHalo, width: 4, alpha });
+        t.circle(p.x, p.y, TUNING.holeRadius).fill({ color: COLORS.holeCore, alpha });
+        t.circle(p.x, p.y, TUNING.holeRadius).stroke({ color: COLORS.holeHalo, width: 2, alpha });
       } else if (h.kind === "gate") {
         const rings = gateBlockedRings(h);
         // Faint guide across every ring so the opening reads; bright beams on the blocked ones.
         const inner = at(0, hAngle, -26);
         const outer = at(TUNING.ringRadii.length - 1, hAngle, 26);
-        t.moveTo(inner.x, inner.y).lineTo(outer.x, outer.y).stroke({ color: "#ff4dd2", width: 2, alpha: 0.2 * alpha });
+        t.moveTo(inner.x, inner.y).lineTo(outer.x, outer.y).stroke({ color: COLORS.gate, width: 2, alpha: 0.2 * alpha });
         for (const r of rings) {
           const a0 = at(r, hAngle, -24);
           const a1 = at(r, hAngle, 24);
-          t.moveTo(a0.x, a0.y).lineTo(a1.x, a1.y).stroke({ color: "#ff4dd2", width: 14, alpha: 0.25 * alpha, cap: "round" });
-          t.moveTo(a0.x, a0.y).lineTo(a1.x, a1.y).stroke({ color: "#ffffff", width: 5, alpha, cap: "round" });
-          t.circle(a0.x, a0.y, 6).fill({ color: "#ff4dd2", alpha }).circle(a1.x, a1.y, 6).fill({ color: "#ff4dd2", alpha });
+          t.moveTo(a0.x, a0.y).lineTo(a1.x, a1.y).stroke({ color: COLORS.gate, width: 14, alpha: 0.25 * alpha, cap: "round" });
+          t.moveTo(a0.x, a0.y).lineTo(a1.x, a1.y).stroke({ color: colors.text, width: 5, alpha, cap: "round" });
+          t.circle(a0.x, a0.y, 6).fill({ color: COLORS.gate, alpha }).circle(a1.x, a1.y, 6).fill({ color: COLORS.gate, alpha });
         }
       } else if (h.kind === "comet") {
         for (let i = 1; i <= 5; i++) {
@@ -192,7 +210,7 @@ export class WorldView {
           t.circle(q.x, q.y, TUNING.cometRadius * (1 - i * 0.15)).fill({ color: COLORS.comet, alpha: alpha * (0.5 - i * 0.08) });
         }
         t.circle(p.x, p.y, TUNING.cometRadius).fill({ color: COLORS.comet, alpha });
-        t.circle(p.x, p.y, TUNING.cometRadius * 0.5).fill({ color: "#ffffff", alpha });
+        t.circle(p.x, p.y, TUNING.cometRadius * 0.5).fill({ color: colors.text, alpha });
       } else {
         const r = TUNING.debrisRadius;
         const spin = time * 2 + hAngle * 5;
@@ -202,6 +220,7 @@ export class WorldView {
           const rr = r * (i % 2 ? 0.8 : 1.05);
           pts.push(p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr);
         }
+        t.poly(pts).stroke({ color: COLORS.ink, width: theme.shape.outline, alpha, join: "round" });
         t.poly(pts).fill({ color: COLORS.debris, alpha });
       }
     }
@@ -222,7 +241,7 @@ export class WorldView {
           .lineTo(sx + Math.cos(a) * (30 + out * 46), sy + Math.sin(a) * (30 + out * 46))
           .stroke({ color: COLORS.shipTrim, width: 4, alpha });
       }
-      t.circle(sx, sy, 14 + out * 60).stroke({ color: "#ffffff", width: 3, alpha: (1 - k) * 0.8 });
+      t.circle(sx, sy, 14 + out * 60).stroke({ color: colors.text, width: 3, alpha: (1 - k) * 0.8 });
       return;
     }
     const dirX = -Math.sin(angle);

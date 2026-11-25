@@ -1,7 +1,8 @@
-import { Game, GameAudio } from "@bg/core";
+import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
 import type { Command, OrbitState } from "./sim/orbit";
+import { theme } from "./theme";
 
 // Working title: "Ringhop". Plan: docs/games/orbit-arcade.md
 // Portals: CrazyGames, GameDistribution, itch.io (see docs/second-set.md).
@@ -12,7 +13,7 @@ if (!parent) throw new Error("#app element missing");
 //   ?autopilot   the look-ahead bot flies and clicks through the menus
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "ringhop", parent, background: "#0b0f24", fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+const game = new Game({ id: "ringhop", parent, background: theme.colors.bg, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
 
 // GamePix build: no CrazyGames wording in the footer.
 if (import.meta.env.VITE_PORTAL === "gamepix") {
@@ -48,6 +49,7 @@ await portal.init();
 // Must happen before the scene reads saves.
 game.useSaveBackend(portal.saveBackend());
 await game.start();
+await loadThemeFonts(theme);
 const scene = new PlayScene(game, portal, audio, autopilot);
 await game.scenes.switchTo(scene);
 portal.loadingFinished();

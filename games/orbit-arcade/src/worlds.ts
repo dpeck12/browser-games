@@ -1,4 +1,6 @@
+import { darken } from "@bg/core";
 import type { Progress } from "./progress";
+import { theme } from "./theme";
 import type { WorldRules } from "./sim/orbit";
 
 /**
@@ -21,10 +23,22 @@ export interface WorldDef {
 
 export const DEFAULT_WORLD = "home";
 
+const { colors, materials } = theme;
+
+/** Mixes two #rrggbb colours: t = 0 gives a, t = 1 gives b. */
+function mix(a: string, b: string, t: number): string {
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const c = (shift: number) => Math.round(((x >> shift) & 255) * (1 - t) + ((y >> shift) & 255) * t);
+  return "#" + [16, 8, 0].map((s) => c(s).toString(16).padStart(2, "0")).join("");
+}
+
+// Each world's palette is the theme's own colours, pulled toward one material:
+// home is the plain theme (water planet), ember leans to fire and gold, void to crystal and brick.
 export const WORLDS: readonly WorldDef[] = [
-  { id: "home", name: "Home Orbit", unlockBest: 0, bg: "#0b0f24", planet: "#5b6cff", glow: "#8f9bff", ring: "#2c3a7a", ringActive: "#4ad0ff", rules: { satelliteAt: 400, gateAt: 700, holeAt: 1000 } },
-  { id: "ember", name: "Ember Belt", unlockBest: 600, bg: "#1f0f0c", planet: "#d1572e", glow: "#ff9a6b", ring: "#6b3320", ringActive: "#ffb347", rules: { satelliteAt: 250, gateAt: 450, holeAt: 800 } },
-  { id: "void", name: "Void Rim", unlockBest: 1200, bg: "#140b24", planet: "#7a3fd1", glow: "#b98bff", ring: "#3f2a7a", ringActive: "#e08bff", rules: { satelliteAt: 150, gateAt: 300, holeAt: 500 } },
+  { id: "home", name: "Home Orbit", unlockBest: 0, bg: colors.bg, planet: materials.water!, glow: colors.accent, ring: colors.secondary, ringActive: colors.accent, rules: { satelliteAt: 400, gateAt: 700, holeAt: 1000 } },
+  { id: "ember", name: "Ember Belt", unlockBest: 600, bg: darken(mix(colors.bg, materials.fire!, 0.22), 0.45), planet: darken(materials.fire!, 0.25), glow: colors.primary, ring: mix(colors.secondary, materials.fire!, 0.45), ringActive: colors.primary, rules: { satelliteAt: 250, gateAt: 450, holeAt: 800 } },
+  { id: "void", name: "Void Rim", unlockBest: 1200, bg: darken(mix(colors.bg, materials.crystal!, 0.25), 0.4), planet: materials.crystal!, glow: mix(materials.crystal!, colors.text, 0.35), ring: mix(colors.secondary, materials.crystal!, 0.5), ringActive: materials.brick!, rules: { satelliteAt: 150, gateAt: 300, holeAt: 500 } },
 ];
 
 export function worldById(id: string): WorldDef {
