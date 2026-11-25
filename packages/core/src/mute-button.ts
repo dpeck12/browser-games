@@ -62,8 +62,15 @@ export class MuteButton {
         .moveTo(x + 50 * s, y + 22 * s).lineTo(x + 38 * s, y + 38 * s)
         .stroke({ color: "#ff6b6b", width: 4 * s, cap: "round" });
     } else {
-      g.arc(x + 32 * s, y + 30 * s, 9 * s, -0.9, 0.9).stroke({ color: "#ffffff", width: 3.5 * s, cap: "round" });
-      g.arc(x + 32 * s, y + 30 * s, 16 * s, -0.9, 0.9).stroke({ color: "#ffffff", width: 3.5 * s, cap: "round" });
+      // Each wave starts with moveTo: an arc with no current point is joined to (0,0),
+      // which draws a stray line from the top-left of the screen.
+      const cx = x + 32 * s;
+      const cy = y + 30 * s;
+      for (const r of [9 * s, 16 * s]) {
+        g.moveTo(cx + r * Math.cos(-0.9), cy + r * Math.sin(-0.9))
+          .arc(cx, cy, r, -0.9, 0.9)
+          .stroke({ color: "#ffffff", width: 3.5 * s, cap: "round" });
+      }
     }
   }
 }

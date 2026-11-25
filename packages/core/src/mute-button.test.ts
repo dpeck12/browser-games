@@ -25,6 +25,21 @@ describe("MuteButton", () => {
     expect(audio.muted).toBe(true);
   });
 
+  it("draws only inside its own square, muted or not (no stray line from the origin)", () => {
+    const audio = fakeAudio();
+    const b = new MuteButton(audio);
+    b.place(1000, 400); // far from (0,0): a path joined to the origin would stretch the bounds there
+    for (const muted of [false, true]) {
+      audio.muted = muted;
+      b.draw();
+      const box = (b.root.children[0] as Container).getLocalBounds();
+      expect(box.minX).toBeGreaterThanOrEqual(1000 - 1);
+      expect(box.minY).toBeGreaterThanOrEqual(400 - 1);
+      expect(box.maxX).toBeLessThanOrEqual(1060 + 1);
+      expect(box.maxY).toBeLessThanOrEqual(460 + 1);
+    }
+  });
+
   it("does not take taps while it or a parent is hidden", () => {
     const b = new MuteButton(fakeAudio());
     b.place(100, 20);
