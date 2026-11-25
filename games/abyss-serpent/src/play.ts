@@ -1,9 +1,9 @@
-import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, displayStyle, drawPanel, objectRadius, Scene, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, floorGoal, newRun, relicOnDeath, RELIC_TEXT, turn, type Dir, type Relic, type SerpentState } from "./sim/serpent";
 import { SwipeTracker } from "./swipe";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
 
 /**
  * title     title screen with Play
@@ -15,13 +15,15 @@ type Mode = "title" | "playing" | "paused" | "over";
 
 const BOARD_TOP = 130;
 const BOARD_H = 560;
-const BODY = "#3fd0c8";
-const HEAD = "#ffe36b";
-const FOOD = "#ff8a5b";
-const SPIKE = "#ff4d6d";
-const RELIC = "#c58bff";
-const FLOOR = "#13324a";
-const GRID = "#1b4a68";
+const { colors, materials } = theme;
+const BODY = materials.glow;
+const HEAD = colors.primary;
+const FOOD = colors.accent;
+const SPIKE = colors.danger;
+const RELIC = materials.crystal;
+const GRID = colors.secondary;
+const PANEL_X = 190;
+const PANEL_W = 900;
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -36,18 +38,18 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly scoreText = new Text({ text: "", style: style(40, { stroke: { color: "#000000", width: 6 } }) });
-  private readonly floorText = new Text({ text: "", style: style(26, { fill: "#cfeef0" }) });
-  private readonly bestText = new Text({ text: "", style: style(22, { fill: "#cfd8ff" }) });
-  private readonly relicText = new Text({ text: "", style: style(22, { fill: "#ffe36b", fontWeight: "600" }) });
-  private readonly title = new Text({ text: "", style: style(64, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(28, { fontWeight: "500", align: "center", lineHeight: 40 }) });
-  private readonly playButton = new Button("Loading…", "#8ee36b", 320);
-  private readonly retryButton = new Button("Retry", "#ffe36b", 300);
-  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
+  private readonly scoreText = new Text({ text: "", style: displayStyle(theme, 48, { fill: colors.accent, stroke: { color: "#000000", width: 6 } }) });
+  private readonly floorText = new Text({ text: "", style: displayStyle(theme, 28, { fill: colors.text }) });
+  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: colors.textMuted }) });
+  private readonly relicText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: materials.crystal }) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: colors.accent, align: "center" }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 40, wordWrap: true, wordWrapWidth: PANEL_W - 60 }) });
+  private readonly playButton = new Button(theme, themeCase(theme, "Loading…"), "primary", 320);
+  private readonly retryButton = new Button(theme, themeCase(theme, "Retry"), "primary", 300);
+  private readonly menuButton = new Button(theme, themeCase(theme, "Menu"), "secondary", 300);
   private readonly legal = new Text({
     text: "Terms & Privacy: Abyss Serpent saves your best score and relics in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }),
+    style: bodyStyle(theme, theme.scale.legal, { fill: colors.textMuted, align: "center", wordWrap: true, wordWrapWidth: 1100 }),
   });
   private modeTime = 0;
 
@@ -86,7 +88,7 @@ export class PlayScene extends Scene {
   /** Call once the portal SDK is initialised; enables the Play button. */
   markReady(): void {
     this.sdkReady = true;
-    this.playButton.setText("Play");
+    this.playButton.setText(themeCase(theme, "Play"));
   }
 
   update(dt: number): void {
@@ -230,18 +232,19 @@ export class PlayScene extends Scene {
   private buildHud(): void {
     this.scoreText.position.set(640, 18);
     this.scoreText.anchor.set(0.5, 0);
-    this.floorText.position.set(40, 26);
-    this.bestText.position.set(40, 62);
-    this.relicText.position.set(40, 94);
+    this.floorText.position.set(40, 22);
+    this.bestText.position.set(40, 60);
+    this.relicText.position.set(40, 92);
     this.legal.anchor.set(0.5, 1);
     this.legal.position.set(640, 718);
     this.hud.addChild(this.scoreText, this.floorText, this.bestText, this.relicText);
 
-    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#04121c", alpha: 0.75 });
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: colors.overlay, alpha: 0.75 });
+    drawPanel(this.overlayDim, theme, PANEL_X, 70, PANEL_W, 540);
     this.title.anchor.set(0.5);
-    this.title.position.set(640, 170);
+    this.title.position.set(640, 140);
     this.body.anchor.set(0.5);
-    this.body.position.set(640, 320);
+    this.body.position.set(640, 300);
     this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 500);
@@ -250,7 +253,7 @@ export class PlayScene extends Scene {
   }
 
   private showOverlay(title: string, body: string): void {
-    this.title.text = title;
+    this.title.text = themeCase(theme, title);
     this.body.text = body;
     this.overlay.visible = true;
   }
@@ -280,7 +283,7 @@ export class PlayScene extends Scene {
     const s = this.run;
     const { size, x0, y0 } = this.cell();
     const w = size * s.size;
-    g.roundRect(x0 - 8, y0 - 8, w + 16, w + 16, 14).fill(FLOOR);
+    drawPanel(g, theme, x0 - 8, y0 - 8, w + 16, w + 16);
     for (let i = 0; i <= s.size; i++) {
       g.moveTo(x0 + i * size, y0).lineTo(x0 + i * size, y0 + w).stroke({ color: GRID, width: 1 });
       g.moveTo(x0, y0 + i * size).lineTo(x0 + w, y0 + i * size).stroke({ color: GRID, width: 1 });
@@ -288,19 +291,19 @@ export class PlayScene extends Scene {
     for (const p of s.spikes) {
       const cx = x0 + p.x * size + size / 2;
       const cy = y0 + p.y * size + size / 2;
-      g.poly([cx, cy - size * 0.36, cx + size * 0.36, cy, cx, cy + size * 0.36, cx - size * 0.36, cy]).fill(SPIKE);
+      g.poly([cx, cy - size * 0.36, cx + size * 0.36, cy, cx, cy + size * 0.36, cx - size * 0.36, cy]).fill(SPIKE).stroke({ color: colors.ink, width: theme.shape.outline });
     }
     if (s.pickup) {
       const cx = x0 + s.pickup.x * size + size / 2;
       const cy = y0 + s.pickup.y * size + size / 2;
       const r = size * 0.34;
-      g.poly([cx, cy - r, cx + r * 0.9, cy, cx, cy + r, cx - r * 0.9, cy]).fill(RELIC).stroke({ color: "#ffffff", width: 2 });
+      g.poly([cx, cy - r, cx + r * 0.9, cy, cx, cy + r, cx - r * 0.9, cy]).fill(RELIC).stroke({ color: colors.ink, width: theme.shape.outline });
     }
-    g.circle(x0 + s.food.x * size + size / 2, y0 + s.food.y * size + size / 2, size * 0.3).fill(FOOD);
+    g.circle(x0 + s.food.x * size + size / 2, y0 + s.food.y * size + size / 2, size * 0.3).fill(FOOD).stroke({ color: colors.ink, width: theme.shape.outline });
     s.body.forEach((c, i) => {
       const x = x0 + c.x * size + 3;
       const y = y0 + c.y * size + 3;
-      g.roundRect(x, y, size - 6, size - 6, size * 0.25).fill(i === 0 ? HEAD : BODY);
+      g.roundRect(x, y, size - 6, size - 6, objectRadius(theme, size - 6, size - 6)).fill(i === 0 ? HEAD : BODY).stroke({ color: colors.ink, width: theme.shape.outline });
     });
   }
 }

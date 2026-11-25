@@ -13,7 +13,8 @@ import { analyseScreen, canvasInfo, openGame, LOAD_TIMEOUT } from "./helpers";
  */
 const FIT = 3;
 const MARGIN = 40;
-const NO_CORE = new Set(["wobble-wheels"]);
+/** Games without the hook. Empty: Wobble Wheels has its own DOM version (games/wobble-wheels/src/test-hook.ts). */
+const NO_CORE = new Set<string>();
 
 const games = discoverGames();
 const sizes = DEVICE_SPECS.filter((s) => s.group === "portal" && (process.env.DEVICES ? true : s.quick));

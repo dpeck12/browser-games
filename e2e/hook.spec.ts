@@ -9,7 +9,8 @@ import { openGame, LOAD_TIMEOUT } from "./helpers";
  * every game that uses @bg/core, and lets a test reach gameplay by tapping a
  * button by its label. Games without core are listed in NO_CORE.
  */
-const NO_CORE = new Set(["wobble-wheels"]);
+/** Games without the hook. Empty: Wobble Wheels has its own DOM version (games/wobble-wheels/src/test-hook.ts). */
+const NO_CORE = new Set<string>();
 const START_LABEL = /^(play|start|tap to (play|start)|new game|begin|go)\b/i;
 
 const games = discoverGames().filter((g) => !NO_CORE.has(g.folder));

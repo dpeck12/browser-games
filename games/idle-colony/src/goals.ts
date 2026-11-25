@@ -35,7 +35,7 @@ const first = (index: number, label: string): Goal => ({
 });
 
 const buildings = (n: number): Goal => ({
-  label: `${n} buildings`,
+  label: `${n} built`,
   done: (s) => totalBuildings(s) >= n,
   progress: (s) => Math.min(1, totalBuildings(s) / n),
 });
@@ -52,13 +52,13 @@ const HABITAT = BUILDINGS.findIndex((b) => b.id === "habitat");
 const DRILL = BUILDINGS.findIndex((b) => b.id === "drill");
 
 export const GOALS: readonly Goal[] = [
-  first(DRONE, "Buy a Drone"),
+  first(DRONE, "Buy Drone"),
   buildings(5),
-  first(SMELTER, "Buy a Smelter"),
+  first(SMELTER, "Buy Smelter"),
   buildings(15),
-  first(HABITAT, "Buy a Habitat"),
+  first(HABITAT, "Buy Habitat"),
   buildings(30),
-  first(DRILL, "Buy Deep Drill"),
+  first(DRILL, "Buy Drill"),
   buildings(60),
   mined(0.01, "1% mined"),
   buildings(100),

@@ -117,9 +117,8 @@ export class PlayScene extends Scene {
   private readonly tabTexts = ["Upgrades", "Doctrine", "Achievements"].map((t) => new Text({ text: themeCase(theme, t), style: displayStyle(theme, 30) }));
   private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: displayStyle(theme, 26, { fill: C.accent }) }));
   /** Doctrine option boxes: three tiers of three, each box tall enough for a name and two lines of text. */
-  private readonly doctrineRects: Rect[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 190 + ti * 156, w: 380, h: 112 })));
+  private readonly doctrineRects: Rect[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 160 + ti * 160, w: 380, h: 112 })));
   private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: displayStyle(theme, 28) }), desc: new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted, wordWrap: true, wordWrapWidth: 340, lineHeight: 28 }) }) })));
-  private readonly doctrineNote = new Text({ text: "Pick one option per tier. They reset every launch, so each new rock is a fresh choice.", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
   private readonly awardTitle = new Text({ text: "", style: displayStyle(theme, 30, { fill: C.accent }) });
   private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: bodyStyle(theme, 24, { lineHeight: 30 }) }));
   private readonly hud = new Container();
@@ -531,12 +530,11 @@ export class PlayScene extends Scene {
       t.name.alpha = t.desc.alpha = t.cost.alpha = bought || ok ? 1 : 0.6;
     });
     // Doctrine: three tiers of three exclusive options.
-    this.doctrineNote.visible = this.upgTab === 1;
     DOCTRINES.forEach((tier, ti) => {
       const th = this.tierTexts[ti]!;
       th.visible = this.upgTab === 1;
       const picked = s.doctrine[ti] ?? -1;
-      setText(th, `${tier.name}  ·  ${picked >= 0 ? "chosen" : `${formatNumber(tier.cost)} metal, pick one`}`);
+      setText(th, `${tier.name}  ·  ${picked >= 0 ? "chosen" : `${formatNumber(tier.cost)} metal, pick one`}${ti === 0 ? "  ·  resets every launch" : ""}`);
       tier.options.forEach((o, oi) => {
         const t = this.doctrineTexts[ti]![oi]!;
         t.name.visible = t.desc.visible = this.upgTab === 1;
@@ -698,13 +696,12 @@ export class PlayScene extends Scene {
     this.upgMetal.anchor.set(1, 0.5);
     this.upgMetal.position.set(1056, 68);
     this.awardTitle.position.set(40, 124);
-    this.doctrineNote.position.set(40, 118);
     this.tabTexts.forEach((t, i) => {
       t.anchor.set(0.5);
       t.position.set(this.tabRects[i]!.x + this.tabRects[i]!.w / 2, this.tabRects[i]!.y + this.tabRects[i]!.h / 2);
     });
     this.upgBackBtn.place(this.upgBack.x + this.upgBack.w / 2, this.upgBack.y + this.upgBack.h / 2);
-    this.upg.addChild(this.upgGfx, this.upgTitle, this.upgMetal, this.awardTitle, this.doctrineNote, ...this.tabTexts);
+    this.upg.addChild(this.upgGfx, this.upgTitle, this.upgMetal, this.awardTitle, ...this.tabTexts);
     this.upgRows.forEach((t, i) => {
       const r = this.upgRects[i]!;
       t.name.position.set(r.x + 22, r.y + 10);
@@ -719,7 +716,7 @@ export class PlayScene extends Scene {
       this.upg.addChild(t);
     });
     this.tierTexts.forEach((t, ti) => {
-      t.position.set(40, 154 + ti * 156);
+      t.position.set(40, 124 + ti * 160);
       t.visible = false;
       this.upg.addChild(t);
     });

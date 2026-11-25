@@ -1,11 +1,31 @@
+import { displayStyle } from "@bg/core";
 import { Container, Graphics, Text } from "pixi.js";
 import { RULES, type World } from "./sim/world";
+import { theme } from "./theme";
 
 export const MAP_WIDTH = 1280;
-export const PLAYER_COLOR = "#3a86ff";
-const NEUTRAL = "#b8b0a2";
-const SEA_TOP = "#1d5c7a";
-const SEA_BOTTOM = "#0e3a52";
+
+/**
+ * Ownership colours carry game meaning (you / the rival / nobody), so they come from one table.
+ * - player: the theme's primary (purple), the "you" colour everywhere in the design system.
+ * - rival: materials.gold (olive yellow). Far from purple in hue (blue-violet vs yellow, which stays
+ *   apart for red-green colour blindness) and lighter-than-sea enough to read on the pale background.
+ * - neutral: materials.stone (grey), the only desaturated one.
+ * Colour alone is not enough for colour-blind players, so towns and squads also differ by shape:
+ * the player gets a triangle marker and round squads, the rival a diamond marker and diamond squads,
+ * neutral towns have no marker. Every fill carries an ink outline.
+ */
+export const OWNER_COLORS = {
+  player: theme.colors.primary,
+  rival: theme.materials.gold!,
+  neutral: theme.materials.stone!,
+};
+export const ownerColor = (owner: number): string => (owner === 0 ? OWNER_COLORS.player : owner === 1 ? OWNER_COLORS.rival : OWNER_COLORS.neutral);
+
+/** Sea runs from the theme background to a slightly deeper tint of it. */
+const SEA_TOP = theme.colors.bg;
+const SEA_BOTTOM = theme.colors.surface;
+const OUTLINE = theme.shape.outline;
 
 /** Town radius in design pixels by size. */
 export const townRadius = (size: number) => 26 + size * 8;
@@ -44,20 +64,19 @@ export class MapView {
     for (const [a, b] of w.bridges) {
       const p = w.towns[a]!;
       const q = w.towns[b]!;
-      g.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: "#6b4f32", width: 16, cap: "round" });
-      g.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: "#a37a4f", width: 9, cap: "round" });
+      g.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: theme.colors.ink, width: 12 + OUTLINE * 2, cap: "round" });
+      g.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: theme.materials.wood!, width: 12, cap: "round" });
     }
     for (const t of w.towns) {
       const r = townRadius(t.size) + 22;
-      g.ellipse(t.x, t.y + 6, r + 6, r * 0.8 + 6).fill({ color: "#ffffff", alpha: 0.08 });
-      g.ellipse(t.x, t.y + 4, r, r * 0.8).fill("#e9d8a6");
-      g.ellipse(t.x, t.y, r - 8, r * 0.8 - 8).fill("#8cb369");
+      g.ellipse(t.x, t.y + 4, r, r * 0.8).fill(theme.colors.bg).stroke({ color: theme.colors.ink, width: OUTLINE });
+      g.ellipse(t.x, t.y, r - 8, r * 0.8 - 8).fill(theme.materials.grass!);
     }
     for (const t of this.labelTexts) t.destroy();
     this.labelTexts = w.towns.map((t) => {
       const txt = new Text({
         text: "",
-        style: { fill: "#ffffff", fontFamily: "system-ui, sans-serif", fontSize: 22 + t.size * 2, fontWeight: "800", stroke: { color: "#00000088", width: 4 } },
+        style: displayStyle(theme, 24 + t.size * 2, { fill: theme.colors.bg, stroke: { color: theme.colors.ink, width: 4 } }),
       });
       txt.anchor.set(0.5);
       txt.position.set(t.x, t.y);
@@ -66,29 +85,34 @@ export class MapView {
     });
   }
 
-  draw(w: World, rivalColor: string, dt: number, selected: number | null, drag: { x: number; y: number } | null, hover: number | null): void {
+  draw(w: World, dt: number, selected: number | null, drag: { x: number; y: number } | null, hover: number | null): void {
     this.time += dt;
-    const color = (o: number) => (o === 0 ? PLAYER_COLOR : o === 1 ? rivalColor : NEUTRAL);
+    const ink = theme.colors.ink;
     const g = this.dynamic.clear();
 
     // Drag line from the selected town to the pointer.
     if (selected !== null && drag) {
       const s = w.towns[selected]!;
       const ok = hover !== null && w.connected(selected, hover);
-      g.moveTo(s.x, s.y).lineTo(drag.x, drag.y).stroke({ color: ok ? "#ffffff" : "#ffffff66", width: 6, cap: "round" });
+      g.moveTo(s.x, s.y).lineTo(drag.x, drag.y).stroke({ color: ink, alpha: ok ? 1 : 0.4, width: 6, cap: "round" });
     }
     for (const t of w.towns) {
       const r = townRadius(t.size);
-      if (t.id === selected) g.circle(t.x, t.y, r + 10 + Math.sin(this.time * 6) * 2).stroke({ color: "#ffffff", width: 4 });
-      if (selected !== null && t.id !== selected && w.connected(selected, t.id)) g.circle(t.x, t.y, r + 6).stroke({ color: "#ffffffaa", width: 3 });
-      g.circle(t.x, t.y, r).fill(color(t.owner)).stroke({ color: "#00000055", width: 3 });
+      if (t.id === selected) g.circle(t.x, t.y, r + 12 + Math.sin(this.time * 6) * 2).stroke({ color: ink, width: OUTLINE });
+      if (selected !== null && t.id !== selected && w.connected(selected, t.id)) g.circle(t.x, t.y, r + 8).stroke({ color: ink, alpha: 0.6, width: 3 });
+      // Light ring keeps the ownership colour apart from the island, then the ink outline.
+      g.circle(t.x, t.y, r + 3).fill(theme.colors.bg);
+      g.circle(t.x, t.y, r).fill(ownerColor(t.owner)).stroke({ color: ink, width: OUTLINE });
       // Roof shape for size: little houses ring.
       for (let k = 0; k < t.size + 2; k++) {
         const a = (k / (t.size + 2)) * Math.PI * 2 - Math.PI / 2;
-        g.rect(t.x + Math.cos(a) * (r - 7) - 4, t.y + Math.sin(a) * (r - 7) - 4, 8, 8).fill("#00000033");
+        g.rect(t.x + Math.cos(a) * (r - 7) - 4, t.y + Math.sin(a) * (r - 7) - 4, 8, 8).fill({ color: ink, alpha: 0.35 });
       }
       const cap = RULES.capPerSize * t.size;
-      if (t.owner !== -1 && t.troops >= cap) g.circle(t.x, t.y, r + 3).stroke({ color: "#ffd166", width: 3 });
+      if (t.owner !== -1 && t.troops >= cap) g.circle(t.x, t.y, r + 9).stroke({ color: theme.colors.danger, width: 4 });
+      // Shape cue for ownership (not colour): triangle = you, diamond = rival.
+      if (t.owner === 0) marker(g, t.x, t.y - r - 18, 11, "triangle");
+      else if (t.owner === 1) marker(g, t.x, t.y - r - 18, 11, "diamond");
       const label = this.labelTexts[t.id];
       if (label && label.text !== String(t.troops)) label.text = String(t.troops);
     }
@@ -97,10 +121,21 @@ export class MapView {
       const b = w.towns[s.to]!;
       const x = a.x + (b.x - a.x) * s.t;
       const y = a.y + (b.y - a.y) * s.t;
-      const r = 7 + Math.min(12, Math.sqrt(s.troops) * 1.6);
-      g.circle(x, y, r).fill(color(s.owner)).stroke({ color: "#ffffff", width: 2 });
+      const r = 8 + Math.min(12, Math.sqrt(s.troops) * 1.6);
+      if (s.owner === 1) g.poly(diamond(x, y, r + 3)).fill(ownerColor(s.owner)).stroke({ color: ink, width: 3 });
+      else g.circle(x, y, r).fill(ownerColor(s.owner)).stroke({ color: ink, width: 3 });
     }
   }
+}
+
+/** Little ownership marker above a town (also used on the territory bar). */
+export function marker(g: Graphics, x: number, y: number, s: number, shape: "triangle" | "diamond"): void {
+  const pts = shape === "triangle" ? [x, y - s, x + s, y + s * 0.8, x - s, y + s * 0.8] : diamond(x, y, s);
+  g.poly(pts).fill(shape === "triangle" ? OWNER_COLORS.player : OWNER_COLORS.rival).stroke({ color: theme.colors.ink, width: 3 });
+}
+
+function diamond(x: number, y: number, s: number): number[] {
+  return [x, y - s, x + s, y, x, y + s, x - s, y];
 }
 
 function mix(a: string, b: string, t: number): string {

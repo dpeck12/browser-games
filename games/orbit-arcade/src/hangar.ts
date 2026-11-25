@@ -6,7 +6,7 @@ import { Button, style } from "./ui";
 import { WORLDS, isWorldOpen, selectWorld, type WorldDef } from "./worlds";
 
 const CARD_W = 200;
-const CARD_H = 118;
+const CARD_H = 128;
 const GAP = 20;
 const PER_ROW = 5;
 const ROW_Y = { ship: 134, trail: 296, world: 458 } as const;
@@ -63,9 +63,9 @@ export class Hangar {
       ...WORLDS.map((world): Card => ({ id: world.id, slot: { kind: "world", world }, x: 0, y: 0 })),
     ];
     for (let i = 0; i < this.cards.length; i++) {
-      const n = new Text({ text: "", style: style(24) });
+      const n = new Text({ text: "", style: style(26) });
       n.anchor.set(0.5);
-      const st = new Text({ text: "", style: style(20, { fontWeight: "600" }) });
+      const st = new Text({ text: "", style: style(26, { fontWeight: "600" }) });
       st.anchor.set(0.5);
       this.names.push(n);
       this.statuses.push(st);
@@ -227,12 +227,12 @@ export class Hangar {
       this.drawPreview(g, s, c.x + CARD_W / 2, c.y + 38, time, available);
       const n = this.names[i]!;
       n.text = name;
-      n.position.set(c.x + CARD_W / 2, c.y + 78);
+      n.position.set(c.x + CARD_W / 2, c.y + 82);
       n.alpha = available ? 1 : 0.7;
       const st = this.statuses[i]!;
       st.text = status;
       st.style.fill = statusColor;
-      st.position.set(c.x + CARD_W / 2, c.y + 102);
+      st.position.set(c.x + CARD_W / 2, c.y + 110);
     });
   }
 
@@ -256,5 +256,5 @@ export class Hangar {
 }
 
 function label(text: string): Text {
-  return new Text({ text, style: style(22, { fill: "#b9c3ff", fontWeight: "500" }) });
+  return new Text({ text, style: style(26, { fill: "#b9c3ff", fontWeight: "500" }) });
 }

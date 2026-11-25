@@ -1,7 +1,10 @@
 name: Display tests
 
 # Every built game x a matrix of screen sizes, in a real browser (Playwright). See docs/display-testing.md.
-# Runs when game or test code changes on main, on demand, and weekly (the weekly and manual runs add WebKit).
+# Runs when the test code or this workflow changes on main, on demand (Actions tab, "Run workflow"), and weekly.
+# It is NOT run on every game change: a run costs roughly 90 runner-minutes because CI renders WebGL in software,
+# and this repo is pushed to often. Run the tests locally while working (npm run test:display); use this for
+# the weekly sweep, after changing the tests, or before a release. The weekly and manual runs add WebKit.
 # CI has no GPU, so WebGL is software-rendered: games are slower here than on a dev machine, which is why
 # the tests run in six shards with one retry, at device pixel ratio 1. Throttled load-time numbers are NOT measured here
 # (npm run test:display:perf, on a machine with a GPU).
@@ -10,13 +13,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "games/**"
-      - "packages/**"
       - "e2e/**"
       - "playwright.config.ts"
-      - "vite.shared.ts"
-      - "package.json"
-      - "package-lock.json"
       - ".github/workflows/display-tests.yml"
   workflow_dispatch:
   schedule:

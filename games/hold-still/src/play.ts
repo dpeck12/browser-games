@@ -1,0 +1,490 @@
+import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text } from "pixi.js";
+import { META, buy, nextPrice, normalise, recordRun, type MetaId, type Progress } from "./meta";
+import { DURATION, H, PLAYER_R, STEP, UPGRADES, W, choose, newRun, novaRadius, runCoins, step, xpNeeded, type State, type UpgradeId } from "./sim/arena";
+import { PLAYERS, type Player } from "./sim/bots";
+import { Button, style } from "./ui";
+
+/**
+ * title     Play and Shop
+ * shop      spend coins on permanent upgrades
+ * playing   steer with one thumb; stand still to shoot
+ * levelup   pick 1 of 3 upgrades (the sim is paused)
+ * over      run summary
+ */
+type Mode = "title" | "shop" | "playing" | "levelup" | "over";
+
+const STICK = 70;
+const CARD_W = 330;
+const CARD_H = 250;
+
+export class PlayScene extends Scene {
+  private mode: Mode = "title";
+  private time = 0;
+  private modeTime = 0;
+  private sdkReady = false;
+  private progress: Progress;
+  private run: State;
+  private acc = 0;
+  private anchor: { x: number; y: number } | null = null;
+  private stick = { x: 0, y: 0 };
+  private bot: Player | null = null;
+  private shotCount = 0;
+  private lastCoins = 0;
+  private tapConsumed = false;
+  private hurtFlash = 0;
+
+  private readonly mute: MuteButton;
+  private readonly shake = new Shake(12, 0, 2.5);
+  private readonly particles = new Particles(300);
+  private readonly world = new Container();
+  private readonly g = new Graphics();
+  private readonly hud = new Container();
+  private readonly hudG = new Graphics();
+  private readonly timerText = new Text({ text: "", style: style(40, { stroke: { color: "#000000", width: 5 } }) });
+  private readonly stillText = new Text({ text: "", style: style(26, { fill: "#cfd8ff" }) });
+  private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
+  private readonly cards = new Container();
+  private readonly cardG = new Graphics();
+  private readonly cardTexts: Text[] = [];
+  private readonly title = new Text({ text: "", style: style(76, { fill: "#ffe36b", stroke: { color: "#14181f", width: 8 } }) });
+  private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
+  private readonly playButton = new Button("Loading…", "#8ee36b", 340);
+  private readonly shopButton = new Button("Upgrades", "#b9c3ff", 340);
+  private readonly againButton = new Button("Play again", "#ffe36b", 300);
+  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
+  private readonly backButton = new Button("Back", "#b9c3ff", 240);
+  private readonly shopRows: Array<{ id: MetaId; button: Button; text: Text }> = [];
+  private readonly coinText = new Text({ text: "", style: style(36, { fill: "#ffe36b" }) });
+  private readonly legal = new Text({
+    text: "Terms & Privacy: Hold Still saves your upgrades in this browser. No personal information is collected.",
+    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+  });
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    private readonly audio: GameAudio,
+  ) {
+    super(game);
+    this.mute = new MuteButton(audio, 88);
+    this.progress = normalise(game.storage.get<Partial<Progress> | null>("progress", null));
+    this.run = newRun(this.seed(), this.progress.levels);
+    this.build();
+  }
+
+  override enter(): void {
+    this.toTitle();
+  }
+
+  markReady(): void {
+    this.progress = normalise(this.game.storage.get<Partial<Progress> | null>("progress", null));
+    this.sdkReady = true;
+    this.playButton.setText("Play");
+    if (this.mode === "title") this.refreshTitle();
+  }
+
+  /** Dev only: the "kiter" bot steers and picks upgrades, so a whole run can be watched. */
+  enableBot(): void {
+    this.bot = PLAYERS.kiter!();
+  }
+
+  override tapTargets(): TapTarget[] {
+    if (this.mode === "levelup") return this.run.choices.map((_, i) => ({ ...this.cardRect(i), label: "upgrade" }));
+    return [];
+  }
+
+  // --- frame ---------------------------------------------------------------
+
+  update(dt: number): void {
+    this.time += dt;
+    this.modeTime += dt;
+    const input = this.game.input;
+    const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+
+    this.tapConsumed = false;
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      this.tapConsumed = true;
+    }
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
+    const tap = input.pressed && !this.tapConsumed;
+
+    switch (this.mode) {
+      case "title":
+        if (tap && this.sdkReady && this.playButton.contains(p)) this.play();
+        else if (tap && this.shopButton.contains(p)) this.toShop();
+        break;
+
+      case "shop":
+        if (tap && this.backButton.contains(p)) this.toTitle();
+        else if (tap) {
+          for (const r of this.shopRows) {
+            if (r.button.contains(p) && buy(this.progress, r.id)) {
+              this.save();
+              this.audio.play("coin");
+              this.refreshShop();
+            }
+          }
+        }
+        break;
+
+      case "playing":
+        this.updatePlaying(dt, p, tap);
+        break;
+
+      case "levelup":
+        if (this.bot) {
+          // Dev bot: waits a moment so the cards can be looked at.
+          if (this.modeTime > 0.8) {
+            choose(this.run, this.run.choices[0]!);
+            this.afterChoice();
+          }
+        } else if (tap && this.modeTime > 0.25) {
+          const i = this.run.choices.findIndex((_, k) => this.inRect(p, this.cardRect(k)));
+          if (i >= 0) {
+            choose(this.run, this.run.choices[i]!);
+            this.audio.play("coin");
+            this.afterChoice();
+          }
+        }
+        break;
+
+      case "over":
+        if (tap && this.modeTime > 0.7) {
+          if (this.againButton.contains(p)) this.play();
+          else if (this.menuButton.contains(p)) this.toTitle();
+        }
+        break;
+    }
+
+    this.shake.update(dt);
+    this.shake.apply(this.world);
+    this.particles.update(dt);
+    this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    this.draw();
+  }
+
+  override resize(): void {
+    this.layout();
+  }
+
+  private updatePlaying(dt: number, p: { x: number; y: number }, tap: boolean): void {
+    const input = this.game.input;
+    // Virtual stick: touch anywhere, drag to steer, let go to stand still. Keys work too.
+    if (tap) this.anchor = { x: p.x, y: p.y };
+    if (!input.held) this.anchor = null;
+    let mx = 0;
+    let my = 0;
+    if (this.anchor) {
+      const dx = p.x - this.anchor.x;
+      const dy = p.y - this.anchor.y;
+      const len = Math.hypot(dx, dy);
+      if (len > 8) {
+        // Drag further than the stick radius and the anchor follows, so the thumb never runs out of room.
+        if (len > STICK * 1.6) {
+          this.anchor.x += (dx / len) * (len - STICK * 1.6);
+          this.anchor.y += (dy / len) * (len - STICK * 1.6);
+        }
+        mx = dx / STICK;
+        my = dy / STICK;
+      }
+    }
+    if (input.isDown("ArrowLeft") || input.isDown("KeyA")) mx -= 1;
+    if (input.isDown("ArrowRight") || input.isDown("KeyD")) mx += 1;
+    if (input.isDown("ArrowUp") || input.isDown("KeyW")) my -= 1;
+    if (input.isDown("ArrowDown") || input.isDown("KeyS")) my += 1;
+    if (this.bot) [mx, my] = this.bot(this.run);
+    this.stick = { x: mx, y: my };
+
+    this.acc = Math.min(this.acc + dt, STEP * 5);
+    while (this.acc >= STEP && this.mode === "playing") {
+      this.acc -= STEP;
+      step(this.run, mx, my);
+      this.handleEvents();
+      if (this.run.choices.length > 0) {
+        this.mode = "levelup";
+        this.modeTime = 0;
+        this.anchor = null;
+        this.showCards();
+      }
+      if (this.run.over) {
+        this.endRun();
+        break;
+      }
+    }
+  }
+
+  private handleEvents(): void {
+    const s = this.run;
+    for (const e of s.events) {
+      switch (e) {
+        case "shoot":
+          if (this.shotCount++ % 3 === 0) this.audio.play("click");
+          break;
+        case "hurt":
+          this.audio.play("hit");
+          this.shake.add(0.5);
+          this.hurtFlash = 0.25;
+          break;
+        case "gem":
+          this.audio.play("coin");
+          break;
+        case "nova":
+          this.audio.play("whoosh");
+          this.shake.add(0.2);
+          break;
+        case "levelup":
+          this.audio.play("win");
+          break;
+        case "dead":
+          this.audio.play("lose");
+          break;
+        case "win":
+          this.audio.play("win");
+          break;
+      }
+    }
+    s.events.length = 0;
+  }
+
+  // --- flow ----------------------------------------------------------------
+
+  private seed(): number {
+    return (Math.random() * 1e9) >>> 0;
+  }
+
+  private save(): void {
+    this.game.storage.set("progress", this.progress);
+  }
+
+  private toTitle(): void {
+    this.mode = "title";
+    this.modeTime = 0;
+    this.portal.gameplayStop();
+    this.world.visible = false;
+    this.hud.visible = false;
+    this.cards.visible = false;
+    this.overlay.visible = true;
+    this.refreshTitle();
+  }
+
+  private refreshTitle(): void {
+    this.title.text = "Hold Still";
+    const best = this.progress.bestTime > 0 ? `Best ${Math.floor(this.progress.bestTime)} s · ${this.progress.bestKills} kills · ${this.progress.wins} wins` : "";
+    this.body.text = ["Drag to move. Let go to stand still.", "You only shoot while standing still.", `Survive ${DURATION} seconds.`, "", best].join("\n");
+    this.coinText.text = `${this.progress.coins} coins`;
+    this.show([this.playButton, this.shopButton], true);
+    this.legal.visible = true;
+    this.layout();
+  }
+
+  private toShop(): void {
+    this.mode = "shop";
+    this.modeTime = 0;
+    this.title.text = "Upgrades";
+    this.body.text = "";
+    this.show([this.backButton], false);
+    this.legal.visible = false;
+    for (const r of this.shopRows) {
+      r.button.root.visible = true;
+      r.text.visible = true;
+    }
+    this.refreshShop();
+    this.layout();
+  }
+
+  private refreshShop(): void {
+    this.coinText.text = `${this.progress.coins} coins`;
+    this.shopRows.forEach((r) => {
+      const item = META.find((m) => m.id === r.id)!;
+      const lvl = this.progress.levels[r.id];
+      const cost = nextPrice(this.progress, r.id);
+      r.text.text = `${item.name}  ${"●".repeat(lvl)}${"○".repeat(item.max - lvl)}\n${item.text}`;
+      r.button.setText(cost === null ? "Max" : `${cost}`);
+    });
+  }
+
+  private show(buttons: Button[], showCoins: boolean): void {
+    for (const b of [this.playButton, this.shopButton, this.againButton, this.menuButton, this.backButton]) b.root.visible = buttons.includes(b);
+    for (const r of this.shopRows) {
+      r.button.root.visible = false;
+      r.text.visible = false;
+    }
+    this.coinText.visible = showCoins || buttons.includes(this.backButton);
+  }
+
+  private play(): void {
+    this.run = newRun(this.seed(), this.progress.levels);
+    this.acc = 0;
+    this.anchor = null;
+    this.mode = "playing";
+    this.modeTime = 0;
+    this.overlay.visible = false;
+    this.cards.visible = false;
+    this.world.visible = true;
+    this.hud.visible = true;
+    this.portal.gameplayStart();
+  }
+
+  private afterChoice(): void {
+    this.cards.visible = false;
+    this.mode = "playing";
+    this.modeTime = 0;
+    this.acc = 0;
+    this.anchor = null;
+  }
+
+  private endRun(): void {
+    this.portal.gameplayStop();
+    const s = this.run;
+    const coins = runCoins(s);
+    this.lastCoins = coins;
+    recordRun(this.progress, s.t, s.kills, s.won, coins);
+    this.save();
+    this.mode = "over";
+    this.modeTime = 0;
+    this.cards.visible = false;
+    this.overlay.visible = true;
+    this.title.text = s.won ? "You held on!" : "Overrun";
+    this.body.text = [`${Math.floor(s.t)} s of ${DURATION}   ·   ${s.kills} kills   ·   level ${s.level}`, `+${coins} coins`, `Best ${Math.floor(this.progress.bestTime)} s`].join("\n");
+    this.coinText.text = `${this.progress.coins} coins`;
+    this.show([this.againButton, this.menuButton], true);
+    this.legal.visible = false;
+    this.layout();
+  }
+
+  // --- cards ---------------------------------------------------------------
+
+  private cardRect(i: number): { x: number; y: number; w: number; h: number } {
+    const n = this.run.choices.length;
+    const total = n * CARD_W + (n - 1) * 24;
+    return { x: this.game.viewWidth / 2 - total / 2 + i * (CARD_W + 24), y: 250, w: CARD_W, h: CARD_H };
+  }
+
+  private inRect(p: { x: number; y: number }, r: { x: number; y: number; w: number; h: number }): boolean {
+    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  }
+
+  private showCards(): void {
+    this.cards.visible = true;
+    const g = this.cardG.clear();
+    g.rect(0, 0, this.game.viewWidth, H).fill({ color: "#0b0e14", alpha: 0.6 });
+    this.run.choices.forEach((id, i) => {
+      const r = this.cardRect(i);
+      const up = UPGRADES.find((u) => u.id === (id as UpgradeId))!;
+      const have = this.run.taken[up.id] ?? 0;
+      g.roundRect(r.x, r.y, r.w, r.h, 22).fill("#2b3350").roundRect(r.x, r.y, r.w, 10, 5).fill("#ffe36b");
+      const t = this.cardTexts[i]!;
+      t.visible = true;
+      t.text = `${up.name}\n\n${up.text}\n\n${have > 0 ? `Level ${have} → ${have + 1}` : "New"}`;
+      t.position.set(r.x + r.w / 2, r.y + r.h / 2 + 4);
+    });
+    for (let i = this.run.choices.length; i < this.cardTexts.length; i++) this.cardTexts[i]!.visible = false;
+  }
+
+  // --- layout and drawing --------------------------------------------------
+
+  private build(): void {
+    this.world.addChild(this.g, this.particles.root);
+    this.timerText.anchor.set(0.5, 0);
+    this.stillText.anchor.set(0.5, 0);
+    this.hud.addChild(this.hudG, this.timerText, this.stillText);
+    for (let i = 0; i < 3; i++) {
+      const t = new Text({ text: "", style: style(28, { fill: "#ffffff", align: "center", lineHeight: 32, wordWrap: true, wordWrapWidth: 290 }) });
+      t.anchor.set(0.5);
+      this.cardTexts.push(t);
+    }
+    this.cards.addChild(this.cardG, ...this.cardTexts);
+    this.cards.visible = false;
+    this.title.anchor.set(0.5);
+    this.body.anchor.set(0.5);
+    this.legal.anchor.set(0.5, 1);
+    this.coinText.anchor.set(0.5);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.coinText, this.legal, this.playButton.root, this.shopButton.root, this.againButton.root, this.menuButton.root, this.backButton.root);
+    META.forEach((m) => {
+      const button = new Button("", "#ffe36b", 200, 88);
+      const text = new Text({ text: "", style: style(30, { align: "left", lineHeight: 36, fontWeight: "600" }) });
+      text.anchor.set(0, 0.5);
+      this.shopRows.push({ id: m.id, button, text });
+      this.overlay.addChild(button.root, text);
+    });
+    // Mute is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.world, this.hud, this.cards, this.overlay, this.mute.root);
+  }
+
+  private layout(): void {
+    const vw = this.game.viewWidth;
+    this.overlayDim.clear().rect(0, 0, vw, H).fill({ color: "#0b0e14", alpha: this.mode === "over" ? 0.82 : 1 });
+    this.title.position.set(vw / 2, this.mode === "shop" ? 70 : 130);
+    this.body.position.set(vw / 2, 330);
+    this.coinText.position.set(vw / 2, this.mode === "shop" ? 130 : 440);
+    this.legal.position.set(vw / 2, 712);
+    this.playButton.place(vw / 2 - 190, 560);
+    this.shopButton.place(vw / 2 + 190, 560);
+    this.againButton.place(vw / 2 - 170, 560);
+    this.menuButton.place(vw / 2 + 170, 560);
+    this.backButton.place(vw / 2, 640);
+    this.shopRows.forEach((r, i) => {
+      const y = 215 + i * 100;
+      r.text.position.set(vw / 2 - 360, y);
+      r.button.place(vw / 2 + 280, y);
+    });
+    this.timerText.position.set(vw / 2, 12);
+    this.stillText.position.set(vw / 2, 60);
+    this.mute.place(vw - 104, 12);
+  }
+
+  private draw(): void {
+    const s = this.run;
+    const vw = this.game.viewWidth;
+    const g = this.g.clear();
+    if (this.world.visible) {
+      // The arena is the 1280 x 720 design area, centred when the view is wider.
+      const ox = (vw - W) / 2;
+      g.rect(0, 0, vw, H).fill("#1a1f2b");
+      g.roundRect(ox + 4, 4, W - 8, H - 8, 20).stroke({ color: "#2f3a52", width: 4 });
+      const p = s.player;
+      // Nova ring.
+      if (s.stats.nova > 0 && s.novaFlash >= 0) {
+        const k = s.novaFlash / 0.4;
+        g.circle(ox + p.x, p.y, novaRadius(s.stats.nova) * (0.3 + 0.7 * k)).stroke({ color: "#6bd4ff", width: 8 * (1 - k) + 1, alpha: 1 - k });
+      }
+      for (const gem of s.gems) g.poly([ox + gem.x, gem.y - 8, ox + gem.x + 6, gem.y, ox + gem.x, gem.y + 8, ox + gem.x - 6, gem.y]).fill("#8ee36b");
+      for (const e of s.enemies) {
+        const c = e.hit > 0 ? "#ffffff" : e.kind === "brute" ? "#b5476a" : e.kind === "dasher" ? "#ffb86b" : "#d38bff";
+        if (e.kind === "dasher") g.poly([ox + e.x + e.r, e.y, ox + e.x - e.r * 0.7, e.y - e.r * 0.8, ox + e.x - e.r * 0.7, e.y + e.r * 0.8]).fill(c);
+        else g.circle(ox + e.x, e.y, e.r).fill(c);
+      }
+      for (const sh of s.shots) g.circle(ox + sh.x, sh.y, 5).fill("#ffe36b");
+      // Player: glows while standing still (shooting), dims while moving.
+      const standing = p.still >= 0.12;
+      if (standing) g.circle(ox + p.x, p.y, PLAYER_R + 10 + Math.sin(this.time * 12) * 2).fill({ color: "#ffe36b", alpha: 0.25 });
+      const blink = p.invuln > 0 && Math.floor(this.time * 16) % 2 === 0;
+      g.circle(ox + p.x, p.y, PLAYER_R).fill(blink ? "#ff6b6b" : standing ? "#ffffff" : "#9fb4ff").stroke({ color: "#ffffff", width: 3 });
+      // Virtual stick.
+      if (this.anchor) {
+        g.circle(this.anchor.x, this.anchor.y, STICK).stroke({ color: "#ffffff", width: 3, alpha: 0.25 });
+        const k = Math.min(1, Math.hypot(this.stick.x, this.stick.y));
+        const a = Math.atan2(this.stick.y, this.stick.x);
+        g.circle(this.anchor.x + Math.cos(a) * k * STICK, this.anchor.y + Math.sin(a) * k * STICK, 26).fill({ color: "#ffffff", alpha: 0.35 });
+      }
+      if (this.hurtFlash > 0) g.rect(0, 0, vw, H).fill({ color: "#ff0000", alpha: this.hurtFlash * 0.7 });
+    }
+    // HUD.
+    const h = this.hudG.clear();
+    if (this.hud.visible) {
+      h.roundRect(24, 24, 40 + s.stats.maxHp * 44, 56, 16).fill({ color: "#000000", alpha: 0.4 });
+      for (let i = 0; i < s.stats.maxHp; i++) h.circle(58 + i * 44, 52, 14).fill(i < s.player.hp ? "#ff6b8a" : "#3a2f3f");
+      const need = xpNeeded(s.level);
+      h.roundRect(24, 96, 300, 18, 9).fill({ color: "#000000", alpha: 0.45 }).roundRect(24, 96, 300 * Math.min(1, s.xp / need), 18, 9).fill("#8ee36b");
+      this.timerText.text = `${Math.max(0, Math.ceil(DURATION - s.t))}`;
+      this.stillText.text = s.player.still >= 0.12 ? "shooting" : "moving: not shooting";
+    }
+  }
+}
