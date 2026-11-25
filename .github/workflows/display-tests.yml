@@ -1,0 +1,105 @@
+name: Display tests
+
+# Every built game x a matrix of screen sizes, in a real browser (Playwright). See docs/display-testing.md.
+# Runs when game or test code changes on main, on demand, and weekly (the weekly and manual runs add WebKit).
+# CI has no GPU, so WebGL is software-rendered: games are slower here than on a dev machine, which is why
+# the tests run in shards with one retry. Throttled load-time numbers are NOT measured here
+# (npm run test:display:perf, on a machine with a GPU).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "games/**"
+      - "packages/**"
+      - "e2e/**"
+      - "playwright.config.ts"
+      - "vite.shared.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/display-tests.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1"
+
+jobs:
+  display:
+    name: ${{ matrix.project }} shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ github.event_name == 'push' && fromJSON('["chromium"]') || fromJSON('["chromium","webkit"]') }}
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install browsers and system libraries
+        run: npx playwright install --with-deps ${{ matrix.project }}
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+      - name: Install system libraries only (browsers cached)
+        run: npx playwright install-deps ${{ matrix.project }}
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+      - name: Run display tests
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4
+        env:
+          # More sizes on the weekly and manual runs.
+          DEVICES: ${{ github.event_name == 'push' && 'quick' || 'phone,tablet,desktop,portal' }}
+      - name: Upload report and failure artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: display-report-${{ matrix.project }}-${{ matrix.shard }}
+          path: |
+            test-results/report
+            test-results/artifacts
+            test-results/layout
+          retention-days: 14
+          if-no-files-found: ignore
+
+  contact-sheet:
+    name: Screenshots and contact sheet
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install browsers and system libraries
+        run: npx playwright install --with-deps chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+      - name: Install system libraries only (browsers cached)
+        run: npx playwright install-deps chromium
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+      - run: npm run test:display:shots -- --workers=2
+        env:
+          DEVICES: quick
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: contact-sheet
+          path: test-results/shots
+          retention-days: 14
+          if-no-files-found: ignore

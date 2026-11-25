@@ -17,3 +17,5 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Portal builds must not carry the display-test hook (window.__bg).
+      - run: node scripts/check-portal-bundles.mjs

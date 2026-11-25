@@ -10,6 +10,9 @@ const PORT = Number(process.env.DISPLAY_TEST_PORT ?? 4399);
 export default defineConfig({
   testDir: "e2e",
   testMatch: "**/*.spec.ts",
+  // Perf numbers only mean something on an idle machine with the real GPU, so the perf spec runs
+  // on its own: npm run test:display:perf.
+  testIgnore: process.env.PERF ? [] : ["**/perf.spec.ts"],
   outputDir: "test-results/artifacts",
   fullyParallel: true,
   // Games render with software WebGL in headless Chromium; more workers than
