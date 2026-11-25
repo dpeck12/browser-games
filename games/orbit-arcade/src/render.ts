@@ -1,6 +1,6 @@
 import { Rng } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
-import { TUNING, isLive, type OrbitState } from "./sim/orbit";
+import { TUNING, isLive, type Hazard, type OrbitState } from "./sim/orbit";
 
 export const COLORS = {
   bg: "#0b0f24",
@@ -16,6 +16,19 @@ export const COLORS = {
   dust: "#ffd166",
   shield: "#7cf3ff",
 };
+
+/** Per-frame drawing options: interpolated pose and effect state. */
+export interface DrawFx {
+  /** Seconds since the crash; set to draw the crash burst instead of the ship. */
+  crashT?: number;
+  /** 1 = normal; briefly above 1 right after a hop. */
+  shipScale?: number;
+  /** Draw the ship here instead of s.angle / s.radius (interpolation, title spin). */
+  shipAngle?: number;
+  shipRadius?: number;
+  /** Interpolated hazard angle. */
+  hazardAngle?: (h: Hazard) => number;
+}
 
 /** Plain-shape view of the simulation. No assets. */
 export class WorldView {
@@ -45,11 +58,7 @@ export class WorldView {
     }
   }
 
-  /**
-   * @param shipAngleOverride  draw the ship here instead of s.angle (title screen spin)
-   * @param crashed            draw a burst at the ship
-   */
-  draw(s: OrbitState, time: number, crashed: boolean, shipAngleOverride?: number): void {
+  draw(s: OrbitState, time: number, fx: DrawFx = {}): void {
     const { cx, cy } = this;
     const g = this.rings.clear();
     // Planet.
@@ -75,27 +84,28 @@ export class WorldView {
     }
 
     for (const h of s.hazards) {
-      const p = at(h.ring, h.angle);
+      const hAngle = fx.hazardAngle ? fx.hazardAngle(h) : h.angle;
+      const p = at(h.ring, hAngle);
       if (h.age < TUNING.telegraph) {
         // Warning: a pulsing red marker where it will appear, pointing along its path.
         const pulse = 0.4 + 0.6 * Math.abs(Math.sin(time * 12));
         t.circle(p.x, p.y, 18).stroke({ color: COLORS.warn, width: 4, alpha: pulse });
         const dir = Math.sign(h.speed) || 1;
-        const q = at(h.ring, h.angle + dir * 0.18);
+        const q = at(h.ring, hAngle + dir * 0.18);
         t.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: COLORS.warn, width: 4, alpha: pulse });
         continue;
       }
       const alpha = isLive(h) ? 1 : Math.max(0, (h.life - h.age) / TUNING.fadeOut) * 0.6;
       if (h.kind === "comet") {
         for (let i = 1; i <= 5; i++) {
-          const q = at(h.ring, h.angle - Math.sign(h.speed) * i * 0.05);
+          const q = at(h.ring, hAngle - Math.sign(h.speed) * i * 0.05);
           t.circle(q.x, q.y, TUNING.cometRadius * (1 - i * 0.15)).fill({ color: COLORS.comet, alpha: alpha * (0.5 - i * 0.08) });
         }
         t.circle(p.x, p.y, TUNING.cometRadius).fill({ color: COLORS.comet, alpha });
         t.circle(p.x, p.y, TUNING.cometRadius * 0.5).fill({ color: "#ffffff", alpha });
       } else {
         const r = TUNING.debrisRadius;
-        const spin = time * 2 + h.angle * 5;
+        const spin = time * 2 + hAngle * 5;
         const pts: number[] = [];
         for (let i = 0; i < 6; i++) {
           const a = spin + (i / 6) * Math.PI * 2;
@@ -107,31 +117,43 @@ export class WorldView {
     }
 
     // Ship: a small arrow pointing along its orbit.
-    const angle = shipAngleOverride ?? s.angle;
-    const sx = cx + Math.cos(angle) * s.radius;
-    const sy = cy - Math.sin(angle) * s.radius;
-    if (crashed) {
+    const angle = fx.shipAngle ?? s.angle;
+    const radius = fx.shipRadius ?? s.radius;
+    const sx = cx + Math.cos(angle) * radius;
+    const sy = cy - Math.sin(angle) * radius;
+    if (fx.crashT !== undefined) {
+      // Expanding, fading ring of spokes (particles add the debris).
+      const k = Math.min(1, fx.crashT / 0.5);
+      const out = 1 - (1 - k) * (1 - k);
+      const alpha = 1 - k * 0.85;
       for (let i = 0; i < 10; i++) {
         const a = (i / 10) * Math.PI * 2;
-        t.moveTo(sx + Math.cos(a) * 10, sy + Math.sin(a) * 10)
-          .lineTo(sx + Math.cos(a) * 30, sy + Math.sin(a) * 30)
-          .stroke({ color: COLORS.shipTrim, width: 4 });
+        t.moveTo(sx + Math.cos(a) * (10 + out * 24), sy + Math.sin(a) * (10 + out * 24))
+          .lineTo(sx + Math.cos(a) * (30 + out * 46), sy + Math.sin(a) * (30 + out * 46))
+          .stroke({ color: COLORS.shipTrim, width: 4, alpha });
       }
+      t.circle(sx, sy, 14 + out * 60).stroke({ color: "#ffffff", width: 3, alpha: (1 - k) * 0.8 });
       return;
     }
-    const fx = -Math.sin(angle);
-    const fy = -Math.cos(angle);
-    const nx = -fy;
-    const ny = fx;
-    const L = 15;
-    const W = 10;
+    const dirX = -Math.sin(angle);
+    const dirY = -Math.cos(angle);
+    const nx = -dirY;
+    const ny = dirX;
+    const scale = fx.shipScale ?? 1;
+    const L = 15 * scale;
+    const W = 10 * scale;
     // Trail.
     for (let i = 1; i <= 4; i++) {
       const a = angle - i * 0.06;
-      t.circle(cx + Math.cos(a) * s.radius, cy - Math.sin(a) * s.radius, 6 - i).fill({ color: COLORS.shipTrim, alpha: 0.5 - i * 0.1 });
+      t.circle(cx + Math.cos(a) * radius, cy - Math.sin(a) * radius, 6 - i).fill({ color: COLORS.shipTrim, alpha: 0.5 - i * 0.1 });
     }
-    t.poly([sx + fx * L, sy + fy * L, sx - fx * L * 0.6 + nx * W, sy - fy * L * 0.6 + ny * W, sx - fx * L * 0.2, sy - fy * L * 0.2, sx - fx * L * 0.6 - nx * W, sy - fy * L * 0.6 - ny * W]).fill(COLORS.ship);
+    t.poly([sx + dirX * L, sy + dirY * L, sx - dirX * L * 0.6 + nx * W, sy - dirY * L * 0.6 + ny * W, sx - dirX * L * 0.2, sy - dirY * L * 0.2, sx - dirX * L * 0.6 - nx * W, sy - dirY * L * 0.6 - ny * W]).fill(COLORS.ship);
     if (s.shield > 0) t.circle(sx, sy, 22).stroke({ color: COLORS.shield, width: 3, alpha: 0.4 + 0.4 * Math.sin(time * 15) });
+  }
+
+  /** Screen position of the ship at (radius, angle), for effects. */
+  shipPoint(radius: number, angle: number): { x: number; y: number } {
+    return { x: this.cx + Math.cos(angle) * radius, y: this.cy - Math.sin(angle) * radius };
   }
 
   /** Screen position of a point on a ring, for HUD hints. */

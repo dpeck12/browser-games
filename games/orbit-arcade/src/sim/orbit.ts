@@ -16,7 +16,7 @@ export const TUNING = {
   /** Radial speed while hopping between rings, px/s. */
   hopSpeed: 1100,
   /** Seconds a press must last to count as "drop in" rather than "hop out". */
-  holdToDrop: 0.3,
+  holdToDrop: 0.25,
   shipRadius: 11,
   debrisRadius: 16,
   cometRadius: 13,
@@ -113,8 +113,11 @@ export interface OrbitState {
   cause: HazardKind | null;
 }
 
-/** -1 drop in a ring, +1 hop out a ring, 0 nothing. */
-export type Command = -1 | 0 | 1;
+/**
+ * -1 drop in a ring, +1 hop out a ring, 0 nothing. -2 is only produced by
+ * TapHold: a hold that followed an on-press hop out, so it nets one ring in.
+ */
+export type Command = -2 | -1 | 0 | 1;
 
 export function initialState(seed: number): OrbitState {
   return {
@@ -304,23 +307,29 @@ function lerp(a: number, b: number, k: number): number {
 }
 
 /**
- * Turns raw press/hold input into ring commands: a short tap (released before
- * `holdToDrop`) hops out; holding past `holdToDrop` drops in, once per press.
+ * Turns raw press/hold input into ring commands. A press hops out at once (no
+ * waiting for release, which saves ~100 ms of latency). If the press turns into
+ * a hold past `holdToDrop`, it drops in instead: one ring in from where the
+ * press started, so the on-press hop is undone as part of the drop (-2), or -1
+ * if the press could not hop out because the ship was already on the outer ring.
  */
 export class TapHold {
   private dropped = false;
+  private hoppedOnPress = false;
 
-  /** Call once per frame with the press state and how long it has been held. */
-  update(pressed: boolean, held: boolean, released: boolean, holdTime: number): Command {
-    if (pressed) this.dropped = false;
+  /**
+   * Call once per frame with the press state, how long it has been held, and
+   * the ship's current ring (before this frame's command).
+   */
+  update(pressed: boolean, held: boolean, _released: boolean, holdTime: number, ring = 0): Command {
+    if (pressed) {
+      this.dropped = false;
+      this.hoppedOnPress = ring < RING_COUNT - 1;
+      if (this.hoppedOnPress) return 1;
+    }
     if (held && !this.dropped && holdTime >= TUNING.holdToDrop) {
       this.dropped = true;
-      return -1;
-    }
-    if (released) {
-      const wasDrop = this.dropped;
-      this.dropped = false;
-      return wasDrop ? 0 : 1;
+      return this.hoppedOnPress ? -2 : -1;
     }
     return 0;
   }

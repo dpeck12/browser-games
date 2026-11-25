@@ -17,6 +17,8 @@ export interface Progress {
   stardust: number;
   /** Most recent runs, newest last. */
   recent: RunLog[];
+  /** The player has hopped and dropped at least once, so the control tips can stay hidden. */
+  tipsDone: boolean;
 }
 
 const KEY = "progress-v1";
@@ -29,6 +31,7 @@ export function loadProgress(storage: SafeStorage): Progress {
     runs: typeof p.runs === "number" ? p.runs : 0,
     stardust: typeof p.stardust === "number" ? p.stardust : 0,
     recent: Array.isArray(p.recent) ? p.recent : [],
+    tipsDone: p.tipsDone === true,
   };
 }
 

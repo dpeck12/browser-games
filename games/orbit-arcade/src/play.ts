@@ -1,7 +1,9 @@
 import { CommandBuffer } from "./cmd-buffer";
-import { FixedStep, MuteButton, Scene, hashSeed, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { FixedStep, HitStop, MuteButton, Particles, Scene, Shake, hashSeed, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
+import { afterBreak, tipsDone } from "./flow";
+import { Interpolator } from "./interp";
 import { loadProgress, recordRun, saveProgress, type Progress } from "./progress";
 import { WorldView } from "./render";
 import { TapHold, initialState, revive, score, stepOrbit, type Command, type OrbitState } from "./sim/orbit";
@@ -21,6 +23,16 @@ import { Button, style } from "./ui";
 type Mode = "title" | "ready" | "playing" | "crashed" | "offer" | "over" | "paused" | "resuming" | "busy";
 
 const CRASH_PAUSE_S = 0.7;
+const HOP_PULSE_S = 0.18;
+const REDUCED_MOTION = (() => {
+  try {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+})();
+/** HUD buttons are this big in design px (about 44 px on a phone). */
+const BTN = 88;
 /** A run must last this long before "Continue?" is offered. */
 const CONTINUE_MIN_TIME = 15;
 
@@ -39,6 +51,21 @@ export class PlayScene extends Scene {
   private continued = false;
   private newBest = false;
   private pressOnButton = false;
+  private readonly interp = new Interpolator();
+  /** Render interpolation factor from the last fixed-step advance. */
+  private alpha = 1;
+  private hopPulse = 0;
+  private dustPulse = 0;
+  private learnedHop = false;
+  private learnedDrop = false;
+  private readonly shake = new Shake(14, 0, 2.2, REDUCED_MOTION ? 0 : 1);
+  private readonly hitStop = new HitStop();
+  private readonly particles = new Particles(160);
+  private readonly world = new Container();
+  private readonly goalHint = new Container();
+  private readonly goalIcons = new Graphics();
+  private readonly goalDust = new Text({ text: "Grab for points", style: style(26, { fill: "#ffd166", stroke: { color: "#0b0f24", width: 5 } }) });
+  private readonly goalDebris = new Text({ text: "Dodge", style: style(26, { fill: "#ff8a5b", stroke: { color: "#0b0f24", width: 5 } }) });
   private sdkReady = false;
 
   private readonly hud = new Container();
@@ -46,7 +73,7 @@ export class PlayScene extends Scene {
   private readonly bestText = new Text({ text: "", style: style(26, { fill: "#b9c3ff", fontWeight: "500" }) });
   private readonly dustText = new Text({ text: "", style: style(28, { fill: "#ffd166" }) });
   private readonly pauseButton = new Graphics();
-  private pauseRect = { x: 0, y: 18, w: 60, h: 60 };
+  private pauseRect = { x: 0, y: 12, w: BTN, h: BTN };
   private readonly hint = new Text({ text: "", style: style(36, { align: "center", stroke: { color: "#0b0f24", width: 6 } }) });
   private readonly subHint = new Text({ text: "", style: style(26, { fill: "#b9c3ff", fontWeight: "500", align: "center", stroke: { color: "#0b0f24", width: 5 } }) });
   private readonly hopArrow = new Graphics();
@@ -83,9 +110,11 @@ export class PlayScene extends Scene {
     this.progress = loadProgress(game.storage);
     this.state = initialState(this.nextSeed());
     this.view = new WorldView(game.viewWidth, game.designHeight);
-    this.muteButton = new MuteButton(audio);
+    this.muteButton = new MuteButton(audio, BTN);
     this.buildHud();
-    this.root.addChild(this.view.root, this.hopArrow, this.hud, this.overlay);
+    this.world.addChild(this.view.root, this.hopArrow);
+    // The mute button sits above the overlay so it works on every screen; particles on top of all.
+    this.root.addChild(this.world, this.hud, this.overlay, this.muteButton.root, this.particles.root);
   }
 
   override enter(): void {
@@ -109,12 +138,19 @@ export class PlayScene extends Scene {
     const input = this.game.input;
     if (this.game.blocked && this.mode === "playing") this.pause();
 
+    const fxScale = this.hitStop.scale(dt);
+    this.shake.update(dt * fxScale);
+    this.shake.apply(this.world);
+    this.particles.update(dt * fxScale);
+    this.hopPulse = Math.max(0, this.hopPulse - dt / HOP_PULSE_S);
+    this.dustPulse = Math.max(0, this.dustPulse - dt / 0.25);
+
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
     let pauseTapped = false;
     // A new press (pointer or key) starts clean; only a pointer press can land on a button.
     if (input.pressed) this.pressOnButton = false;
     if (input.pointerPressed) {
-      const onMute = this.pauseVisible() && this.muteButton.contains(p);
+      const onMute = this.muteVisible() && this.muteButton.contains(p);
       if (onMute) this.muteButton.toggle();
       pauseTapped = this.pauseVisible() && this.onPause(p);
       this.pressOnButton = onMute || pauseTapped;
@@ -135,7 +171,7 @@ export class PlayScene extends Scene {
         if (tap || key || auto) {
           this.startRun();
           // The first tap is also the first hop: let TapHold see this press.
-          this.tapHold.update(input.pressed, input.held, input.released, input.holdTime);
+          this.tapHold.update(input.pressed, input.held, input.released, input.holdTime, this.state.ring);
           if (key) this.tapHold.cancel();
           this.stepWith(key ? (input.wasPressed("ArrowUp") ? 1 : -1) : 0, dt);
         }
@@ -147,7 +183,7 @@ export class PlayScene extends Scene {
           this.pause();
           break;
         }
-        let cmd: Command = this.pressOnButton ? 0 : this.tapHold.update(input.pressed, input.held, input.released, input.holdTime);
+        let cmd: Command = this.pressOnButton ? 0 : this.tapHold.update(input.pressed, input.held, input.released, input.holdTime, this.state.ring);
         if (input.wasPressed("ArrowUp")) cmd = 1;
         if (input.wasPressed("ArrowDown")) cmd = -1;
         this.stepWith(cmd, dt);
@@ -192,7 +228,7 @@ export class PlayScene extends Scene {
 
     const spin = this.mode === "title" || this.mode === "ready" ? Math.PI / 2 + this.time * 1.2 : undefined;
     if (spin !== undefined) this.state.angle = spin;
-    this.view.draw(this.state, this.time, this.mode === "crashed" || this.mode === "offer" || this.mode === "over");
+    this.drawWorld(spin);
     this.updateHud();
   }
 
@@ -201,18 +237,61 @@ export class PlayScene extends Scene {
   private stepWith(first: Command, dt: number): void {
     const hopsBefore = this.state.hops;
     const dustBefore = this.state.dustCollected;
+    const ringBefore = this.state.ring;
     // The buffer holds a command until a step consumes it (a frame can run zero steps).
-    // Render interpolation (the returned alpha) is not used: render.ts draws the raw state.
-    this.cmdBuffer.advance(this.fixed, first, dt, (cmd, step) => {
+    // The returned alpha lets the renderer draw between the last two steps.
+    this.alpha = this.cmdBuffer.advance(this.fixed, first, dt, (cmd, step) => {
       const c = this.autopilot ? this.autopilot(this.state) : cmd;
+      this.interp.capture(this.state);
       stepOrbit(this.state, c, step);
     });
-    if (this.state.hops > hopsBefore) this.sfx("hop", "click", 0.4);
-    if (this.state.dustCollected > dustBefore) this.sfx("stardust", "coin", 0.5);
+    const at = this.shipScreenPoint();
+    if (this.state.hops > hopsBefore) {
+      this.sfx("hop", "click", 0.4);
+      if (!REDUCED_MOTION) this.hopPulse = 1;
+      this.burst(at, 5, { colors: [0xffffff, 0xffd166], speed: [40, 140], life: [0.15, 0.3], size: [2, 4] });
+      if (this.state.ring > ringBefore) this.learnedHop = true;
+      else if (this.state.ring < ringBefore) this.learnedDrop = true;
+      if (!this.progress.tipsDone && tipsDone(this.learnedHop, this.learnedDrop)) {
+        this.progress.tipsDone = true;
+        saveProgress(this.game.storage, this.progress);
+      }
+    }
+    if (this.state.dustCollected > dustBefore) {
+      this.sfx("stardust", "coin", 0.5);
+      this.dustPulse = REDUCED_MOTION ? 0 : 1;
+      this.burst(at, 12, { colors: [0xffd166, 0xfff1b8, 0xffffff], speed: [60, 240], life: [0.3, 0.6], size: [2, 5] });
+    }
     if (this.state.status === "crashed") {
       this.sfx("crash", "lose", 0.6);
+      this.shake.add(0.85);
+      if (!REDUCED_MOTION) this.hitStop.trigger(0.07);
+      this.burst(at, 28, { colors: [0xffd166, 0xffffff, 0xff8a5b], speed: [120, 420], life: [0.4, 0.9], size: [3, 7] });
       this.onCrash();
     }
+  }
+
+  /** Cheap particle burst; counts shrink under reduced motion. */
+  private burst(at: { x: number; y: number }, count: number, o: Parameters<Particles["burst"]>[2]): void {
+    this.particles.burst(at.x, at.y, { gravity: 300, ...o, count: REDUCED_MOTION ? Math.ceil(count * 0.3) : count });
+  }
+
+  private shipScreenPoint(): { x: number; y: number } {
+    return this.view.shipPoint(this.state.radius, this.state.angle);
+  }
+
+  private drawWorld(spin: number | undefined): void {
+    const s = this.state;
+    const crashed = this.mode === "crashed" || this.mode === "offer" || this.mode === "over";
+    const live = this.mode === "playing";
+    const a = live ? this.alpha : 1;
+    this.view.draw(s, this.time, {
+      crashT: crashed ? this.modeTime : undefined,
+      shipScale: 1 + 0.6 * this.hopPulse,
+      shipAngle: spin ?? (live ? this.interp.shipAngle(s, a) : undefined),
+      shipRadius: live ? this.interp.shipRadius(s, a) : undefined,
+      hazardAngle: live ? (h) => this.interp.hazardAngle(h, a) : undefined,
+    });
   }
 
   private setMode(mode: Mode): void {
@@ -223,6 +302,7 @@ export class PlayScene extends Scene {
   private toTitle(): void {
     this.setMode("title");
     this.state = initialState(this.nextSeed());
+    this.interp.reset();
     this.showOverlay("Ringhop", "Hop between orbits. Dodge the debris.\nGrab stardust. Chase your best score.");
     this.overlayTitle.style.fill = "#ffd166";
     this.showButtons(this.playButton);
@@ -248,6 +328,8 @@ export class PlayScene extends Scene {
     this.continued = false;
     this.newBest = false;
     this.fixed.reset();
+    this.interp.reset();
+    this.alpha = 1;
     this.overlay.visible = false;
     this.setMode("ready");
   }
@@ -260,6 +342,8 @@ export class PlayScene extends Scene {
   private toPlaying(): void {
     this.setMode("playing");
     this.fixed.reset();
+    this.interp.reset();
+    this.alpha = 1;
     this.cmdBuffer.clear();
     // First input of a run or after a pause.
     this.portal.gameplayStart();
@@ -301,13 +385,25 @@ export class PlayScene extends Scene {
     this.showOverlay(head, `Score ${final}   ·   Best ${this.progress.best}\n${s.time.toFixed(1)} s   ·   ${s.dustCollected} stardust`);
     this.overlayTitle.style.fill = this.newBest ? "#ffd166" : "#ffffff";
     this.showButtons(this.retryButton, this.menuButton);
+    if (this.newBest && s.time > 1) {
+      // New best: gold fountain from the title, with the pickup chime.
+      this.sfx("stardust", "coin", 0.5);
+      const w = this.game.viewWidth;
+      const h = this.game.designHeight;
+      this.burst({ x: w / 2, y: h * 0.24 }, 36, { colors: [0xffd166, 0xfff1b8, 0x7cf3ff, 0xffffff], angle: -Math.PI / 2, spread: Math.PI * 1.1, speed: [180, 520], life: [0.7, 1.3], size: [3, 7] });
+    }
   }
 
   private async retry(): Promise<void> {
     this.setMode("busy");
     this.overlay.visible = false;
-    await this.portal.commercialBreak();
+    const adShown = await this.portal.commercialBreak();
     this.toReady();
+    // One tap: with no ad, the Retry tap also starts the run (as Play does).
+    if (afterBreak(adShown) === "playing") {
+      this.startRun();
+      this.tapHold.cancel(); // the Retry press must not count as a hop or hold
+    }
   }
 
   private async menu(): Promise<void> {
@@ -337,7 +433,10 @@ export class PlayScene extends Scene {
     this.dustText.position.set(28, 104);
     this.hint.anchor.set(0.5);
     this.subHint.anchor.set(0.5);
-    this.hud.addChild(this.scoreText, this.bestText, this.dustText, this.pauseButton, this.muteButton.root, this.hint, this.subHint);
+    this.goalHint.addChild(this.goalIcons, this.goalDust, this.goalDebris);
+    this.goalDust.anchor.set(0, 0.5);
+    this.goalDebris.anchor.set(0, 0.5);
+    this.hud.addChild(this.scoreText, this.bestText, this.dustText, this.pauseButton, this.goalHint, this.hint, this.subHint);
 
     this.overlayTitle.anchor.set(0.5);
     this.overlayBody.anchor.set(0.5);
@@ -350,15 +449,26 @@ export class PlayScene extends Scene {
     const w = this.game.viewWidth;
     const h = this.game.designHeight;
     this.view.setViewWidth(w);
-    const b = (this.pauseRect = { x: w - 84, y: 20, w: 60, h: 60 });
+    // 88 design px buttons with a 12 px gap and margin: no overlap, ~44 px on a phone.
+    const b = (this.pauseRect = { x: w - BTN - 12, y: 12, w: BTN, h: BTN });
     this.pauseButton
       .clear()
-      .roundRect(b.x, b.y, b.w, b.h, 14)
+      .roundRect(b.x, b.y, b.w, b.h, 20)
       .fill({ color: "#000000", alpha: 0.35 })
-      .rect(b.x + 19, b.y + 16, 8, 28)
-      .rect(b.x + 33, b.y + 16, 8, 28)
+      .rect(b.x + 28, b.y + 24, 12, 40)
+      .rect(b.x + 48, b.y + 24, 12, 40)
       .fill("#ffffff");
-    this.muteButton.place(w - 156, 20);
+    this.muteButton.place(w - 2 * BTN - 24, 12);
+    // Goal hint, icon first, bottom left (clear of the rings).
+    const gy = h - 150;
+    this.goalIcons
+      .clear()
+      .poly([42, gy - 14, 56, gy, 42, gy + 14, 28, gy])
+      .fill("#ffd166")
+      .poly([28, gy + 62, 35, gy + 49, 49, gy + 49, 56, gy + 62, 49, gy + 75, 35, gy + 75])
+      .fill("#ff8a5b");
+    this.goalDust.position.set(72, gy);
+    this.goalDebris.position.set(72, gy + 62);
     this.hint.position.set(w / 2, h - 76);
     this.subHint.position.set(w / 2, h - 34);
 
@@ -388,6 +498,11 @@ export class PlayScene extends Scene {
     return this.mode === "playing";
   }
 
+  /** Mute works on every screen except while an ad has the game. */
+  private muteVisible(): boolean {
+    return this.mode !== "busy";
+  }
+
   private onPause(p: { x: number; y: number }): boolean {
     const b = this.pauseRect;
     return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
@@ -401,20 +516,21 @@ export class PlayScene extends Scene {
     setText(this.dustText, `◆ ${this.state.dustCollected}`);
     this.scoreText.visible = this.bestText.visible = this.dustText.visible = inRun;
     this.pauseButton.visible = this.pauseVisible();
-    this.muteButton.root.visible = this.pauseVisible();
+    this.muteButton.root.visible = this.muteVisible();
+    this.dustText.scale.set(1 + 0.35 * this.dustPulse);
+    this.goalHint.visible = !this.progress.tipsDone && (this.mode === "ready" || this.mode === "playing");
 
     let hint = "";
     let sub = "";
-    if (this.mode === "playing" && this.state.hops === 0 && this.state.time < 6) {
-      hint = "Tap to hop out";
+    if (this.mode === "playing" && !this.progress.tipsDone) {
+      // Controls stay up until the player has hopped out and dropped in once.
+      hint = !this.learnedHop ? "Tap to hop out" : !this.learnedDrop ? "Hold to drop in" : "";
       sub = "Tap: out  ·  Hold: in";
     } else if (this.mode === "ready") {
       hint = "Tap to hop out";
       sub = "Hold to drop in  ·  ↑ / ↓ or Space on a keyboard";
     } else if (this.mode === "resuming") {
       hint = "Tap to continue";
-    } else if (this.mode === "playing" && this.state.time < 6 && this.state.hops < 3) {
-      sub = "Tap: out  ·  Hold: in";
     }
     setText(this.hint, hint);
     setText(this.subHint, sub);

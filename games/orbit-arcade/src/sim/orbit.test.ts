@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { botCommand } from "./bot";
-import { TUNING, TapHold, initialState, isLive, revive, score, stepOrbit, touches, type Command, type OrbitState } from "./orbit";
+import { RING_COUNT, TUNING, TapHold, initialState, isLive, revive, score, stepOrbit, touches, type Command, type OrbitState } from "./orbit";
 
 const DT = 1 / 60;
 
@@ -91,21 +91,43 @@ describe("orbit sim", () => {
 });
 
 describe("tap and hold", () => {
-  it("a short tap hops out, a long hold drops in once", () => {
+  it("a press hops out immediately; release adds nothing", () => {
     const t = new TapHold();
-    expect(t.update(true, true, false, 0)).toBe(0);
-    expect(t.update(false, false, true, 0)).toBe(1);
+    expect(t.update(true, true, false, 0, 0)).toBe(1);
+    expect(t.update(false, true, false, 0.1, 1)).toBe(0);
+    expect(t.update(false, false, true, 0, 1)).toBe(0);
+  });
 
-    expect(t.update(true, true, false, 0)).toBe(0);
-    expect(t.update(false, true, false, 0.31)).toBe(-1);
-    expect(t.update(false, true, false, 0.6)).toBe(0);
-    expect(t.update(false, false, true, 0)).toBe(0);
+  it("a hold drops in once, netting one ring in from where the press began", () => {
+    const t = new TapHold();
+    expect(t.update(true, true, false, 0, 1)).toBe(1);
+    expect(t.update(false, true, false, TUNING.holdToDrop + 0.01, 2)).toBe(-2);
+    expect(t.update(false, true, false, 0.6, 0)).toBe(0);
+    expect(t.update(false, false, true, 0, 0)).toBe(0);
+  });
+
+  it("on the outer ring a press cannot hop, so a hold drops by one", () => {
+    const t = new TapHold();
+    expect(t.update(true, true, false, 0, RING_COUNT - 1)).toBe(0);
+    expect(t.update(false, true, false, TUNING.holdToDrop + 0.01, RING_COUNT - 1)).toBe(-1);
+  });
+
+  it("hop out then hold-drop lands one ring in from the start (sim check)", () => {
+    for (const start of [1, 2]) {
+      const s = initialState(1);
+      s.ring = start;
+      const t = new TapHold();
+      stepOrbit(s, t.update(true, true, false, 0, s.ring), 1 / 60);
+      stepOrbit(s, t.update(false, true, false, TUNING.holdToDrop + 0.01, s.ring), 1 / 60);
+      expect(s.ring).toBe(start - 1);
+    }
   });
 
   it("cancel swallows the current press", () => {
     const t = new TapHold();
     t.update(true, true, false, 0);
     t.cancel();
+    expect(t.update(false, true, false, 1)).toBe(0);
     expect(t.update(false, false, true, 0)).toBe(0);
   });
 });
