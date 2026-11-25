@@ -7,6 +7,20 @@ export { Rng, hashSeed } from "./rng";
 export { SafeStorage, type SaveBackend } from "./storage";
 export { fitScale, expandFit, DESIGN_WIDTH, DESIGN_HEIGHT, type Fit, type ViewFit } from "./scale";
 export { MuteButton } from "./mute-button";
+export {
+  Button,
+  bodyFamily,
+  bodyStyle,
+  darken,
+  displayFamily,
+  displayStyle,
+  drawPanel,
+  loadThemeFonts,
+  objectRadius,
+  themeCase,
+  type ButtonKind,
+  type GameTheme,
+} from "./theme";
 export { BUTTON_LABEL, type BgApi, type BgInteractive, type BgText, type BgRect } from "./test-hook-types";
 export { GameAudio, SOUNDS, varyPitch, type SoundName, type SoundSpec } from "./audio";
 export * from "./music";

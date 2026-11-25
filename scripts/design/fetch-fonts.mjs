@@ -15,7 +15,8 @@ for (const f of Object.values(FONTS)) wanted.set(f.package, f.weight);
 
 for (const [pkg, weight] of wanted) {
   const target = join(out, `${pkg}-${weight}.woff2`);
-  if (existsSync(target)) continue;
+  const licTarget = join(out, `${pkg}-OFL.txt`);
+  if (existsSync(target) && existsSync(licTarget)) continue;
   const work = mkdtempSync(join(tmpdir(), `font-${pkg}-`)); // each download goes in its own new, empty folder
   const run = (cmd, args) => spawnSync(cmd, args, { cwd: work, encoding: "utf8", shell: process.platform === "win32" });
   const pack = run("npm", ["pack", `@fontsource/${pkg}`, "--silent"]);
@@ -25,6 +26,8 @@ for (const [pkg, weight] of wanted) {
   const src = join(work, "package", "files", `${pkg}-latin-${weight}-normal.woff2`);
   if (!existsSync(src)) { console.error(`no latin ${weight} file in ${pkg}`); continue; }
   copyFileSync(src, target);
+  const lic = join(work, "package", "LICENSE");
+  if (existsSync(lic)) copyFileSync(lic, licTarget);
   console.log("fetched", target);
 }
 console.log("fonts ready in", out);

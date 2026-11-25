@@ -229,7 +229,7 @@ export function deriveTheme(brief) {
   if (!mood || !energy) throw new Error(`Unknown mood or energy in ${JSON.stringify(brief)}`);
   const dark = brief.mode === "dark";
   const hues = SETTINGS[brief.setting] ?? mood.abstract;
-  const seed = wrap(hues.seed + mood.nudge);
+  const seed = wrap(hues.seed + mood.nudge + (brief.hueShift ?? 0)); // hueShift: optional tuning knob, degrees, rotates the background hue
 
   const bgL = dark ? mood.dark : mood.light;
   const step = dark ? 0.07 : -0.06; // surface sits a step toward the text colour
@@ -238,7 +238,7 @@ export function deriveTheme(brief) {
 
   // Action colours: primary uses the setting's action hue; accent sits 160 degrees from it. Secondary is a neutral tint of the seed hue (not a new hue), label in `text`.
   // Light mode uses darker action colours so a white label reaches 4.5:1.
-  const primaryHue = wrap(hues.action);
+  const primaryHue = wrap(hues.action + (brief.actionShift ?? 0)); // actionShift: optional tuning knob, degrees, rotates the action hue
   const accentHue = wrap(primaryHue + 160);
   const actionL = dark ? 0.78 : 0.5;
   const primary = oklch(actionL, energy.chroma, primaryHue);
