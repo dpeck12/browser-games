@@ -14,6 +14,8 @@ export interface SavedRun {
   rewardUsed: boolean;
   /** The 5-wave quick run. Missing means the full run (older saves). */
   quick?: boolean;
+  /** Which map. Missing means Crossroads (older saves). */
+  mapId?: string;
 }
 
 export interface RunLog {
@@ -27,6 +29,12 @@ export interface Progress {
   losses: number;
   /** Most waves cleared in one run. */
   bestWave: number;
+  /** Wins by map key ("crossroads", "crossroads-quick", "switchback"). Endless is never won. */
+  winsByMap: Record<string, number>;
+  /** Most waves cleared by map key; "endless" holds the endless best wave. */
+  bestByMap: Record<string, number>;
+  /** The map chosen on the title screen ("crossroads", "switchback" or "endless"). */
+  mapChoice: string;
   /** Run to continue from, or null. */
   run: SavedRun | null;
   /** Recent finished runs, kept on the device for smoothing difficulty spikes. */
@@ -44,6 +52,11 @@ export function loadProgress(storage: SafeStorage): Progress {
     wins: typeof p.wins === "number" ? p.wins : 0,
     losses: typeof p.losses === "number" ? p.losses : 0,
     bestWave: typeof p.bestWave === "number" ? p.bestWave : 0,
+    // Added with the second map and endless mode: older saves have none. Their Crossroads
+    // results (wins, bestWave) carry over so nothing the player already earned is lost.
+    winsByMap: p.winsByMap ?? {},
+    bestByMap: p.bestByMap ?? {},
+    mapChoice: typeof p.mapChoice === "string" ? p.mapChoice : "crossroads",
     run: validRun(p.run) ? p.run : null,
     log: Array.isArray(p.log) ? p.log : [],
     taught: p.taught === true,
@@ -54,9 +67,10 @@ export function saveProgress(storage: SafeStorage, p: Progress): void {
   storage.set(KEY, p);
 }
 
-export function snapshotRun(s: BattleState, quick = false): SavedRun {
+export function snapshotRun(s: BattleState, quick = false, mapId = "crossroads"): SavedRun {
   return {
     quick,
+    mapId,
     wave: s.wave,
     gold: s.gold,
     keep: s.keep,
@@ -83,11 +97,14 @@ export function restoreRun(run: SavedRun): BattleState {
 }
 
 /** Records a finished run and clears the saved one. */
-export function recordEnd(p: Progress, s: BattleState): void {
+export function recordEnd(p: Progress, s: BattleState, key = "crossroads"): void {
   const won = s.phase === "won";
-  if (won) p.wins++;
-  else p.losses++;
+  if (won) {
+    p.wins++;
+    p.winsByMap[key] = (p.winsByMap[key] ?? 0) + 1;
+  } else p.losses++;
   p.bestWave = Math.max(p.bestWave, s.wave);
+  p.bestByMap[key] = Math.max(p.bestByMap[key] ?? 0, s.wave);
   p.run = null;
   p.log.push({ wavesCleared: s.wave, goldSpent: s.goldSpent, won });
   if (p.log.length > MAX_LOG) p.log.splice(0, p.log.length - MAX_LOG);

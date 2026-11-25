@@ -69,7 +69,20 @@ export interface MapDef {
   /** Lane directions in degrees (0 = right, 90 = down). Enemies walk straight in. */
   lanes: number[];
   waves: Group[][];
+  /**
+   * Endless maps have no fixed waves: this makes wave `i` from its index alone (so a wave replays
+   * exactly), and the map is never won, only survived. `waves` is then empty.
+   */
+  generate?: (waveIndex: number) => Group[];
+  /** Enemy hit points grow by this fraction per wave on this map (defaults to TUNING.hpPerWave). */
+  hpPerWave?: number;
 }
+
+/** The groups of wave `i`: authored, or generated on an endless map. */
+export const groupsFor = (map: MapDef, waveIndex: number): Group[] => (map.generate ? map.generate(waveIndex) : map.waves[waveIndex] ?? []);
+
+/** Waves to clear to win, or null on an endless map. */
+export const totalWaves = (map: MapDef): number | null => (map.generate ? null : map.waves.length);
 
 export interface Enemy {
   id: number;
@@ -230,7 +243,7 @@ export function grantReward(s: BattleState): boolean {
 export function waveQueue(map: MapDef, waveIndex: number): Spawn[] {
   const rng = new Rng(hashSeed(`${map.id}:${waveIndex}`));
   const out: Spawn[] = [];
-  for (const g of map.waves[waveIndex] ?? []) {
+  for (const g of groupsFor(map, waveIndex)) {
     const base = ((map.lanes[g.lane] ?? 0) * Math.PI) / 180;
     for (let k = 0; k < g.count; k++) {
       out.push({ at: g.at + k * g.gap, kind: g.kind, angle: base + rng.range(-TUNING.laneJitter, TUNING.laneJitter) });
@@ -241,7 +254,7 @@ export function waveQueue(map: MapDef, waveIndex: number): Spawn[] {
 
 /** Lanes used by a wave, for the build-phase warning arrows. */
 export function waveLanes(map: MapDef, waveIndex: number): { angle: number; kind: EnemyKind; count: number }[] {
-  return (map.waves[waveIndex] ?? []).map((g) => ({
+  return groupsFor(map, waveIndex).map((g) => ({
     angle: ((map.lanes[g.lane] ?? 0) * Math.PI) / 180,
     kind: g.kind,
     count: g.count,
@@ -274,7 +287,7 @@ export function stepBattle(map: MapDef, s: BattleState, turn: number, dt: number
   s.waveTime += dt;
   while (s.queue.length > 0 && s.queue[0]!.at <= s.waveTime) {
     const sp = s.queue.shift()!;
-    const hp = Math.round(TUNING.enemies[sp.kind].hp * (1 + TUNING.hpPerWave * s.wave));
+    const hp = Math.round(TUNING.enemies[sp.kind].hp * (1 + (map.hpPerWave ?? TUNING.hpPerWave) * s.wave));
     s.enemies.push({ id: s.nextId++, kind: sp.kind, angle: sp.angle, r: TUNING.spawnRadius, hp, maxHp: hp, slow: 0 });
   }
 
@@ -323,7 +336,7 @@ export function stepBattle(map: MapDef, s: BattleState, turn: number, dt: number
   } else if (s.queue.length === 0 && s.enemies.length === 0) {
     s.gold += waveBonus(s.wave);
     s.wave++;
-    s.phase = s.wave >= map.waves.length ? "won" : "build";
+    s.phase = !map.generate && s.wave >= map.waves.length ? "won" : "build";
   }
 }
 

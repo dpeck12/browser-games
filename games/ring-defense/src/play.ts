@@ -2,7 +2,7 @@ import { FixedStep, HitStop, MuteButton, Particles, Scene, Shake, type Game, typ
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
-import { MAP, QUICK_WAVES, mapFor } from "./map";
+import { MAP, MAPS, QUICK_WAVES, mapOf, otherMapsOpen, recordKey } from "./map";
 import { loadProgress, recordEnd, restoreRun, saveProgress, snapshotRun, type Progress } from "./progress";
 import { ENEMY_COLOR, FieldView, drawTower } from "./render";
 import { botBuild, botTurn } from "./sim/bot";
@@ -13,9 +13,11 @@ import {
   build,
   canBuild,
   grantReward,
+  groupsFor,
   initialState,
   startWave,
   stepBattle,
+  totalWaves,
   towerLevelLabel,
   upgrade,
   waveBonus,
@@ -115,7 +117,7 @@ export class PlayScene extends Scene {
   private readonly popGate = new Throttle(SOUND_GAP_MS.pop);
   private readonly leakGate = new Throttle(SOUND_GAP_MS.leak);
 
-  /** The map being played: the full 10 waves, or the 5-wave quick run. */
+  /** The map being played: Crossroads (full or quick), Switchback or Endless. */
   private map: MapDef = MAP;
   private quick = false;
 
@@ -382,42 +384,60 @@ export class PlayScene extends Scene {
     this.modeTime = 0;
   }
 
-  private showTitle(): void {
+  private showTitle(cycled = false): void {
     this.setMode("title");
     const run = this.progress.run;
-    // Resuming a saved run keeps the mode it was started in.
-    this.quick = run?.quick === true;
-    this.map = mapFor(this.quick);
-    this.state = run ? restoreRun(run) : initialState();
-    const total = this.map.waves.length;
-    const best = this.progress.bestWave > 0 ? `\nBest: ${this.progress.bestWave} waves cleared` : "";
+    const open = otherMapsOpen(this.progress);
+    // Coming back to the title shows the map of a saved run, so Continue is there; cycling the map button
+    // (cycled = true) shows the chosen map instead, even if a saved run on another map exists.
+    if (run && !cycled) this.progress.mapChoice = run.mapId ?? "crossroads";
+    if (!open) this.progress.mapChoice = "crossroads";
+    const choice = mapOf(this.progress.mapChoice, false);
+    const runHere = run !== null && (run.mapId ?? "crossroads") === choice.id;
+    this.quick = runHere && run.quick === true;
+    this.map = runHere ? mapOf(run.mapId, this.quick) : choice;
+    this.view.setMap(this.map);
+    this.state = runHere ? restoreRun(run) : initialState();
+    const total = totalWaves(this.map);
+    const key = recordKey(this.map, this.quick);
+    const bestWaves = this.progress.bestByMap[key] ?? (key === "crossroads" ? this.progress.bestWave : 0);
+    const best = bestWaves > 0 ? `
+${this.map.name}: best ${bestWaves} waves cleared` : "";
     const goal = "Enemies march on your keep.\nSpin the ring to aim the towers. Survive every wave.";
     const fresh = this.progress.wins + this.progress.losses === 0;
     const full = `Full run · ${MAP.waves.length} waves`;
     const quick = `Quick run · ${QUICK_WAVES} waves`;
+    const otherLabel = choice.generate ? "Endless · no last wave" : `${choice.name} · ${choice.waves.length} waves`;
+    // One extra button cycles through the maps that are open (after a full Crossroads win).
+    const mapButton: [string, () => void][] = open ? [[`Map: ${choice.name}  ▸`, () => this.cycleMap()]] : [];
     let opts: [string, () => void][];
-    if (run) {
+    if (runHere) {
       opts = [
-        [`Continue · wave ${run.wave + 1}/${total}`, () => void this.play(false, this.quick)],
-        [`New ${full.toLowerCase()}`, () => void this.play(true, false)],
-        [`New ${quick.toLowerCase()}`, () => void this.play(true, true)],
+        [`Continue · wave ${run.wave + 1}${total ? "/" + total : ""}`, () => void this.play(false, this.quick)],
+        [choice.id === "crossroads" ? `New ${full.toLowerCase()}` : `New ${otherLabel.toLowerCase()}`, () => void this.play(true, false)],
+        ...(open ? mapButton : ([[`New ${quick.toLowerCase()}`, () => void this.play(true, true)]] as [string, () => void][])),
       ];
+    } else if (choice.id !== "crossroads") {
+      opts = [[otherLabel, () => void this.play(true, false)], ...mapButton];
     } else if (fresh) {
       // First run: lead with the short one.
-      opts = [
-        [quick, () => void this.play(true, true)],
-        [full, () => void this.play(true, false)],
-      ];
+      opts = [[quick, () => void this.play(true, true)], [full, () => void this.play(true, false)], ...mapButton];
     } else {
-      opts = [
-        [full, () => void this.play(true, false)],
-        [quick, () => void this.play(true, true)],
-      ];
+      opts = [[full, () => void this.play(true, false)], [quick, () => void this.play(true, true)], ...mapButton];
     }
     if (!this.sdkReady) opts = [["Loading…", () => undefined]];
     this.showOverlay("Ring Keep", `${goal}${best}`, opts);
     this.overlayBtnA.enabled = this.sdkReady;
     this.paintButton(this.overlayBtnA);
+  }
+
+  /** Title screen: switch the chosen map to the next one. */
+  private cycleMap(): void {
+    if (this.mode !== "title") return;
+    const ids = MAPS.map((m) => m.id);
+    this.progress.mapChoice = ids[(ids.indexOf(this.progress.mapChoice) + 1) % ids.length]!;
+    saveProgress(this.game.storage, this.progress);
+    this.showTitle(true);
   }
 
   /** Play tap: GameDistribution's pre-roll, then a tap before play only if an ad really ran. */
@@ -457,8 +477,9 @@ export class PlayScene extends Scene {
   }
 
   private newRun(quick = this.quick): void {
-    this.quick = quick;
-    this.map = mapFor(quick);
+    this.quick = quick && this.progress.mapChoice === "crossroads";
+    this.map = mapOf(this.progress.mapChoice, this.quick);
+    this.view.setMap(this.map);
     this.state = initialState();
     this.selected = -1;
     this.saveRun();
@@ -503,7 +524,7 @@ export class PlayScene extends Scene {
   private endMap(): void {
     this.portal.gameplayStop();
     const won = this.state.phase === "won";
-    recordEnd(this.progress, this.state);
+    recordEnd(this.progress, this.state, recordKey(this.map, this.quick));
     saveProgress(this.game.storage, this.progress);
     this.setMode("ended");
     this.speed = 1;
@@ -512,7 +533,9 @@ export class PlayScene extends Scene {
       won ? "Keep held!" : "The keep fell",
       won
         ? `All ${this.map.waves.length} waves beaten with ${this.state.keep}/${TUNING.keepHp} keep left`
-        : `Reached wave ${this.state.wave + 1} of ${this.map.waves.length}`,
+        : this.map.generate
+          ? `You cleared ${this.state.wave} waves. Best ${this.progress.bestByMap[recordKey(this.map, this.quick)] ?? this.state.wave}`
+          : `Reached wave ${this.state.wave + 1} of ${this.map.waves.length}`,
       [
         [won ? "Play again" : "Try again", () => void this.afterEndAd(true)],
         ["Title", () => void this.afterEndAd(false)],
@@ -545,7 +568,7 @@ export class PlayScene extends Scene {
     this.portal.gameplayStop();
     this.showOverlay(
       "Paused",
-      `Wave ${this.state.wave + 1} of ${this.map.waves.length}`,
+      this.map.generate ? `Wave ${this.state.wave + 1}` : `Wave ${this.state.wave + 1} of ${this.map.waves.length}`,
       [
         ["Resume", () => this.resume()],
         ["Quit to title", () => this.quitToTitle()],
@@ -591,7 +614,7 @@ export class PlayScene extends Scene {
 
   private saveRun(): void {
     if (this.state.phase !== "build") return;
-    this.progress.run = snapshotRun(this.state, this.quick);
+    this.progress.run = snapshotRun(this.state, this.quick, this.map.id);
     saveProgress(this.game.storage, this.progress);
   }
 
@@ -817,8 +840,8 @@ export class PlayScene extends Scene {
       return;
     }
     const building = this.mode === "build";
-    const total = this.map.waves.length;
-    setText(this.waveText, `Wave ${Math.min(s.wave + 1, total)}/${total}`);
+    const total = totalWaves(this.map);
+    setText(this.waveText, total === null ? `Wave ${s.wave + 1}` : `Wave ${Math.min(s.wave + 1, total)}/${total}`);
     setText(this.goldText, `Gold ${s.gold}`);
     setText(this.keepText, `Keep ${s.keep}/${TUNING.keepHp}`);
     this.keepBar.clear().roundRect(24, 140, 220, 14, 7).fill({ color: "#000000", alpha: 0.4 }).roundRect(24, 140, (220 * s.keep) / TUNING.keepHp, 14, 7).fill(s.keep > 6 ? "#9dff8a" : "#ff4d5e");
@@ -889,7 +912,7 @@ export class PlayScene extends Scene {
 
 function waveCounts(map: MapDef, wave: number): [EnemyKind, number][] {
   const counts = new Map<EnemyKind, number>();
-  for (const g of map.waves[wave] ?? []) counts.set(g.kind, (counts.get(g.kind) ?? 0) + g.count);
+  for (const g of groupsFor(map, wave)) counts.set(g.kind, (counts.get(g.kind) ?? 0) + g.count);
   return [...counts.entries()];
 }
 

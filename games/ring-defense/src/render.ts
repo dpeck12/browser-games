@@ -49,8 +49,15 @@ export class FieldView {
   /** Last seen hp and flash expiry per enemy id, for hit flashes. */
   private seen = new Map<number, { hp: number; until: number }>();
 
-  constructor(private readonly map: MapDef) {
+  constructor(private map: MapDef) {
     this.root.addChild(this.ground, this.arcs, this.units, this.fx);
+  }
+
+  /** Switches to another map: its lanes are drawn on the ground. */
+  setMap(map: MapDef): void {
+    if (map === this.map) return;
+    this.map = map;
+    this.drawGround();
   }
 
   setLayout(cx: number, cy: number, scale: number): void {
