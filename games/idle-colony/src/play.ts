@@ -1,7 +1,8 @@
-import { MuteButton, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { formatDuration, formatNumber } from "./format";
+import { currentGoal, formatPercent, GOALS, isPurchaseMilestone, totalBuildings, visibleGoals } from "./goals";
 import { loadColony, saveColony } from "./progress";
 import { ColonyView, drawRocket, ROCK, style } from "./render";
 import {
@@ -17,6 +18,7 @@ import {
   offlineSeconds,
   ratePerSecond,
   rockCapacity,
+  rockLeft,
   tap,
   type ColonyState,
 } from "./sim/economy";
@@ -38,6 +40,11 @@ type Mode = "title" | "welcome" | "ready" | "playing" | "paused" | "launch" | "b
 const SAVE_EVERY_S = 10;
 /** Shorter absences than this are credited silently, without the welcome screen. */
 const WELCOME_MIN_S = 60;
+/** HUD buttons are at least this big in design px (about 44 px on a phone). */
+const BUTTON = 88;
+/** Goal chips in the top strip: current goal plus the next two. */
+const GOAL_CHIP = { x: 470, y: 14, w: 190, h: 74, gap: 10 };
+const ORE_COLORS = [0xffc95c, 0xffd36b, 0xfff2a8, 0xff8a4c];
 
 interface Button {
   x: number;
@@ -64,12 +71,20 @@ export class PlayScene extends Scene {
   private readonly rockText = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
   private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#1b1026", width: 6 } }) });
   private readonly pauseButton = new Graphics();
-  private readonly pauseRect: Button = { x: 1206, y: 18, w: 56, h: 56 };
+  private readonly pauseRect: Button = { x: 1280 - 16 - BUTTON, y: 8, w: BUTTON, h: BUTTON };
   private readonly mute: MuteButton;
 
   private readonly shop = new Graphics();
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
   private readonly shopRects: Button[] = BUILDINGS.map((_, i) => ({ x: 790, y: 104 + i * 112, w: 460, h: 100 }));
+  private readonly goalGfx = new Graphics();
+  private readonly goalTexts = [0, 1, 2].map((i) => new Text({ text: "", style: style(i === 0 ? 24 : 20) }));
+  private readonly goalToast = new Text({ text: "", style: style(40, { fill: "#ffd36b", stroke: { color: "#1b1026", width: 6 } }) });
+  private toastLife = 0;
+  /** Index of the current goal as last seen, to celebrate when it moves forward. */
+  private goalSeen = 0;
+  private readonly fx = new Particles(300);
+  private readonly shake = new Shake(14, 0.008, 1.8, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
   private readonly launchRect: Button = { x: 790, y: 560, w: 460, h: 110 };
   private readonly launchText = new Text({ text: "", style: style(30) });
   private readonly launchSub = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
@@ -121,9 +136,12 @@ export class PlayScene extends Scene {
       const gained = advance(this.state, seconds);
       if (gained > 0 && seconds >= WELCOME_MIN_S) this.away = { seconds, gained };
     }
-    this.mute = new MuteButton(audio, 56);
+    this.mute = new MuteButton(audio, BUTTON);
+    this.goalSeen = currentGoal(this.state);
     this.buildHud();
-    this.root.addChild(this.view.root, this.hud, this.overlay);
+    this.view.root.addChild(this.fx.root);
+    // The mute button sits above the overlay so it stays visible and tappable on every screen.
+    this.root.addChild(this.view.root, this.hud, this.overlay, this.mute.root);
   }
 
   override enter(): void {
@@ -152,8 +170,9 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "playing") this.pause();
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
     let click = input.pressed && !input.isDown("Space") ? p : null;
-    // Mute button / M key: never counts as a mining tap or a "tap to resume".
-    if (click && this.mute.contains(click)) {
+    // Mute button / M key: never counts as a mining tap, a "tap to resume" or an overlay button press.
+    // Hit-tested on pointer presses only, so Space can't trigger it from a stale pointer position.
+    if (input.pointerPressed && this.mute.contains(p)) {
       this.mute.toggle();
       click = null;
     }
@@ -205,6 +224,16 @@ export class PlayScene extends Scene {
     if (this.saveTimer >= SAVE_EVERY_S && this.mode !== "title") this.save();
 
     this.view.draw(this.state, this.time, dt, this.mode === "playing" || this.mode === "ready");
+    this.fx.update(dt);
+    this.shake.update(dt);
+    this.shake.apply(this.view.root);
+    this.checkGoals();
+    if (this.toastLife > 0) {
+      this.toastLife -= dt;
+      this.goalToast.visible = this.toastLife > 0;
+      this.goalToast.alpha = Math.min(1, this.toastLife * 2);
+      this.goalToast.y = 150 - (1.6 - Math.max(0, this.toastLife)) * 12;
+    }
     this.updateHud();
   }
 
@@ -259,6 +288,8 @@ export class PlayScene extends Scene {
     this.save();
     this.mode = "launch";
     this.sfx("launch", "win", 0.7);
+    this.fx.burst(ROCK.x, ROCK.y, { count: 90, colors: [0xffd36b, 0xffffff, 0x7fe3ff, 0xc9a7ff, 0xff8a4c], speed: [200, 700], life: [0.7, 1.4], size: [4, 9], gravity: 350 });
+    this.shake.add(1);
     this.showOverlay(
       "Colony launched!",
       `Permanent bonus: x${launchMultiplier(this.state.launches)} production (was x${bonusBefore})\nNext rock: ${formatNumber(rockCapacity(this.state))} ore`,
@@ -284,7 +315,7 @@ export class PlayScene extends Scene {
     }
     for (let i = 0; i < this.shopRects.length; i++) {
       if (inside(p, this.shopRects[i]!)) {
-        if (buy(this.state, i)) this.sfx("buy", "click", 0.6);
+        if (buy(this.state, i)) this.onBought(i);
         else this.sfx("nobuy", "lose", 0.5);
         return;
       }
@@ -296,6 +327,42 @@ export class PlayScene extends Scene {
     const got = tap(this.state);
     this.sfx("tap", "click", 0.4);
     this.view.tapAt(x, y, got > 0 ? `+${formatNumber(got)}` : "Mined out!");
+    if (got > 0) this.fx.burst(x, y, { count: 6, colors: ORE_COLORS, speed: [70, 230], spread: Math.PI * 1.1, angle: -Math.PI / 2, life: [0.25, 0.5], size: [2.5, 5], gravity: 520 });
+    this.shake.add(0.2);
+  }
+
+  private onBought(i: number): void {
+    this.sfx("buy", "click", 0.6);
+    const r = this.shopRects[i]!;
+    const color = [0xfff2a8, 0xff8a4c, 0x7fe3ff, 0xc9a7ff][i] ?? 0xffc95c;
+    this.fx.burst(r.x + r.w - 50, r.y + r.h / 2, { count: 10, colors: [color, 0xffffff], speed: [90, 260], life: [0.3, 0.6], size: [3, 6], gravity: 300 });
+    // The new machine appears on the rock: a puff where the rock meets the shop.
+    this.fx.burst(ROCK.x + ROCK.r * 0.6, ROCK.y - ROCK.r * 0.3, { count: 8, colors: [color, 0xffffff], speed: [60, 200], life: [0.3, 0.6], size: [3, 6], gravity: 200 });
+    this.shake.add(0.3);
+    const total = totalBuildings(this.state);
+    if (isPurchaseMilestone(total)) {
+      this.celebrate(`${total} buildings!`, 0.55, 26);
+      this.audio.play("win", { volume: 0.5 });
+    }
+  }
+
+  /** A burst of confetti over the rock, a shake and a toast line. */
+  private celebrate(text: string, trauma: number, count: number): void {
+    this.fx.burst(ROCK.x, ROCK.y - ROCK.r * 0.2, { count, colors: [0xffd36b, 0xffffff, 0x7fe3ff, 0xc9a7ff, 0xff8a4c], speed: [160, 460], life: [0.5, 1], size: [3, 7], gravity: 500 });
+    this.shake.add(trauma);
+    this.goalToast.text = text;
+    this.toastLife = 1.6;
+  }
+
+  /** Celebrate when the current goal moves forward. Going back (after a launch) is silent. */
+  private checkGoals(): void {
+    const now = currentGoal(this.state);
+    if (now > this.goalSeen && (this.mode === "playing" || this.mode === "ready")) {
+      const done = GOALS[now - 1]!;
+      this.celebrate(`Goal reached: ${done.label}`, 0.4, 20);
+      this.audio.play("coin");
+    }
+    this.goalSeen = now;
   }
 
   private save(): void {
@@ -358,15 +425,24 @@ export class PlayScene extends Scene {
     this.hint.position.set(ROCK.x, 128);
 
     const r = this.pauseRect;
+    const k = r.w / 56;
     this.pauseButton
-      .roundRect(r.x, r.y, r.w, r.h, 12)
+      .roundRect(r.x, r.y, r.w, r.h, 12 * k)
       .fill({ color: 0x000000, alpha: 0.3 })
-      .rect(r.x + 18, r.y + 15, 7, 26)
-      .rect(r.x + 31, r.y + 15, 7, 26)
+      .rect(r.x + 18 * k, r.y + 15 * k, 7 * k, 26 * k)
+      .rect(r.x + 31 * k, r.y + 15 * k, 7 * k, 26 * k)
       .fill(0xffffff);
 
-    this.hud.addChild(this.shop, this.rockBar, this.oreText, this.rateText, this.rockText, this.pauseButton, this.mute.root, this.hint);
-    this.mute.place(this.pauseRect.x - 56 - 12, this.pauseRect.y);
+    this.goalToast.anchor.set(0.5);
+    this.goalToast.position.set(ROCK.x, 150);
+    this.goalToast.visible = false;
+    this.goalTexts.forEach((t, i) => {
+      t.anchor.set(0, 0.5);
+      t.position.set(GOAL_CHIP.x + i * (GOAL_CHIP.w + GOAL_CHIP.gap) + 14, GOAL_CHIP.y + GOAL_CHIP.h / 2 - 4);
+    });
+    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.rockText, this.pauseButton, this.hint, this.goalToast);
+    // Mute is added to the scene root (above the overlay) in the constructor; 12 px gap from pause.
+    this.mute.place(this.pauseRect.x - BUTTON - 12, this.pauseRect.y);
     for (const rect of this.shopRects) {
       const name = new Text({ text: "", style: style(28) });
       const info = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
@@ -399,6 +475,28 @@ export class PlayScene extends Scene {
     this.overlay.visible = false;
   }
 
+  /** Top strip: the current goal (with a progress fill) and the next two. */
+  private drawGoals(): void {
+    const g = this.goalGfx.clear();
+    const goals = visibleGoals(this.state);
+    const c = GOAL_CHIP;
+    this.goalTexts.forEach((text, i) => {
+      const v = goals[i];
+      text.visible = v !== undefined;
+      if (!v) return;
+      const x = c.x + i * (c.w + c.gap);
+      const current = i === 0;
+      g.roundRect(x, c.y, c.w, c.h, 14).fill({ color: current ? 0x3b2a55 : 0x221a30, alpha: 0.92 });
+      if (current) {
+        g.roundRect(x + 14, c.y + c.h - 18, c.w - 28, 8, 4).fill({ color: 0x000000, alpha: 0.4 });
+        g.roundRect(x + 14, c.y + c.h - 18, Math.max(8, (c.w - 28) * v.progress), 8, 4).fill(0xffc95c);
+        g.roundRect(x, c.y, c.w, c.h, 14).stroke({ color: 0xffd36b, width: 2 });
+      }
+      setText(text, v.goal.label);
+      text.alpha = current ? 1 : 0.5;
+    });
+  }
+
   private updateHud(): void {
     const s = this.state;
     setText(this.oreText, `${formatNumber(s.ore)} ore`);
@@ -414,7 +512,12 @@ export class PlayScene extends Scene {
       .fill({ color: 0x000000, alpha: 0.4 })
       .roundRect(bx, 650, Math.max(12, bw * frac), 12, 6)
       .fill(0xffc95c);
-    setText(this.rockText, `Rock ${Math.floor(frac * 100)}% mined`);
+    // Progress line toward the first launch: percent mined (with a decimal while small) and a time left at the current rate.
+    const rate = ratePerSecond(s);
+    const eta = rate > 0 && rockLeft(s) > 0 ? `  ·  about ${formatDuration(rockLeft(s) / rate)} to launch at this rate` : "";
+    setText(this.rockText, canLaunch(s) ? "Rock mined out: launch!" : `Rock ${formatPercent(frac)} mined${eta}`);
+
+    this.drawGoals();
 
     const g = this.shop.clear();
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
