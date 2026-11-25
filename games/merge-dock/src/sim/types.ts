@@ -18,6 +18,8 @@ export const NO_UPGRADES: Upgrades = { slots: 0, tide: 0, crane: 0, lucky: 0 };
 export interface OrderLine {
   tier: number;
   count: number;
+  /** Cargo line: 0 = fish (default), 1 = tea. Crates only merge and deliver within their own line. */
+  line?: number;
 }
 
 /** What one ship wants before the tide takes it out. */
@@ -48,6 +50,15 @@ export interface DayConfig {
   tideSeconds: number;
   /** Crates on the dock at the start of the day. */
   startCrates: number[];
+  /** Harbour (0 = Fishers' Quay, 1 = Tea Wharf): sets the look, and the cargo lines it handles. */
+  harbour?: number;
+  /** Fog: seconds a newly arrived crate stays hidden and unusable. */
+  fog?: number;
+  /**
+   * Second cargo line (tea): `chance` is both the share of arriving crates that are tea and the share
+   * of order lines that ask for tea; tea orders go up to `maxOrderTier`.
+   */
+  second?: { chance: number; maxOrderTier: number };
   /** Orders that replace the generated ones at the start of the day (tutorial ships). */
   fixedOrders?: Order[];
 }

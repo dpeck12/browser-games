@@ -62,6 +62,8 @@ export class PlayScene extends Scene {
   private rewardStage = false;
   /** Day 1 hint stays up until the first merge. */
   private teachMerge = false;
+  /** Time (scene seconds) when a one-off day tip hides, or 0 for none. */
+  private tipUntil = 0;
   private readonly mute: MuteButton;
 
   private readonly hud = new Container();
@@ -273,6 +275,7 @@ export class PlayScene extends Scene {
   private loadDay(index: number): void {
     this.dayIndex = clampDay(index);
     this.state = initialState(DAYS[this.dayIndex]!, undefined, this.progress.upgrades);
+    this.view.setHarbour(DAYS[this.dayIndex]!.harbour ?? 0);
     this.view.reset();
     this.fixed.reset();
   }
@@ -321,6 +324,16 @@ export class PlayScene extends Scene {
     this.teachMerge = this.dayIndex === 0;
     this.hint.text = "Drag a crate onto a matching one to merge it";
     this.hint.visible = this.teachMerge;
+    // One-off tips when a new idea first appears: tea (first day with a second cargo line) and fog.
+    this.tipUntil = 0;
+    const day = DAYS[this.dayIndex]!;
+    const earlier = DAYS.slice(0, this.dayIndex);
+    const tip = day.second && !earlier.some((d) => d.second) ? "New cargo: tea chests only match tea. Fish stay with fish." : day.fog && !earlier.some((d) => d.fog) ? "Fog: new crates stay hidden for a moment before you can use them." : "";
+    if (tip && !this.teachMerge) {
+      this.hint.text = tip;
+      this.hint.visible = true;
+      this.tipUntil = this.time + 8;
+    }
     this.fixed.reset();
     recordPlay(this.progress, DAYS[this.dayIndex]!.id);
     this.portal.gameplayStart();
@@ -569,6 +582,10 @@ export class PlayScene extends Scene {
     const shipNo = Math.min(s.orders.length, s.shipsDone + 1);
     setText(this.shipText, `Ship ${shipNo} of ${s.orders.length}`);
     setText(this.coinText, `${s.coins} coins`);
+    if (this.tipUntil > 0 && this.time > this.tipUntil && !this.teachMerge) {
+      this.hint.visible = false;
+      this.tipUntil = 0;
+    }
     if (this.hint.visible) this.hint.alpha = 0.7 + 0.3 * Math.sin(this.time * 4);
   }
 }

@@ -34,6 +34,22 @@ export const SLOT_COUNT = TUNING.cols * TUNING.rows;
 
 export const TIER_NAMES = ["", "Fish", "Fish barrel", "Cold crate", "Pallet", "Container"] as const;
 
+/**
+ * A crate in a slot is a "code": its tier (1 to 5) plus 10 for each cargo line after the first,
+ * so fish are 1 to 5 and tea is 11 to 15. 0 is an empty slot. Merging and delivery compare codes.
+ */
+export function crateCode(line: number, tier: number): number {
+  return line * 10 + tier;
+}
+export function tierOf(code: number): number {
+  return code % 10;
+}
+export function lineOf(code: number): number {
+  return Math.floor(code / 10);
+}
+/** Length of a `needs` array: indexed by crate code. */
+export const CODE_COUNT = 2 * 10 + 1;
+
 /** Tier-1 crates it takes to make one crate of `tier`. */
 export function tierUnits(tier: number): number {
   return 2 ** (tier - 1);
@@ -56,7 +72,7 @@ export interface Ship {
   /** Index into the day's orders. */
   index: number;
   order: Order;
-  /** Crates still wanted, by tier (index 0 unused). */
+  /** Crates still wanted, by crate code (see crateCode). */
   needs: number[];
   tide: number;
   tideMax: number;
@@ -67,6 +83,8 @@ export interface DayState {
   orders: Order[];
   /** Crate tier in each slot, or 0 for empty. Row-major, `TUNING.cols` wide. */
   slots: number[];
+  /** Seconds a crate in each slot stays hidden by fog (0 = visible and usable). */
+  fog: number[];
   time: number;
   status: Status;
   lossReason: LossReason | null;
@@ -77,6 +95,8 @@ export interface DayState {
   shipTimer: number;
   /** Seconds until the next crate arrives. */
   arrivalTimer: number;
+  /** Upcoming cargo lines (true = tea), a shuffled bag so tea supply is steady, not left to luck. */
+  teaBag: boolean[];
   coins: number;
   upgrades: Upgrades;
   /** Blocked slots (true = cannot hold a crate). */
@@ -124,6 +144,25 @@ export function generateOrders(day: DayConfig): Order[] {
     }
     const order: Order = { lines: [] };
     for (let t = TUNING.maxTier; t >= 1; t--) if (counts[t]! > 0) order.lines.push({ tier: t, count: counts[t]! });
+    // Second cargo line: some lines of the order ask for tea instead of fish (same crate counts,
+    // so an order's size does not change). Only draws random numbers on days that have tea.
+    if (day.second) {
+      // Tea can only come from tea arrivals, so cap the tea in one order at half of what is expected
+      // to arrive during one tide. Otherwise an order could ask for more tea than can reach the dock in time.
+      const expectedTea = (day.tideSeconds / day.arrivalInterval) * day.second.chance * (1 + day.tier2Chance);
+      let teaBudget = Math.floor(expectedTea * 0.5);
+      let tea = 0;
+      for (const l of order.lines) {
+        const units = tierUnits(l.tier) * l.count;
+        if (l.tier <= day.second.maxOrderTier && units <= teaBudget && rng.chance(day.second.chance * 2)) {
+          l.line = 1;
+          teaBudget -= units;
+          tea++;
+        }
+      }
+      // Keep at least one fish line on orders with several lines.
+      if (tea === order.lines.length && order.lines.length > 1) order.lines[0]!.line = 0;
+    }
     orders.push(order);
   }
   return orders;
@@ -151,6 +190,7 @@ export function initialState(day: DayConfig, orders: Order[] = generateOrders(da
     day,
     orders,
     slots,
+    fog: new Array<number>(SLOT_COUNT).fill(0),
     time: 0,
     status: "playing",
     lossReason: null,
@@ -158,6 +198,7 @@ export function initialState(day: DayConfig, orders: Order[] = generateOrders(da
     shipsDone: 0,
     shipTimer: TUNING.firstShipDelay,
     arrivalTimer: day.arrivalInterval,
+    teaBag: [],
     coins: 0,
     upgrades,
     blocked: blockedSlots(upgrades),
@@ -192,22 +233,49 @@ export function stepDay(s: DayState, dt: number): void {
     craneMerge(s);
   }
 
+  for (let i = 0; i < SLOT_COUNT; i++) if (s.fog[i]! > 0) s.fog[i] = Math.max(0, s.fog[i]! - dt);
+
   s.arrivalTimer -= dt;
   if (s.arrivalTimer <= 0) {
     s.arrivalTimer += s.day.arrivalInterval;
     const tier = s.rng.chance(s.day.tier2Chance + TUNING.luckyPerLevel * s.upgrades.lucky) ? 2 : 1;
+    // Which cargo line: only rolled on days that have tea, so single-cargo days replay as before.
+    const code = crateCode(s.day.second && nextIsTea(s) ? 1 : 0, tier);
     const empty = emptySlots(s);
     if (empty.length === 0) {
       lose(s, "dock-full");
       return;
     }
     const slot = s.rng.pick(empty);
-    s.slots[slot] = tier;
-    s.events.push({ type: "arrive", slot, tier });
+    s.slots[slot] = code;
+    s.fog[slot] = s.day.fog ?? 0;
+    s.events.push({ type: "arrive", slot, tier: code });
   }
 }
 
 /** Slots that can hold a crate and are empty right now. */
+/** Crates per bag of cargo lines: with the tea share this gives whole tea crates per bag. */
+const TEA_BAG = 8;
+
+/**
+ * Whether the next arriving crate is tea. Draws from a shuffled bag of 8 with exactly
+ * round(chance * 8) tea crates (at least 1), so a day cannot go many arrivals without tea
+ * and cannot flood with it. A plain per-crate coin flip could leave a day without any tea
+ * for 30 seconds, and with a fixed seed per day that would be the same every time.
+ */
+function nextIsTea(s: DayState): boolean {
+  if (s.teaBag.length === 0) {
+    const teas = Math.max(1, Math.round(s.day.second!.chance * TEA_BAG));
+    const bag = Array.from({ length: TEA_BAG }, (_, i) => i < teas);
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = s.rng.int(0, i);
+      [bag[i], bag[j]] = [bag[j]!, bag[i]!];
+    }
+    s.teaBag = bag;
+  }
+  return s.teaBag.pop()!;
+}
+
 export function emptySlots(s: DayState): number[] {
   const out: number[] = [];
   s.slots.forEach((t, i) => t === 0 && !s.blocked[i] && out.push(i));
@@ -225,7 +293,7 @@ export function filledCount(s: DayState): number {
 
 export function canMerge(s: DayState, from: number, to: number): boolean {
   const t = s.slots[from] ?? 0;
-  return s.status === "playing" && from !== to && t > 0 && t < TUNING.maxTier && s.slots[to] === t;
+  return s.status === "playing" && from !== to && t > 0 && tierOf(t) < TUNING.maxTier && s.slots[to] === t && s.fog[from] === 0 && s.fog[to] === 0;
 }
 
 /** Drop `from` onto a matching crate at `to`: it becomes one crate a tier up. */
@@ -240,7 +308,7 @@ export function merge(s: DayState, from: number, to: number): boolean {
 
 /** Drop a crate on an empty slot. */
 export function move(s: DayState, from: number, to: number): boolean {
-  if (s.status !== "playing" || from === to || !s.slots[from] || s.slots[to] !== 0 || s.blocked[to]) return false;
+  if (s.status !== "playing" || from === to || !s.slots[from] || s.slots[to] !== 0 || s.blocked[to] || s.fog[from]! > 0) return false;
   s.slots[to] = s.slots[from]!;
   s.slots[from] = 0;
   s.events.push({ type: "move", from, to });
@@ -249,7 +317,7 @@ export function move(s: DayState, from: number, to: number): boolean {
 
 export function canDeliver(s: DayState, slot: number): boolean {
   const t = s.slots[slot] ?? 0;
-  return s.status === "playing" && !!s.ship && t > 0 && (s.ship.needs[t] ?? 0) > 0;
+  return s.status === "playing" && !!s.ship && t > 0 && (s.ship.needs[t] ?? 0) > 0 && s.fog[slot] === 0;
 }
 
 /** Drop a crate on the ship. Only crates on its order are taken. */
@@ -259,7 +327,7 @@ export function deliver(s: DayState, slot: number): boolean {
   const tier = s.slots[slot]!;
   ship.needs[tier]!--;
   s.slots[slot] = 0;
-  s.coins += tierUnits(tier) * TUNING.coinsPerUnit;
+  s.coins += tierUnits(tierOf(tier)) * TUNING.coinsPerUnit;
   s.events.push({ type: "deliver", slot, tier });
   if (ship.needs.every((n) => n === 0)) {
     s.coins += Math.ceil(ship.tide) * TUNING.tideBonusPerSecond;
@@ -278,8 +346,8 @@ export function deliver(s: DayState, slot: number): boolean {
 
 function berth(s: DayState): void {
   const order = s.orders[s.shipsDone]!;
-  const needs = new Array<number>(TUNING.maxTier + 1).fill(0);
-  for (const l of order.lines) needs[l.tier]! += l.count;
+  const needs = new Array<number>(CODE_COUNT).fill(0);
+  for (const l of order.lines) needs[crateCode(l.line ?? 0, l.tier)]! += l.count;
   const tide = s.day.tideSeconds * (1 + TUNING.tidePerLevel * s.upgrades.tide);
   s.ship = { index: s.shipsDone, order, needs, tide, tideMax: tide };
   s.events.push({ type: "ship-arrive" });
@@ -294,11 +362,14 @@ function lose(s: DayState, reason: LossReason): void {
 /** Merges the lowest-tier pair on the dock (below the top tier). Returns true if it merged. */
 export function craneMerge(s: DayState): boolean {
   for (let tier = 1; tier < TUNING.maxTier; tier++) {
-    let first = -1;
-    for (let i = 0; i < SLOT_COUNT; i++) {
-      if (s.slots[i] !== tier) continue;
-      if (first < 0) first = i;
-      else return merge(s, first, i);
+    for (const line of [0, 1]) {
+      const code = crateCode(line, tier);
+      let first = -1;
+      for (let i = 0; i < SLOT_COUNT; i++) {
+        if (s.slots[i] !== code || s.fog[i]! > 0) continue;
+        if (first < 0) first = i;
+        else return merge(s, first, i);
+      }
     }
   }
   return false;

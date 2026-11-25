@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from "pixi.js";
-import { SLOT_COUNT, TUNING, emptySlots, type DayState, type DockEvent } from "./sim/dock";
+import { SLOT_COUNT, TUNING, emptySlots, lineOf, tierOf, type DayState, type DockEvent } from "./sim/dock";
 
 /** Dock layout on the 1280x720 design stage. */
 export const SLOT = 150;
@@ -13,6 +13,22 @@ const SHIP_Y = 520;
 const SIGN_Y = 200;
 
 const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
+
+/** Harbour palettes: Fishers' Quay (sunny) and Tea Wharf (evening). */
+const HARBOURS = [
+  { sky: "#8fd3f4", seaTop: "#2b8fc4", seaBottom: "#145a8a", wave: "#7fd0f0", plank: "#b98552", plankDark: "#8a5a32", sun: "#ffe27a" },
+  { sky: "#f4a97f", seaTop: "#3a7f9c", seaBottom: "#1c4a66", wave: "#ffd1a8", plank: "#9a6a52", plankDark: "#6e4533", sun: "#fff0c8" },
+] as const;
+
+/** Tea crates reuse the fish art in a green and purple palette. */
+const TEA = [
+  { body: "#000000", dark: "#000000" },
+  { body: "#8fd46a", dark: "#4a8a2a" },
+  { body: "#7d5aa8", dark: "#463066" },
+  { body: "#d8f0b8", dark: "#7fa860" },
+  { body: "#c79adf", dark: "#7a4a96" },
+  { body: "#d6a54a", dark: "#8a6420" },
+] as const;
 
 const COLORS = {
   sky: "#8fd3f4",
@@ -110,10 +126,11 @@ export class DockView {
   /** Ship's horizontal offset from its berth (negative: still sailing in). */
   private shipOffset = -600;
   private shipTarget = 0;
-  private sailing: { offset: number; happy: boolean; lines: { tier: number; count: number }[] } | null = null;
+  private sailing: { offset: number; happy: boolean; lines: { tier: number; count: number; line?: number }[] } | null = null;
   private shake = 0;
+  private harbour = 0;
   /** Order on the ship at the berth, kept so a ship sailing off still shows its sign. */
-  private lastLines: { tier: number; count: number }[] = [];
+  private lastLines: { tier: number; count: number; line?: number }[] = [];
 
   /** Crate being dragged: drawn at the pointer instead of in its slot. */
   drag: { slot: number; x: number; y: number } | null = null;
@@ -121,6 +138,15 @@ export class DockView {
   constructor() {
     this.drawBackground();
     this.root.addChild(this.bg, this.world, this.crates, this.top, this.popups);
+  }
+
+  /** Picks the harbour palette (0 = Fishers' Quay, 1 = Tea Wharf) and redraws the backdrop. */
+  setHarbour(index: number): void {
+    const h = Math.max(0, Math.min(HARBOURS.length - 1, Math.floor(index)));
+    if (h === this.harbour) return;
+    this.harbour = h;
+    this.bg.clear();
+    this.drawBackground();
   }
 
   /** Reset tweens for a fresh day. */
@@ -165,8 +191,8 @@ export class DockView {
         f.scale = 1.45;
         f.vs = 0;
         const c = slotCenter(e.to);
-        this.burst(c.x, c.y, TIER[e.tier]!.body, 10 + e.tier * 3);
-        this.popup(c.x, c.y - 60, mergeWord(e.tier), "#ffffff");
+        this.burst(c.x, c.y, lookOf(e.tier).body, 10 + tierOf(e.tier) * 3);
+        this.popup(c.x, c.y - 60, mergeWord(tierOf(e.tier)), "#ffffff");
         break;
       }
       case "move": {
@@ -180,7 +206,7 @@ export class DockView {
         // TODO(sound): cargo thunk on deck.
         const from = dropAt ?? slotCenter(e.slot);
         this.flyers.push({ tier: e.tier, x0: from.x, y0: from.y, t: 0 });
-        this.popup(SHIP_X, SHIP_Y - 120, `+${2 ** (e.tier - 1)}`, "#ffe066");
+        this.popup(SHIP_X, SHIP_Y - 120, `+${2 ** (tierOf(e.tier) - 1)}`, "#ffe066");
         break;
       }
       case "ship-arrive":
@@ -224,6 +250,15 @@ export class DockView {
       if (!tier || this.drag?.slot === i) continue;
       const c = slotCenter(i);
       const f = this.fx[i]!;
+      if (s.fog[i]! > 0) {
+        // Hidden by fog: a few drifting puffs where the crate is, until it clears.
+        const k = Math.min(1, s.fog[i]! / 0.6);
+        for (let p = 0; p < 4; p++) {
+          const a = time * 0.9 + p * 1.7 + i;
+          g.circle(c.x + Math.cos(a) * 26, c.y + Math.sin(a * 1.3) * 20, 46 - p * 4).fill({ color: "#eef3f7", alpha: 0.86 * k + 0.1 });
+        }
+        continue;
+      }
       drawCrate(g, tier, c.x + f.ox, c.y + f.oy + Math.sin(time * 2 + i) * 1.5, SLOT * f.scale);
     }
     for (const fl of this.flyers) {
@@ -239,7 +274,7 @@ export class DockView {
       if (tier) {
         // Highlight where this crate can go.
         for (let i = 0; i < SLOT_COUNT; i++) {
-          if (i === this.drag.slot || s.slots[i] !== tier || tier >= TUNING.maxTier) continue;
+          if (i === this.drag.slot || s.slots[i] !== tier || tierOf(tier) >= TUNING.maxTier || s.fog[i]! > 0) continue;
           const c = slotCenter(i);
           t.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, 18).stroke({ color: COLORS.glow, width: 6, alpha: 0.6 + 0.4 * Math.sin(time * 10) });
         }
@@ -308,24 +343,25 @@ export class DockView {
 
   private drawBackground(): void {
     const g = this.bg;
-    g.rect(0, 0, 1280, 720).fill(COLORS.sky);
+    const pal = HARBOURS[this.harbour]!;
+    g.rect(0, 0, 1280, 720).fill(pal.sky);
     // Sea on the left, dock planks on the right.
-    g.rect(0, 120, 520, 600).fill(COLORS.seaTop);
-    g.rect(0, 420, 520, 300).fill({ color: COLORS.seaBottom, alpha: 0.6 });
-    g.rect(520, 100, 760, 620).fill(COLORS.plank);
-    for (let y = 100; y < 720; y += 34) g.rect(520, y, 760, 3).fill(COLORS.plankDark);
-    for (let x = 520; x < 1280; x += 190) g.rect(x, 100, 3, 620).fill({ color: COLORS.plankDark, alpha: 0.5 });
+    g.rect(0, 120, 520, 600).fill(pal.seaTop);
+    g.rect(0, 420, 520, 300).fill({ color: pal.seaBottom, alpha: 0.6 });
+    g.rect(520, 100, 760, 620).fill(pal.plank);
+    for (let y = 100; y < 720; y += 34) g.rect(520, y, 760, 3).fill(pal.plankDark);
+    for (let x = 520; x < 1280; x += 190) g.rect(x, 100, 3, 620).fill({ color: pal.plankDark, alpha: 0.5 });
     // Bollards on the dock edge.
     for (const y of [180, 420, 660]) g.circle(520, y, 16).fill("#3d2a1a").circle(520, y, 10).fill("#5e4430");
     // Sun.
-    g.circle(1000, 52, 30).fill("#ffe27a");
+    g.circle(1000, 52, 30).fill(pal.sun);
   }
 
   private drawWaves(g: Graphics, time: number): void {
     for (let row = 0; row < 6; row++) {
       const y = 160 + row * 95;
       for (let x = -40 + ((time * 30 + row * 37) % 120); x < 520; x += 120) {
-        g.roundRect(x, y + Math.sin(time * 1.5 + row) * 4, 54, 6, 3).fill({ color: COLORS.wave, alpha: 0.5 });
+        g.roundRect(x, y + Math.sin(time * 1.5 + row) * 4, 54, 6, 3).fill({ color: HARBOURS[this.harbour]!.wave, alpha: 0.5 });
       }
     }
   }
@@ -379,8 +415,9 @@ export class DockView {
     if (s?.ship) {
       lines.forEach((l, i) => {
         const cx = sx - ((lines.length - 1) * 130) / 2 + i * 130;
-        const left = s.ship!.needs[l.tier] ?? 0;
-        drawCrate(g, l.tier, cx - 22, sy - 8, 96, left === 0 ? 0.35 : 1);
+        const code = (l.line ?? 0) * 10 + l.tier;
+        const left = s.ship!.needs[code] ?? 0;
+        drawCrate(g, code, cx - 22, sy - 8, 96, left === 0 ? 0.35 : 1);
         // Count as pips: one dot per crate still wanted, ticks for delivered.
         for (let k = 0; k < l.count; k++) {
           const px = cx + 34;
@@ -403,9 +440,18 @@ export class DockView {
   }
 }
 
-/** One crate of `tier`, centred on (x, y), fitting in a `size` box. */
-export function drawCrate(g: Graphics, tier: number, x: number, y: number, size: number, alpha = 1): void {
-  const look = TIER[tier];
+/** Look of a crate code: the tier's colours, with the tea palette on cargo line 1. */
+function lookOf(code: number): { body: string; dark: string; size: number } {
+  const tier = tierOf(code);
+  const base = TIER[tier] ?? TIER[1]!;
+  return lineOf(code) === 1 ? { ...base, ...TEA[tier]! } : base;
+}
+
+/** One crate (a crate code: tier, plus 10 for tea), centred on (x, y), fitting in a `size` box. */
+export function drawCrate(g: Graphics, code: number, x: number, y: number, size: number, alpha = 1): void {
+  const tier = tierOf(code);
+  const tea = lineOf(code) === 1;
+  const look = tier >= 1 && tier <= TUNING.maxTier ? lookOf(code) : undefined;
   if (!look) return;
   const s = size * look.size;
   const h = s / 2;
@@ -453,8 +499,12 @@ export function drawCrate(g: Graphics, tier: number, x: number, y: number, size:
       break;
     }
   }
-  // Tier pips along the bottom so tiers read without colour.
-  for (let i = 0; i < tier; i++) g.circle(x - (tier - 1) * 7 + i * 14, y + h * 0.95 + 12, 5).fill({ color: "#ffffff", alpha: 0.9 * alpha });
+  // Tea crates carry a leaf, so the two cargo lines read without colour.
+  if (tea) {
+    g.ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).fill({ color: "#ffffff", alpha: 0.95 * alpha }).ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).stroke({ color: look.dark, width: 2, alpha });
+  }
+  // Tier pips along the bottom so tiers read without colour (gold for tea, white for fish).
+  for (let i = 0; i < tier; i++) g.circle(x - (tier - 1) * 7 + i * 14, y + h * 0.95 + 12, 5).fill({ color: tea ? "#ffd84a" : "#ffffff", alpha: 0.9 * alpha });
 }
 
 function mergeWord(tier: number): string {

@@ -1,5 +1,5 @@
 import { Rng, FixedStep } from "@bg/core";
-import { canDeliver, canMerge, deliver, filledCount, initialState, lastIndexWhere, merge, stepDay, usableCount, SLOT_COUNT, TUNING, type DayState, type LossReason } from "./dock";
+import { canDeliver, canMerge, crateCode, deliver, filledCount, initialState, merge, stepDay, tierOf, usableCount, SLOT_COUNT, TUNING, type DayState, type LossReason } from "./dock";
 import { NO_UPGRADES, type DayConfig, type Upgrades } from "./types";
 
 /**
@@ -20,17 +20,25 @@ export const sensiblePolicy: Policy = (s) => {
     // Biggest wanted crate first: it's the hardest to rebuild.
     let best = -1;
     s.slots.forEach((t, i) => {
-      if (t > 0 && (ship.needs[t] ?? 0) > 0 && (best < 0 || t > s.slots[best]!)) best = i;
+      if (canDeliver(s, i) && (best < 0 || tierOf(t) > tierOf(s.slots[best]!))) best = i;
     });
     if (best >= 0) return { kind: "deliver", slot: best };
   }
-  const maxNeed = ship ? lastIndexWhere(ship.needs, (n) => n > 0) : 0;
   // Crowded: 4 or fewer free slots (of the ones that can hold crates).
   const crowded = filledCount(s) >= usableCount(s) - 4;
-  const limit = crowded ? TUNING.maxTier : Math.max(maxNeed, ship ? 0 : 3);
-  for (let tier = 1; tier < limit; tier++) {
-    const pair = findPair(s, tier);
-    if (pair) return { kind: "merge", from: pair[0], to: pair[1] };
+  // Per cargo line: build toward the biggest crate the ship still wants of that line.
+  // With no ship in, keep fish at tier 3 ready (as before) and leave tea alone.
+  const wanted = (line: number): number => {
+    if (!ship) return line === 0 ? 3 : 0;
+    for (let t = TUNING.maxTier; t >= 1; t--) if ((ship.needs[crateCode(line, t)] ?? 0) > 0) return t;
+    return 0;
+  };
+  for (const line of [0, 1]) {
+    const limit = crowded ? TUNING.maxTier : wanted(line);
+    for (let tier = 1; tier < limit; tier++) {
+      const pair = findPair(s, crateCode(line, tier));
+      if (pair) return { kind: "merge", from: pair[0], to: pair[1] };
+    }
   }
   return null;
 };
@@ -102,10 +110,10 @@ export function simulateDay(day: DayConfig, policy: Policy, reaction: number, se
   };
 }
 
-function findPair(s: DayState, tier: number): [number, number] | null {
+function findPair(s: DayState, code: number): [number, number] | null {
   let first = -1;
   for (let i = 0; i < SLOT_COUNT; i++) {
-    if (s.slots[i] !== tier) continue;
+    if (s.slots[i] !== code || s.fog[i]! > 0) continue;
     if (first < 0) first = i;
     else return [first, i];
   }
