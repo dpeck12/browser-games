@@ -45,3 +45,15 @@ export const MAP: MapDef = {
     ],
   ],
 };
+
+/** Waves in the quick run: the first five, up to the "three sides at once" wave. */
+export const QUICK_WAVES = 5;
+
+/**
+ * The shorter first run: the same map and seeds, only the first QUICK_WAVES
+ * waves, so a win takes about a third of the time. Same `id`, so waves replay
+ * exactly as in the full run.
+ */
+export const MAP_QUICK: MapDef = { ...MAP, name: "Crossroads (quick)", waves: MAP.waves.slice(0, QUICK_WAVES) };
+
+export const mapFor = (quick: boolean): MapDef => (quick ? MAP_QUICK : MAP);

@@ -12,6 +12,8 @@ export interface SavedRun {
   levels?: number[];
   goldSpent: number;
   rewardUsed: boolean;
+  /** The 5-wave quick run. Missing means the full run (older saves). */
+  quick?: boolean;
 }
 
 export interface RunLog {
@@ -29,6 +31,8 @@ export interface Progress {
   run: SavedRun | null;
   /** Recent finished runs, kept on the device for smoothing difficulty spikes. */
   log: RunLog[];
+  /** True once the player has built their first tower; the build hint then stops. */
+  taught: boolean;
 }
 
 const KEY = "progress-v1";
@@ -42,6 +46,7 @@ export function loadProgress(storage: SafeStorage): Progress {
     bestWave: typeof p.bestWave === "number" ? p.bestWave : 0,
     run: validRun(p.run) ? p.run : null,
     log: Array.isArray(p.log) ? p.log : [],
+    taught: p.taught === true,
   };
 }
 
@@ -49,8 +54,9 @@ export function saveProgress(storage: SafeStorage, p: Progress): void {
   storage.set(KEY, p);
 }
 
-export function snapshotRun(s: BattleState): SavedRun {
+export function snapshotRun(s: BattleState, quick = false): SavedRun {
   return {
+    quick,
     wave: s.wave,
     gold: s.gold,
     keep: s.keep,

@@ -90,6 +90,10 @@ export interface Effect {
   x2: number;
   y2: number;
   age: number;
+  /** For "pop" and "leak": which enemy it was, so the view can colour the feedback. */
+  enemy?: EnemyKind;
+  /** For "pop": the bounty paid. */
+  gold?: number;
 }
 
 export interface Spawn {
@@ -283,7 +287,7 @@ export function stepBattle(map: MapDef, s: BattleState, turn: number, dt: number
       s.keep -= def.damage;
       e.hp = 0;
       const p = enemyPos(e);
-      s.effects.push({ kind: "leak", x1: p.x, y1: p.y, x2: p.x, y2: p.y, age: 0 });
+      s.effects.push({ kind: "leak", x1: p.x, y1: p.y, x2: p.x, y2: p.y, age: 0, enemy: e.kind });
       e.r = -1; // marks a leak: no bounty
     }
   }
@@ -305,9 +309,10 @@ export function stepBattle(map: MapDef, s: BattleState, turn: number, dt: number
   for (const e of s.enemies) {
     if (e.hp > 0) alive.push(e);
     else if (e.r >= 0) {
-      s.gold += TUNING.enemies[e.kind].bounty;
+      const bounty = TUNING.enemies[e.kind].bounty;
+      s.gold += bounty;
       const p = enemyPos(e);
-      s.effects.push({ kind: "pop", x1: p.x, y1: p.y, x2: p.x, y2: p.y, age: 0 });
+      s.effects.push({ kind: "pop", x1: p.x, y1: p.y, x2: p.x, y2: p.y, age: 0, enemy: e.kind, gold: bounty });
     }
   }
   s.enemies = alive;

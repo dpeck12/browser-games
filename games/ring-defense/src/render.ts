@@ -29,7 +29,12 @@ export interface DrawOptions {
   selected: number;
   /** Show the next wave's lanes (build phase). */
   showNext: boolean;
+  /** Empty slot to pulse as the tutorial's "tap here", or -1. */
+  guide?: number;
 }
+
+/** How long an enemy stays white after being hit, in seconds. */
+const HIT_FLASH = 0.09;
 
 /** Draws the battlefield with plain Graphics. Sim units map to design pixels via `scale`. */
 export class FieldView {
@@ -41,6 +46,8 @@ export class FieldView {
   private cx = 640;
   private cy = 372;
   private k = 1;
+  /** Last seen hp and flash expiry per enemy id, for hit flashes. */
+  private seen = new Map<number, { hp: number; until: number }>();
 
   constructor(private readonly map: MapDef) {
     this.root.addChild(this.ground, this.arcs, this.units, this.fx);
@@ -58,6 +65,11 @@ export class FieldView {
   slotScreen(s: BattleState, slot: number): { x: number; y: number } {
     const p = slotPos(s, slot);
     return { x: this.cx + p.x * this.k, y: this.cy + p.y * this.k };
+  }
+
+  /** Design pixels per sim unit. */
+  get scale(): number {
+    return this.k;
   }
 
   get center(): { x: number; y: number } {
@@ -130,6 +142,10 @@ export class FieldView {
       const y = p.y * k;
       const kind = s.towers[i];
       if (o.selected === i) u.circle(x, y, 34).stroke({ color: "#ffffff", width: 4, alpha: 0.6 + 0.4 * Math.sin(o.time * 8) });
+      if (o.guide === i && !kind) {
+        const pulse = 0.5 + 0.5 * Math.sin(o.time * 6);
+        u.circle(x, y, 32 + 8 * pulse).stroke({ color: "#ffd23f", width: 5, alpha: 0.5 + 0.5 * pulse });
+      }
       if (!kind) {
         u.circle(x, y, 22).fill({ color: "#101820", alpha: 0.85 }).stroke({ color: "#d9c27a", width: 3 });
         u.rect(x - 9, y - 2, 18, 4).rect(x - 2, y - 9, 4, 18).fill({ color: "#d9c27a", alpha: 0.8 });
@@ -138,14 +154,18 @@ export class FieldView {
       }
     }
 
-    // Enemies.
+    // Enemies. A hit (hp dropped since last frame) flashes the body white for a moment.
+    const seen = new Map<number, { hp: number; until: number }>();
     for (const e of s.enemies) {
+      const prev = this.seen.get(e.id);
+      const until = prev && e.hp < prev.hp ? o.time + HIT_FLASH : (prev?.until ?? 0);
+      seen.set(e.id, { hp: e.hp, until });
       const p = enemyPos(e);
       const def = TUNING.enemies[e.kind];
       const x = p.x * k;
       const y = p.y * k;
       const r = def.radius * 1.25;
-      u.circle(x, y, r).fill(ENEMY_COLOR[e.kind]).stroke({ color: "#101820", width: 3 });
+      u.circle(x, y, r).fill(until > o.time ? "#ffffff" : ENEMY_COLOR[e.kind]).stroke({ color: "#101820", width: 3 });
       if (e.kind === "brute") u.circle(x, y, r * 0.55).stroke({ color: "#101820", width: 3 });
       if (e.slow > 0) u.circle(x, y, r + 4).stroke({ color: TOWER_COLOR.frost, width: 3 });
       if (e.hp < e.maxHp) {
@@ -153,6 +173,8 @@ export class FieldView {
         u.rect(x - 14, y - r - 10, (28 * Math.max(0, e.hp)) / e.maxHp, 5).fill("#ffffff");
       }
     }
+
+    this.seen = seen;
 
     // Shots and pops.
     const f = this.fx.clear();

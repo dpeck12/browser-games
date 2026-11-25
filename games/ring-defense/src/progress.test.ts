@@ -23,6 +23,21 @@ describe("progress", () => {
     expect(back.enemies).toEqual([]);
   });
 
+  it("remembers quick mode on a saved run and the taught flag", () => {
+    const storage = new SafeStorage("ring-quick", null);
+    const p = loadProgress(storage);
+    expect(p.taught).toBe(false);
+    p.taught = true;
+    p.run = snapshotRun(initialState(), true);
+    saveProgress(storage, p);
+    const back = loadProgress(storage);
+    expect(back.taught).toBe(true);
+    expect(back.run?.quick).toBe(true);
+    // Older saves have no flag: the full run.
+    storage.set("progress-v1", { run: { ...snapshotRun(initialState()), quick: undefined } });
+    expect(loadProgress(storage).run?.quick).not.toBe(true);
+  });
+
   it("records a finished run, its log entry and the best wave, and clears the saved run", () => {
     const p = loadProgress(new SafeStorage("t", null));
     const s = initialState();
