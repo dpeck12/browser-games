@@ -31,7 +31,8 @@
     "test:display": "playwright test --project=chromium",
     "test:display:all": "playwright test",
     "test:display:shots": "node e2e/run-shots.mjs",
-    "test:display:report": "node e2e/layout-report.mjs"
+    "test:display:report": "node e2e/layout-report.mjs",
+    "test:display:perf": "playwright test e2e/perf.spec.ts --project=chromium --workers=1 && node e2e/perf-report.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
