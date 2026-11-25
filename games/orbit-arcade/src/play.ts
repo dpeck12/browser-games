@@ -7,6 +7,7 @@ import { Hangar } from "./hangar";
 import { Interpolator } from "./interp";
 import { loadProgress, recordRun, saveProgress, type Progress } from "./progress";
 import { WorldView } from "./render";
+import { applyRun, dayKey, liveStreak, missionDay, missionsForDay, type MissionResult } from "./missions";
 import { balance, hasAffordableUnlock, nextUnlock } from "./shop";
 import { activeWorld } from "./worlds";
 import { TapHold, initialState, revive, score, stepOrbit, type Command, type OrbitState } from "./sim/orbit";
@@ -94,6 +95,13 @@ export class PlayScene extends Scene {
   private readonly continueButton = new Button("Continue", "#7cf3ff", 320);
   private readonly skipButton = new Button("No thanks", "#b9c3ff", 320);
   private readonly hangarButton = new Button("Hangar", "#7cf3ff", 280, 88);
+  /** Today's missions, shown on the title and game-over screens at the left. */
+  private readonly missionPanel = new Container();
+  private readonly missionBars = new Graphics();
+  private readonly missionHead = new Text({ text: "", style: style(26, { fill: "#ffd166" }) });
+  private readonly missionRows: Text[] = [0, 1, 2].map(() => new Text({ text: "", style: style(21, { fontWeight: "600", wordWrap: true, wordWrapWidth: 300 }) }));
+  /** What the run that just ended did to the missions, until the next run starts. */
+  private missionRes: MissionResult | null = null;
   private readonly hangar: Hangar;
   /** Where the hangar was opened from, so Back returns there. */
   private hangarFrom: "title" | "over" = "title";
@@ -332,6 +340,8 @@ export class PlayScene extends Scene {
     this.showOverlay("Ringhop", "Hop between orbits. Dodge the debris.\nGrab stardust. Chase your best score.");
     this.overlayTitle.style.fill = "#ffd166";
     this.showButtons(this.playButton, this.hangarButton);
+    this.missionRes = null;
+    this.showMissions();
     if (!this.sdkReady) this.playButton.setText("Loading…");
   }
 
@@ -353,6 +363,7 @@ export class PlayScene extends Scene {
     this.state = initialState(this.nextSeed(), activeWorld(this.progress).rules);
     this.continued = false;
     this.newBest = false;
+    this.missionRes = null;
     this.fixed.reset();
     this.interp.reset();
     this.alpha = 1;
@@ -406,6 +417,9 @@ export class PlayScene extends Scene {
     this.newBest = recordRun(this.progress, { time: s.time, score: final, cause: s.cause ?? "debris", ring: s.ring }, s.dustCollected);
     saveProgress(this.game.storage, this.progress);
     this.runCount++;
+    // Missions: today's three; completed ones pay stardust now.
+    this.missionRes = applyRun(this.progress, dayKey(new Date()), { dust: s.dustCollected, hops: s.hops, seconds: s.time, score: final, outerSeconds: s.ringTime[2] ?? 0 });
+    saveProgress(this.game.storage, this.progress);
     this.renderOver();
     if (this.newBest && s.time > 1) {
       // New best: gold fountain from the title, with the pickup chime.
@@ -426,6 +440,7 @@ export class PlayScene extends Scene {
     this.showOverlay(head, `Score ${score(s)}   ·   Best ${this.progress.best}\n${s.time.toFixed(1)} s   ·   ${s.dustCollected} stardust\n${shop}`);
     this.overlayTitle.style.fill = this.newBest ? "#ffd166" : "#ffffff";
     this.showButtons(this.retryButton, this.menuButton, this.hangarButton);
+    this.showMissions();
   }
 
   private openHangar(from: "title" | "over"): void {
@@ -487,6 +502,9 @@ export class PlayScene extends Scene {
 
     this.overlayTitle.anchor.set(0.5);
     this.overlayBody.anchor.set(0.5);
+    this.missionPanel.addChild(this.missionBars, this.missionHead, ...this.missionRows);
+    this.missionPanel.visible = false;
+    this.overlay.addChild(this.missionPanel);
     this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.legal);
     this.legal.anchor.set(0.5);
     for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton, this.hangarButton]) this.overlay.addChild(b.root);
@@ -530,14 +548,46 @@ export class PlayScene extends Scene {
     this.skipButton.place(w / 2, h * 0.8);
     // Below Play / Retry, and clear of the legal line at the bottom (h - 48).
     this.hangarButton.place(w / 2, h * 0.6 + 104);
+    // Missions: a column at the left, clear of the rings (the widest ring reaches w / 2 - 275 - 12).
+    this.missionPanel.position.set(Math.max(16, Math.min(28, w / 2 - 330 - 316)), 120);
+    this.missionHead.position.set(0, 0);
+    this.missionRows.forEach((t, i) => t.position.set(0, 48 + i * 84));
     this.hangar.layout(w, h);
     this.continueButton.setVideoIcon(this.portal.hasAds);
   }
 
   private showOverlay(title: string, body: string): void {
+    this.missionPanel.visible = false;
     this.overlayTitle.text = title;
     this.overlayBody.text = body;
     this.overlay.visible = true;
+  }
+
+  /** Draws today's three missions with progress bars; the header says what the last run earned. */
+  private showMissions(): void {
+    const today = dayKey(new Date());
+    const missions = missionsForDay(today);
+    const day = missionDay(this.progress, today);
+    const streak = liveStreak(this.progress, today);
+    const res = this.missionRes;
+    this.missionHead.text = res && res.reward > 0 ? `Mission done!  +◆ ${res.reward}` : streak > 0 ? `Missions  ·  ${streak} day streak` : "Today's missions";
+    this.missionHead.style.fill = res && res.reward > 0 ? "#7cf3ff" : "#ffd166";
+    const g = this.missionBars.clear();
+    missions.forEach((m, i) => {
+      const done = day.done[i] === true;
+      const got = Math.min(day.progress[i] ?? 0, m.target);
+      const row = this.missionRows[i]!;
+      row.text = `${done ? "✓ " : ""}${m.text}`;
+      row.style.fill = done ? "#7cf3ff" : "#ffffff";
+      row.alpha = done ? 0.8 : 1;
+      const y = 48 + i * 84;
+      g.roundRect(0, y + 46, 300, 10, 5).fill({ color: "#2c3a7a", alpha: 0.9 });
+      if (got > 0) g.roundRect(0, y + 46, Math.max(10, (300 * got) / m.target), 10, 5).fill(done ? "#7cf3ff" : "#ffd166");
+      // Reward on the right of the bar's row.
+      const label = `${Math.floor(got)} / ${m.target}   ◆ ${m.reward}`;
+      row.text += `\n${label}`;
+    });
+    this.missionPanel.visible = true;
   }
 
   private showButtons(...visible: Button[]): void {

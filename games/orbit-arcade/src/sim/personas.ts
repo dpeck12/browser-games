@@ -1,5 +1,5 @@
 ﻿import { botCommand } from "./bot";
-import { initialState, stepOrbit, type Command, type OrbitState } from "./orbit";
+import { initialState, score, stepOrbit, type Command, type OrbitState } from "./orbit";
 
 /**
  * Player personas for agentic playtesting. Each persona is the look-ahead bot
@@ -43,6 +43,9 @@ export interface RunResult {
   hops: number;
   /** Stardust picked up (the shop currency). */
   dust: number;
+  score: number;
+  /** Seconds on the outer ring. */
+  outerSeconds: number;
 }
 
 /** Play one full run as `persona` on `seed`, returning how long it lasted. */
@@ -68,7 +71,7 @@ export function playRun(persona: Persona, seed: number): RunResult {
     }
     stepOrbit(s, command, DT);
   }
-  return { seconds: s.time, cause: s.cause ?? "survived", hops: s.hops, dust: s.dustCollected };
+  return { seconds: s.time, cause: s.cause ?? "survived", hops: s.hops, dust: s.dustCollected, score: score(s), outerSeconds: s.ringTime[2]! };
 }
 
 export function median(values: number[]): number {

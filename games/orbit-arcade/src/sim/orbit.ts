@@ -155,6 +155,8 @@ export interface OrbitState {
   dust: Dust[];
   dustCollected: number;
   hops: number;
+  /** Seconds spent heading for or on each ring (inner, middle, outer). */
+  ringTime: number[];
   nextSpawn: number;
   nextDust: number;
   spawned: number;
@@ -183,6 +185,7 @@ export function initialState(seed: number, rules: WorldRules = HOME_RULES): Orbi
     dust: [],
     dustCollected: 0,
     hops: 0,
+    ringTime: [0, 0, 0],
     nextSpawn: TUNING.firstSpawnAt,
     nextDust: 1.2,
     spawned: 0,
@@ -269,6 +272,7 @@ export function touches(radius: number, angle: number, h: Hazard): boolean {
 export function stepOrbit(s: OrbitState, cmd: Command, dt: number): void {
   if (s.status !== "playing") return;
   s.time += dt;
+  s.ringTime[s.ring]! += dt;
   s.shield = Math.max(0, s.shield - dt);
 
   // Ship.

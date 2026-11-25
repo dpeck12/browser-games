@@ -1,4 +1,5 @@
 import type { SafeStorage } from "@bg/core";
+import type { MissionDay } from "./missions";
 
 /** One finished run, kept on the device to tune the difficulty curve. */
 export interface RunLog {
@@ -24,6 +25,12 @@ export interface Progress {
   trail: string;
   /** Chosen background world id (must be open by best score). */
   world: string;
+  /** Today's missions: progress and what is done. Reset when the date changes. */
+  missions: MissionDay;
+  /** Days in a row with at least one mission done, as of `missionLast`. */
+  missionStreak: number;
+  /** Date (YYYY-MM-DD) of the last day a mission was done, or "". */
+  missionLast: string;
   /** Most recent runs, newest last. */
   recent: RunLog[];
   /** The player has hopped and dropped at least once, so the control tips can stay hidden. */
@@ -45,9 +52,21 @@ export function loadProgress(storage: SafeStorage): Progress {
     ship: typeof p.ship === "string" ? p.ship : "classic",
     trail: typeof p.trail === "string" ? p.trail : "spark",
     world: typeof p.world === "string" ? p.world : "home",
+    // Added with the missions: older saves have none of these.
+    missions: validMissions(p.missions),
+    missionStreak: typeof p.missionStreak === "number" ? p.missionStreak : 0,
+    missionLast: typeof p.missionLast === "string" ? p.missionLast : "",
     recent: Array.isArray(p.recent) ? p.recent : [],
     tipsDone: p.tipsDone === true,
   };
+}
+
+function validMissions(m: unknown): MissionDay {
+  const x = m as Partial<MissionDay> | null | undefined;
+  if (x && typeof x.day === "string" && Array.isArray(x.progress) && x.progress.length === 3 && Array.isArray(x.done) && x.done.length === 3) {
+    return { day: x.day, progress: x.progress.map((n) => (typeof n === "number" ? n : 0)), done: x.done.map(Boolean), bonus: x.bonus === true };
+  }
+  return { day: "", progress: [0, 0, 0], done: [false, false, false], bonus: false };
 }
 
 export function saveProgress(storage: SafeStorage, p: Progress): void {
