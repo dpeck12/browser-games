@@ -1,8 +1,8 @@
-import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, Scene, bodyStyle, darken, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { command, initialRun, step, TUNING, columnAt, type RunState } from "./sim/run";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
 
 /**
  * title     title screen with Play
@@ -19,11 +19,13 @@ export type Autopilot = (s: RunState) => -1 | 0 | 1;
 const COL_W = 56;
 const PLAYER_X = 240;
 const LANE_Y = [300, 430, 560];
-const ROOF = "#2a1f4a";
-const ROOF_EDGE = "#6b5aa8";
-const BAT = "#ff6b9a";
-const MOON = "#fff3b0";
-const FANG = "#ffe36b";
+const C = theme.colors;
+// Roofs are the stone entity, darkened so they sit behind the actors; the edge keeps the full stone colour.
+const ROOF = darken(theme.entities[0], 0.62);
+const ROOF_EDGE = darken(theme.entities[0], 0.3);
+const BAT = C.danger;
+const MOON = C.accent;
+const FANG = C.primary;
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -38,18 +40,19 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly scoreText = new Text({ text: "0", style: style(64, { stroke: { color: "#000000", width: 6 } }) });
-  private readonly bestText = new Text({ text: "", style: style(24, { fill: "#cfd8ff" }) });
-  private readonly moonText = new Text({ text: "", style: style(24, { fill: "#fff3b0" }) });
-  private readonly hint = new Text({ text: "", style: style(28, { fill: "#ffffff", align: "center" }) });
-  private readonly title = new Text({ text: "", style: style(64, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(28, { fontWeight: "500", align: "center", lineHeight: 40 }) });
-  private readonly playButton = new Button("Loading…", "#8ee36b", 320);
-  private readonly retryButton = new Button("Retry", "#ffe36b", 300);
-  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
+  private readonly scoreText = new Text({ text: "0", style: displayStyle(theme, 64, { fill: C.accent, stroke: { color: C.ink, width: 6 } }) });
+  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: C.textMuted }) });
+  private readonly moonText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: C.accent }) });
+  private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: C.text, align: "center", stroke: { color: C.ink, width: 4 } }) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: C.accent, stroke: { color: C.ink, width: theme.shape.outline } }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 40 }) });
+  private readonly playButton = new Button(theme, "Loading…", "primary", 320);
+  private readonly retryButton = new Button(theme, "Retry", "primary", 300);
+  private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
+  private readonly panel = new Graphics();
   private readonly legal = new Text({
     text: "Terms & Privacy: Moonlit Fang saves your best score in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }),
+    style: bodyStyle(theme, theme.scale.legal, { fill: C.textMuted, align: "center", wordWrap: true, wordWrapWidth: 1100 }),
   });
 
   private readonly onVisibility = () => {
@@ -218,7 +221,7 @@ export class PlayScene extends Scene {
     this.mode = "paused";
     this.portal.gameplayStop();
     this.overlay.visible = true;
-    this.showOverlay("Paused", "Tap to resume");
+    this.showOverlay("Paused", "Tap to resume", true);
     this.showButtons([]);
   }
 
@@ -254,20 +257,27 @@ export class PlayScene extends Scene {
     this.legal.position.set(640, 718);
     this.hud.addChild(this.scoreText, this.bestText, this.moonText, this.hint);
 
-    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: C.overlay, alpha: 0.75 });
+    drawPanel(this.panel, theme, 190, 50, 900, 560);
     this.title.anchor.set(0.5);
-    this.title.position.set(640, 170);
+    this.title.position.set(640, 140);
     this.body.anchor.set(0.5);
-    this.body.position.set(640, 300);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
+    this.body.position.set(640, 305);
+    this.overlay.addChild(this.overlayDim, this.panel, this.title, this.body, this.legal);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) this.overlay.addChild(b.root);
-    this.playButton.place(640, 470);
-    this.retryButton.place(470, 470);
-    this.menuButton.place(810, 470);
+    this.playButton.place(640, 510);
+    this.retryButton.place(470, 510);
+    this.menuButton.place(810, 510);
   }
 
-  private showOverlay(title: string, body: string): void {
-    this.title.text = title;
+  private showOverlay(title: string, body: string, compact = false): void {
+    // The pause card has no buttons, so it is a short panel in the middle instead of the full-height card.
+    const top = compact ? 190 : 50;
+    this.panel.clear();
+    drawPanel(this.panel, theme, 190, top, 900, compact ? 340 : 560);
+    this.title.position.set(640, top + 90);
+    this.body.position.set(640, compact ? top + 235 : 305);
+    this.title.text = themeCase(theme, title);
     this.body.text = body;
     this.overlay.visible = true;
   }
@@ -300,17 +310,17 @@ export class PlayScene extends Scene {
       const x = this.colX(c);
       for (let lane = 0; lane < TUNING.lanes; lane++) {
         if (col.roof[lane]) {
-          g.roundRect(x + 2, LANE_Y[lane]!, COL_W - 4, 360, 6).fill(ROOF).stroke({ color: ROOF_EDGE, width: 3 });
+          g.roundRect(x + 2, LANE_Y[lane]!, COL_W - 4, 360, objectRadius(theme, COL_W - 4, 360)).fill(ROOF).stroke({ color: ROOF_EDGE, width: 3 });
         }
         if (col.bat[lane]) {
-          g.circle(x + COL_W / 2, LANE_Y[lane]! - 34, 16).fill(BAT);
+          g.circle(x + COL_W / 2, LANE_Y[lane]! - 34, 16).fill(BAT).stroke({ color: C.ink, width: theme.shape.outline });
         }
       }
-      if (col.moon >= 0) g.circle(x + COL_W / 2, LANE_Y[col.moon]! - 70, 11).fill(MOON);
+      if (col.moon >= 0) g.circle(x + COL_W / 2, LANE_Y[col.moon]! - 70, 11).fill(MOON).stroke({ color: C.ink, width: theme.shape.outline });
     }
     // The fang: a small round body on the current roof.
     const fy = LANE_Y[s.lane]! - 22;
-    g.circle(PLAYER_X, fy, 18).fill(FANG);
-    g.poly([PLAYER_X - 14, fy - 12, PLAYER_X - 24, fy - 26, PLAYER_X - 4, fy - 14]).fill(FANG);
+    g.circle(PLAYER_X, fy, 18).fill(FANG).stroke({ color: C.ink, width: theme.shape.outline });
+    g.poly([PLAYER_X - 14, fy - 12, PLAYER_X - 24, fy - 26, PLAYER_X - 4, fy - 14]).fill(FANG).stroke({ color: C.ink, width: theme.shape.outline });
   }
 }
