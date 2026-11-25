@@ -22,10 +22,11 @@ on:
   schedule:
     - cron: "0 5 * * 1"
 
-# A newer push replaces a display run that is still going.
+# One display run at a time per branch. A run in progress finishes; if several pushes queue up behind it,
+# only the newest waits. (Cancelling in progress would mean runs rarely finish while others push often.)
 concurrency:
   group: display-tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   display:
