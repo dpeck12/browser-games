@@ -1,7 +1,7 @@
-import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+﻿import { Button, Scene, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
 import { drop, height, initialStack, movingWidth, step, type DropResult, type StackState } from "./sim/stack";
 
 /**
@@ -17,7 +17,10 @@ const BLOCK_H = 26;
 const BASE_Y = 620;
 const DROP_Y = 150;
 
-const PALETTE = ["#ff7b6b", "#ffb86b", "#ffe36b", "#8ee36b", "#6bd4ff", "#8b8bff", "#d38bff"];
+/** Block colours, cycling per layer: seven theme materials chosen to stay apart on the purple background. */
+const PALETTE = ["fire", "gold", "slime", "glow", "water", "crystal", "wood"].map((m) => theme.materials[m]!);
+const T = theme.colors;
+const S = theme.scale;
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -31,17 +34,18 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly scoreText = new Text({ text: "0", style: style(64, { stroke: { color: "#000000", width: 6 } }) });
-  private readonly bestText = new Text({ text: "", style: style(24, { fill: "#cfd8ff" }) });
-  private readonly hint = new Text({ text: "", style: style(30, { fill: "#ffffff", align: "center" }) });
-  private readonly title = new Text({ text: "", style: style(72, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
-  private readonly playButton = new Button("Loading…", "#8ee36b", 320);
-  private readonly retryButton = new Button("Retry", "#ffe36b", 300);
-  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
+  private readonly scoreText = new Text({ text: "0", style: displayStyle(theme, 64, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline } }) });
+  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
+  private readonly hint = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center" }) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, S.title, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline + 3 } }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center", lineHeight: 42, wordWrap: true, wordWrapWidth: 1120 }) });
+  private readonly playButton = new Button(theme, "Loading…", "primary", 320);
+  private readonly retryButton = new Button(theme, "Retry", "primary", 300);
+  private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
+  private readonly panel = new Graphics();
   private readonly legal = new Text({
     text: "Terms & Privacy: Perfect Drop saves your best score in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+    style: bodyStyle(theme, S.legal, { fill: T.textMuted }),
   });
 
   private readonly onVisibility = () => {
@@ -235,21 +239,22 @@ export class PlayScene extends Scene {
 
   private buildHud(): void {
     this.scoreText.anchor.set(0.5, 0);
-    this.scoreText.position.set(640, 24);
+    this.scoreText.position.set(640, 16);
     this.bestText.position.set(24, 24);
     this.hint.anchor.set(0.5);
-    this.hint.position.set(640, 80);
+    this.hint.position.set(640, 215);
     this.legal.anchor.set(0.5, 1);
     this.legal.position.set(640, 718);
     this.hud.addChild(this.scoreText, this.bestText, this.hint);
 
-    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: T.overlay, alpha: 0.75 });
     this.title.anchor.set(0.5);
-    this.title.position.set(640, 170);
+    this.title.position.set(640, 160);
     this.body.anchor.set(0.5);
-    this.body.position.set(640, 300);
+    this.body.position.set(640, 290);
     // Legal lives in the overlay so it shows on the title screen (the HUD is hidden there).
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
+    drawPanel(this.panel, theme, 50, 60, 1180, 540);
+    this.overlay.addChild(this.overlayDim, this.panel, this.title, this.body, this.legal);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) {
       this.overlay.addChild(b.root);
     }
@@ -259,7 +264,7 @@ export class PlayScene extends Scene {
   }
 
   private showOverlay(title: string, body: string): void {
-    this.title.text = title;
+    this.title.text = themeCase(theme, title);
     this.body.text = body;
     this.overlay.visible = true;
   }
@@ -282,13 +287,19 @@ export class PlayScene extends Scene {
     return BASE_Y - index * BLOCK_H + this.camera();
   }
 
+  /** One block: rounded by the theme's object rule, with the ink outline. */
+  private block(g: Graphics, x: number, y: number, w: number, h: number, color: string): void {
+    g.roundRect(x, y, w, h, objectRadius(theme, w, h)).fill(color);
+    if (theme.shape.outline > 0) g.roundRect(x, y, w, h, objectRadius(theme, w, h)).stroke({ color: T.ink, width: theme.shape.outline });
+  }
+
   private drawTower(): void {
     const g = this.tower.clear();
     this.state.blocks.forEach((b, i) => {
       const y = this.blockY(i);
       if (y > 760 || y < -BLOCK_H) return;
-      const color = i === 0 ? "#5a4c7a" : PALETTE[(i - 1) % PALETTE.length]!;
-      g.roundRect(b.left, y - BLOCK_H + 2, b.right - b.left, BLOCK_H - 2, 5).fill(color);
+      const color = i === 0 ? T.secondary : PALETTE[(i - 1) % PALETTE.length]!;
+      this.block(g, b.left, y - BLOCK_H + 2, b.right - b.left, BLOCK_H - 2, color);
     });
   }
 
@@ -299,9 +310,9 @@ export class PlayScene extends Scene {
     const w = movingWidth(this.state);
     const y = this.blockY(this.state.blocks.length - 1) - BLOCK_H * 2.4;
     const color = PALETTE[(this.state.blocks.length - 1) % PALETTE.length]!;
-    g.roundRect(this.state.x - w / 2, Math.min(DROP_Y, y) - BLOCK_H + 2, w, BLOCK_H - 2, 5).fill(color);
+    this.block(g, this.state.x - w / 2, Math.min(DROP_Y, y) - BLOCK_H + 2, w, BLOCK_H - 2, color);
     // Guide line from the block down to the tower top, so the drop is easy to judge.
     const centre = (top.left + top.right) / 2;
-    g.moveTo(centre, this.blockY(this.state.blocks.length - 1) - BLOCK_H).lineTo(centre, Math.min(DROP_Y, y)).stroke({ color: "#ffffff", alpha: 0.2, width: 2 });
+    g.moveTo(centre, this.blockY(this.state.blocks.length - 1) - BLOCK_H).lineTo(centre, Math.min(DROP_Y, y)).stroke({ color: T.text, alpha: 0.3, width: 2 });
   }
 }
