@@ -9,7 +9,8 @@ import { theme } from "./theme";
 /** Width of the arena in design pixels (25.6 m). The view centres it when wider. */
 export const ARENA_WIDTH = 1280;
 const ARENA_ZOOM = 1.3;
-const OUTLINE = theme.shape.outline;
+/** Knights are small on screen, so they use a thinner ink outline than the 5-unit UI one. */
+const OUTLINE = theme.shape.outline * 0.6;
 
 const { colors: TC, materials: TM } = theme;
 
@@ -210,13 +211,16 @@ export class ArenaView {
       .lineTo(fx - px * R * 0.1 + vx * R * 0.45, fy - py * R * 0.1 + vy * R * 0.45)
       .stroke({ color: COLORS.visor, width: 5, cap: "round" });
     // Plume: a round puff for you, a spike for rivals.
-    const bx = cx - vx * R * 0.2 - px * R * 1.0;
-    const by = cy - vy * R * 0.2 - py * R * 1.0;
+    // Always on top of the helmet: "up" follows the head body, whichever way the knight faces.
+    const ux = Math.sin(a);
+    const uy = -Math.cos(a);
+    const bx = cx - vx * R * 0.2 + ux * R * 1.0;
+    const by = cy - vy * R * 0.2 + uy * R * 1.0;
     if (look.plume === "ball") {
       g.circle(bx, by, R * 0.4).fill(look.color).stroke({ color: COLORS.outline, width: OUTLINE * 0.6 });
     } else {
       const k = R * 0.45;
-      g.poly([bx - vx * k, by - vy * k, bx + vx * k, by + vy * k, bx - px * k * 1.8, by - py * k * 1.8], true)
+      g.poly([bx - vx * k, by - vy * k, bx + vx * k, by + vy * k, bx + ux * k * 1.8, by + uy * k * 1.8], true)
         .fill(look.color)
         .stroke({ color: COLORS.outline, width: OUTLINE * 0.6, join: "round" });
     }
@@ -232,8 +236,8 @@ export class ArenaView {
     }
     cx /= pts.length / 2;
     cy /= pts.length / 2;
-    const size = Math.hypot(pts[0]! - pts[2]!, pts[1]! - pts[3]!) * 0.3;
-    const r = Math.max(6, size);
+    const size = Math.min(Math.hypot(pts[0]! - pts[2]!, pts[1]! - pts[3]!), Math.hypot(pts[2]! - pts[4]!, pts[3]! - pts[5]!)) * 0.3;
+    const r = Math.max(4, size);
     const dx = pts[2]! - pts[0]!;
     const dy = pts[3]! - pts[1]!;
     const a = Math.atan2(dy, dx);
