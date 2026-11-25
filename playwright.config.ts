@@ -22,7 +22,8 @@ export default defineConfig({
   // browsers start at once. A retried pass is reported as "flaky", so it stays visible.
   retries: 1,
   reporter: [["list"], ["html", { outputFolder: "test-results/report", open: "never" }]],
-  timeout: 60_000,
+  // CI renders WebGL in software on a small runner, so a test there needs much longer.
+  timeout: process.env.CI ? 150_000 : 60_000,
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     trace: "retain-on-failure",

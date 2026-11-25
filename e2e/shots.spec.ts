@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { test } from "@playwright/test";
 import { selectDevices } from "./devices";
 import { discoverGames, ROOT } from "./games";
-import { openGame } from "./helpers";
+import { openGame, LOAD_TIMEOUT } from "./helpers";
 
 /**
  * Screenshot every game at every selected device into
@@ -22,7 +22,7 @@ for (const game of games) {
       test(`shot ${device.id}`, async ({ playwright, browserName }) => {
         const { close, page } = await openGame(playwright[browserName], game.folder, device);
         try {
-          await page.waitForSelector("canvas", { state: "attached", timeout: 10_000 });
+          await page.waitForSelector("canvas", { state: "attached", timeout: LOAD_TIMEOUT });
           await page.waitForTimeout(1500);
           mkdirSync(join(OUT, game.folder), { recursive: true });
           await page.screenshot({ path: join(OUT, game.folder, `${device.id}.png`) });

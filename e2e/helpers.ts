@@ -1,6 +1,12 @@
 import type { BrowserContext, BrowserType, Page } from "@playwright/test";
 import type { Device } from "./devices";
 
+/**
+ * How long to wait for a game to appear. A dev machine with a GPU needs a couple of seconds; CI renders
+ * WebGL in software on a 2-vCPU runner and needs far longer.
+ */
+export const LOAD_TIMEOUT = process.env.CI ? 60_000 : 15_000;
+
 const baseURL = `http://127.0.0.1:${process.env.DISPLAY_TEST_PORT ?? 4399}`;
 
 /** Console messages we never treat as game errors. */
@@ -55,8 +61,9 @@ export async function openGame(
   const browser = await browserType.launch({ args: gpuArgs });
   const context = await browser.newContext({
     viewport: opts.viewport ?? { width: device.width, height: device.height },
-    // Layout does not change above 2x, but software-rendered WebGL gets much slower.
-    deviceScaleFactor: Math.min(device.dpr, 2),
+    // Layout does not change above 1x, and software-rendered WebGL (CI) costs time per pixel, so CI renders
+    // at 1x. Elsewhere cap at 2x.
+    deviceScaleFactor: process.env.CI ? 1 : Math.min(device.dpr, 2),
     hasTouch: device.touch,
     isMobile: device.spec.group === "phone" || device.spec.group === "tablet",
   });

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { BgApi, BgText } from "../packages/core/src/test-hook-types";
 import { selectDevices } from "./devices";
 import { discoverGames } from "./games";
-import { openGame } from "./helpers";
+import { openGame, LOAD_TIMEOUT } from "./helpers";
 
 /**
  * The shared test hook (window.__bg, packages/core/src/test-hook.ts) works in
@@ -22,7 +22,7 @@ for (const game of games) {
       test(`hook and start button on ${device.id}`, async ({ playwright, browserName }) => {
         const { close, page, errors } = await openGame(playwright[browserName], game.folder, device);
         try {
-          await page.waitForFunction(() => window.__bg?.scene, undefined, { timeout: 15_000 });
+          await page.waitForFunction(() => window.__bg?.scene, undefined, { timeout: LOAD_TIMEOUT });
           await page.waitForTimeout(800);
 
           const first = await page.evaluate(() => {
@@ -60,7 +60,7 @@ for (const game of games) {
                 return bg.sceneSerial !== serial || bg.texts().map((t) => t.text).join("|") !== before;
               },
               { serial: first.serial, before },
-              { timeout: 10_000 },
+              { timeout: LOAD_TIMEOUT },
             );
             await page.waitForTimeout(500);
           } else {

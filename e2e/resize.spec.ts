@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { BgApi, BgText } from "../packages/core/src/test-hook-types";
 import { DEVICE_SPECS, selectDevices } from "./devices";
 import { discoverGames } from "./games";
-import { analyseScreen, canvasInfo, openGame } from "./helpers";
+import { analyseScreen, canvasInfo, openGame, LOAD_TIMEOUT } from "./helpers";
 
 /**
  * Rotating and resizing while the game runs ("breaks on rotate" is the most
@@ -52,7 +52,7 @@ for (const game of games) {
         expect(content.contentShare, `${label}: screen is blank`).toBeGreaterThan(0.002);
       };
       try {
-        await page.waitForFunction(() => window.__bg?.scene, undefined, { timeout: 15_000 });
+        await page.waitForFunction(() => window.__bg?.scene, undefined, { timeout: LOAD_TIMEOUT });
         await page.waitForTimeout(800);
         const landscapeAtStart = await state();
         expect(landscapeAtStart.blocked).toBe(false);
@@ -72,7 +72,7 @@ for (const game of games) {
         if (start && startNow) {
           const before = sig(now.texts);
           await page.mouse.click(startNow.x + startNow.width / 2, startNow.y + startNow.height / 2);
-          await page.waitForFunction((b) => (window.__bg?.texts().map((t) => t.text).join("|") ?? b) !== b, before, { timeout: 10_000 });
+          await page.waitForFunction((b) => (window.__bg?.texts().map((t) => t.text).join("|") ?? b) !== b, before, { timeout: LOAD_TIMEOUT });
           await page.waitForTimeout(500);
 
           // Mid-play round trip.
@@ -98,7 +98,7 @@ for (const game of games) {
       const dev = selectDevices("laptop")[0]!;
       const { close, page, errors } = await openGame(playwright[browserName], game.folder, dev);
       try {
-        await page.waitForSelector("canvas", { state: "attached", timeout: 15_000 });
+        await page.waitForSelector("canvas", { state: "attached", timeout: LOAD_TIMEOUT });
         await page.waitForTimeout(800);
         for (const size of [
           { width: 640, height: 400 },

@@ -3,7 +3,7 @@ name: Display tests
 # Every built game x a matrix of screen sizes, in a real browser (Playwright). See docs/display-testing.md.
 # Runs when game or test code changes on main, on demand, and weekly (the weekly and manual runs add WebKit).
 # CI has no GPU, so WebGL is software-rendered: games are slower here than on a dev machine, which is why
-# the tests run in shards with one retry. Throttled load-time numbers are NOT measured here
+# the tests run in six shards with one retry, at device pixel ratio 1. Throttled load-time numbers are NOT measured here
 # (npm run test:display:perf, on a machine with a GPU).
 
 on:
@@ -30,14 +30,14 @@ concurrency:
 
 jobs:
   display:
-    name: ${{ matrix.project }} shard ${{ matrix.shard }}/4
+    name: ${{ matrix.project }} shard ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         project: ${{ github.event_name == 'push' && fromJSON('["chromium"]') || fromJSON('["chromium","webkit"]') }}
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,7 +59,7 @@ jobs:
         run: npx playwright install-deps ${{ matrix.project }}
         if: steps.pw-cache.outputs.cache-hit == 'true'
       - name: Run display tests
-        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/6
         env:
           # More sizes on the weekly and manual runs.
           DEVICES: ${{ github.event_name == 'push' && 'quick' || 'phone,tablet,desktop,portal' }}

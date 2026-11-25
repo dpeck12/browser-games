@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { BgApi } from "../packages/core/src/test-hook-types";
 import { DEVICE_SPECS, selectDevices } from "./devices";
 import { discoverGames } from "./games";
-import { analyseScreen, canvasInfo, openGame } from "./helpers";
+import { analyseScreen, canvasInfo, openGame, LOAD_TIMEOUT } from "./helpers";
 
 /**
  * Portals embed a game in an iframe of their own size, inside a bigger page.
@@ -30,7 +30,7 @@ for (const game of games) {
         try {
           const handle = await page.waitForSelector("#game");
           const frame = (await handle.contentFrame())!;
-          await frame.waitForSelector("canvas", { state: "attached", timeout: 15_000 });
+          await frame.waitForSelector("canvas", { state: "attached", timeout: LOAD_TIMEOUT });
           await page.waitForTimeout(1200);
 
           const info = await canvasInfo(frame);

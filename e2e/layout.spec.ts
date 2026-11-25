@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { BgApi, BgInteractive, BgText } from "../packages/core/src/test-hook-types";
 import { selectDevices, type Device } from "./devices";
 import { discoverGames, ROOT } from "./games";
-import { openGame, PHONE_INSETS } from "./helpers";
+import { openGame, PHONE_INSETS, LOAD_TIMEOUT } from "./helpers";
 import { KNOWN, type Rule } from "./known-issues";
 
 /**
@@ -81,7 +81,7 @@ for (const game of games) {
       test(`layout on ${device.id}`, async ({ playwright, browserName }, testInfo) => {
         const { close, page, errors } = await openGame(playwright[browserName], game.folder, device);
         try {
-          await page.waitForFunction(() => window.__bg?.scene, undefined, { timeout: 15_000 });
+          await page.waitForFunction(() => window.__bg?.scene, undefined, { timeout: LOAD_TIMEOUT });
           await page.waitForTimeout(800);
           const snaps: Snapshot[] = [await snapshot(page, "title")];
 
@@ -89,7 +89,7 @@ for (const game of games) {
           if (start) {
             const before = snaps[0]!.texts.map((t) => t.text).join("|");
             await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2);
-            await page.waitForFunction((b) => (window.__bg?.texts().map((t) => t.text).join("|") ?? b) !== b, before, { timeout: 10_000 });
+            await page.waitForFunction((b) => (window.__bg?.texts().map((t) => t.text).join("|") ?? b) !== b, before, { timeout: LOAD_TIMEOUT });
             await page.waitForTimeout(600);
             snaps.push(await snapshot(page, "play"));
           }

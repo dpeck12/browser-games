@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { selectDevices } from "./devices";
 import { discoverGames } from "./games";
-import { analyseScreen, canvasInfo, openGame } from "./helpers";
+import { analyseScreen, canvasInfo, openGame, LOAD_TIMEOUT } from "./helpers";
 
 /**
  * Smoke test: every built game x every selected device.
@@ -28,7 +28,7 @@ for (const game of games) {
       test(`${device.id} (${device.width}x${device.height})`, async ({ playwright, browserName }, testInfo) => {
         const { close, page, errors } = await openGame(playwright[browserName], game.folder, device);
         try {
-          await page.waitForSelector("canvas", { state: "attached", timeout: 10_000 });
+          await page.waitForSelector("canvas", { state: "attached", timeout: LOAD_TIMEOUT });
           // Let the first scene draw and any intro settle.
           await page.waitForTimeout(1500);
 
