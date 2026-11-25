@@ -11,6 +11,8 @@ export type Rule = "tap-size" | "off-screen" | "safe-area" | "text-size";
 
 export const KNOWN: Record<string, Partial<Record<Rule, string>>> = {
   "abyss-serpent": { "text-size": "#27" },
+  "blast-chain": { "text-size": "#27" },
+  "block-spin": { "text-size": "#27" },
   "demolition": { "text-size": "#27" },
   "idle-colony": { "text-size": "#27" },
   "light-puzzle": { "text-size": "#27" },
