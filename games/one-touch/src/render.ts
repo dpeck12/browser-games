@@ -1,29 +1,32 @@
-import { Rng, hashSeed } from "@bg/core";
+import { Rng, darken, hashSeed, objectRadius } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
 import { GROUND_Y, TUNING, barEnds, wallGapCenter, type FlightState } from "./sim/flight";
 import type { Level } from "./sim/types";
+import { theme } from "./theme";
 
 /** Kite's fixed position on screen; the world scrolls past it. */
 export const KITE_SCREEN_X = 300;
 
+const M = theme.materials;
 const COLORS = {
-  skyTop: "#0f2f52",
-  skyBottom: "#2a6a9a",
-  cloud: "#ffffff",
-  wall: "#22364a",
-  wallEdge: "#5f87a8",
-  gustUp: "#8fe3ff",
-  gustDown: "#ffb48a",
-  bar: "#ff6b4a",
-  pivot: "#ffd6cc",
-  ground: "#18301f",
-  grass: "#4caf63",
-  kite: "#ffd23f",
-  kiteCrashed: "#ff6b4a",
-  kiteEdge: "#fff8e1",
-  tail: "#ff8fab",
-  finishA: "#ffffff",
-  finishB: "#1b1b1b",
+  skyTop: theme.colors.bg,
+  skyBottom: theme.colors.secondary,
+  cloud: M.cloud!,
+  // Pillars: opaque warm stone, much lighter than the dusk sky and unlike the faint clouds.
+  wall: M.stone!,
+  gustUp: M.water!,
+  gustDown: M.fire!,
+  bar: theme.colors.danger,
+  pivot: theme.colors.text,
+  ground: darken(M.grass!, 0.72),
+  grass: M.grass!,
+  kite: theme.colors.primary,
+  kiteCrashed: theme.colors.danger,
+  kiteEdge: theme.colors.text,
+  kiteSpar: theme.colors.onPrimary,
+  tail: theme.colors.accent,
+  finishA: theme.colors.text,
+  finishB: theme.colors.bg,
 };
 
 interface Cloud {
@@ -133,8 +136,10 @@ export class WorldView {
       const c = wallGapCenter(h, s.t);
       const top = c - h.gapH / 2;
       const bottom = c + h.gapH / 2;
-      g.roundRect(x, -20, h.w, top + 20, 14).roundRect(x, bottom, h.w, GROUND_Y - bottom + 20, 14);
-      g.fill(COLORS.wall).stroke({ color: COLORS.wallEdge, width: 3 });
+      const r = objectRadius(theme, h.w, h.w);
+      g.roundRect(x, -20, h.w, top + 20, r).roundRect(x, bottom, h.w, GROUND_Y - bottom + 20, r);
+      g.fill(COLORS.wall);
+      if (theme.shape.outline > 0) g.stroke({ color: theme.colors.ink, width: theme.shape.outline });
     }
 
     for (const h of level.hazards) {
@@ -192,7 +197,7 @@ export class WorldView {
     const [bx, by] = rotate(-16 * k, 0, angle, kx, ky);
     const [cx, cy] = rotate(0, -15 * k, angle, kx, ky);
     const [dx, dy] = rotate(0, 15 * k, angle, kx, ky);
-    g.moveTo(ax, ay).lineTo(bx, by).moveTo(cx, cy).lineTo(dx, dy).stroke({ color: "#c98a00", width: 1.5 * k, alpha: 0.8 });
+    g.moveTo(ax, ay).lineTo(bx, by).moveTo(cx, cy).lineTo(dx, dy).stroke({ color: COLORS.kiteSpar, width: 1.5 * k, alpha: 0.8 });
   }
 }
 

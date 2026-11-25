@@ -1,8 +1,9 @@
-import { Game, GameAudio } from "@bg/core";
+import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { Rectangle } from "pixi.js";
 import { PlayScene } from "./play";
 import type { Level } from "./sim/types";
+import { theme } from "./theme";
 
 const parent = document.getElementById("app");
 if (!parent) throw new Error("#app element missing");
@@ -20,7 +21,7 @@ if (import.meta.env.DEV && params.has("thumbnail")) {
 }
 
 async function startGame(parent: HTMLElement): Promise<void> {
-  const game = new Game({ id: "gust", parent, background: "#0f2f52", fit: "expand", orientation: "landscape" });
+  const game = new Game({ id: "gust", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape" });
   const audio = new GameAudio(game.storage);
   const portal = createPortal({
     onAdStart: () => {
@@ -49,6 +50,7 @@ async function startGame(parent: HTMLElement): Promise<void> {
   // SDK is ready, because gameplay events must follow loadingFinished.
   const portalReady = portal.init();
   await game.start();
+  await loadThemeFonts(theme);
   const scene = new PlayScene(game, portal, audio, startLevel, autopilot);
   await game.scenes.switchTo(scene);
   await portalReady;

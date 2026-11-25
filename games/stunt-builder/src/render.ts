@@ -1,26 +1,34 @@
-import { Container, Graphics } from "pixi.js";
+﻿import { Container, Graphics } from "pixi.js";
 import type { Body, CircleShape, PolygonShape } from "planck";
 import type { Run } from "./sim/run";
+import { theme } from "./theme";
 
 /** Pixels per metre on screen (zoomed in from the shared 50 so the car reads on phones). */
 export const PPM = 58;
 
+/**
+ * Palette read from the theme: sand sky, dune and rock layers behind, sand ground with a scrub-grass crest, and a
+ * primary-blue truck (the focus) with ink outlines so it stands out from every desert tone.
+ */
 const COLORS = {
-  skyTop: "#7ec8e3",
-  skyBottom: "#f6e3b4",
-  farHills: "#b7c9a8",
-  junk: "#9a8f80",
-  dirt: "#7a5a3a",
-  grass: "#6ca03c",
-  rust: "#c8642d",
-  rustDark: "#8a3f1c",
-  cabin: "#5d6b78",
-  helmet: "#f2f2f2",
-  tyre: "#2a2a2a",
-  hub: "#b9b9b9",
-  flame: "#ffb02e",
-  marker: "#ffffff",
+  skyTop: theme.colors.bg,
+  skyBottom: theme.colors.surface,
+  farHills: mix(theme.colors.surface, theme.materials.sand!, 0.35),
+  junk: theme.materials.stone!,
+  dirt: theme.materials.sand!,
+  grass: theme.materials.grass!,
+  body: theme.colors.primary,
+  cabin: theme.colors.accent,
+  helmet: theme.colors.bg,
+  tyre: theme.colors.ink,
+  hub: theme.colors.surface,
+  spoke: theme.materials.metal!,
+  flame: theme.materials.fire!,
+  marker: theme.colors.ink,
+  flag: theme.colors.danger,
+  ink: theme.colors.ink,
 };
+const OUTLINE = theme.shape.outline;
 
 /** Draws a run with plain shapes; the camera follows the car. */
 export class RunView {
@@ -114,21 +122,24 @@ export class RunView {
     g.poly(poly, true).fill(COLORS.dirt);
     g.moveTo(poly[2]!, poly[3]!);
     for (let i = 4; i < poly.length - 2; i += 2) g.lineTo(poly[i]!, poly[i + 1]!);
+    g.stroke({ color: COLORS.ink, width: OUTLINE + 7, join: "round" });
+    g.moveTo(poly[2]!, poly[3]!);
+    for (let i = 4; i < poly.length - 2; i += 2) g.lineTo(poly[i]!, poly[i + 1]!);
     g.stroke({ color: COLORS.grass, width: 7, join: "round" });
 
     // Distance markers every 50 m and the finish flag.
     for (let m = 50; m < run.course.length; m += 50) {
       if (m < left || m > right) continue;
       const y = heightNear(pts, m);
-      g.rect(this.sx(m) - 2, this.sy(y) - 46, 4, 46).fill(COLORS.marker);
-      g.rect(this.sx(m) + 2, this.sy(y) - 46, 22, 14).fill("#e94f37");
+      g.rect(this.sx(m) - 3, this.sy(y) - 46, 6, 46).fill(COLORS.marker);
+      g.rect(this.sx(m) + 3, this.sy(y) - 46, 26, 18).fill(COLORS.flag).stroke({ color: COLORS.ink, width: 3 });
     }
     const fx = run.course.length;
     if (fx > left && fx < right) {
       const y = this.sy(heightNear(pts, fx));
       const x = this.sx(fx);
-      g.rect(x - 3, y - 120, 6, 120).fill("#333333");
-      for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) g.rect(x + 3 + c * 14, y - 120 + r * 14, 14, 14).fill((r + c) % 2 ? "#ffffff" : "#111111");
+      g.rect(x - 3, y - 120, 6, 120).fill(COLORS.marker);
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) g.rect(x + 3 + c * 14, y - 120 + r * 14, 14, 14).fill((r + c) % 2 ? theme.colors.bg : COLORS.ink);
     }
   }
 
@@ -151,13 +162,13 @@ export class RunView {
       if (shape.getType() === "circle") {
         const c = shape as CircleShape;
         const p = car.chassis.getWorldPoint(c.getCenter());
-        g.circle(this.sx(p.x), this.sy(p.y), c.getRadius() * PPM).fill(COLORS.helmet).stroke({ color: "#00000055", width: 2 });
+        g.circle(this.sx(p.x), this.sy(p.y), c.getRadius() * PPM).fill(COLORS.helmet).stroke({ color: COLORS.ink, width: OUTLINE * 0.6 });
         const v = car.chassis.getWorldPoint({ x: c.getCenter().x + 0.12, y: c.getCenter().y });
-        g.circle(this.sx(v.x), this.sy(v.y), 4).fill("#1d3557");
+        g.circle(this.sx(v.x), this.sy(v.y), 4).fill(COLORS.ink);
       } else {
         const pts = polygon(car.chassis, shape as PolygonShape).map((v, i) => (i % 2 ? this.sy(v) : this.sx(v)));
         const isBody = kind === "chassis" && (shape as PolygonShape).m_vertices[0]!.y > -0.3;
-        g.poly(pts, true).fill(isBody ? COLORS.rust : COLORS.cabin).stroke({ color: COLORS.rustDark, width: 2 });
+        g.poly(pts, true).fill(isBody ? COLORS.body : COLORS.cabin).stroke({ color: COLORS.ink, width: OUTLINE, join: "round" });
       }
     }
     for (const w of [car.rear, car.front]) this.drawWheel(g, w, car.wheelRadius);
@@ -168,14 +179,14 @@ export class RunView {
     const x = this.sx(p.x);
     const y = this.sy(p.y);
     const R = r * PPM;
-    g.circle(x, y, R).fill(COLORS.tyre);
+    g.circle(x, y, R).fill(COLORS.tyre).stroke({ color: COLORS.ink, width: 2 });
     g.circle(x, y, R * 0.55).fill(COLORS.hub);
     const a = w.getAngle();
     for (let i = 0; i < 3; i++) {
       const t = a + (i * Math.PI * 2) / 3;
       g.moveTo(x, y).lineTo(x + Math.cos(t) * R * 0.55, y + Math.sin(t) * R * 0.55);
     }
-    g.stroke({ color: "#555555", width: 3 });
+    g.stroke({ color: COLORS.spoke, width: 4 });
   }
 }
 
@@ -199,3 +210,7 @@ function mix(a: string, b: string, t: number): string {
   const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - t) + ((pb >> s) & 255) * t);
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
 }
+
+
+
+
