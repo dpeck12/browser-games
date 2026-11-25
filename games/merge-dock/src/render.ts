@@ -1,4 +1,6 @@
 import { Container, Graphics, Text } from "pixi.js";
+import { darken, displayStyle, objectRadius } from "@bg/core";
+import { theme } from "./theme";
 import { SLOT_COUNT, TUNING, emptySlots, lineOf, tierOf, type DayState, type DockEvent } from "./sim/dock";
 
 /** Dock layout on the 1280x720 design stage. */
@@ -12,53 +14,56 @@ const SHIP_X = 265;
 const SHIP_Y = 520;
 const SIGN_Y = 200;
 
-const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
-
-/** Harbour palettes: Fishers' Quay (sunny) and Tea Wharf (evening). */
+/** Harbour palettes from the theme: Fishers' Quay (sunny) and Tea Wharf (evening, the same hues darkened). */
 const HARBOURS = [
-  { sky: "#8fd3f4", seaTop: "#2b8fc4", seaBottom: "#145a8a", wave: "#7fd0f0", plank: "#b98552", plankDark: "#8a5a32", sun: "#ffe27a" },
-  { sky: "#f4a97f", seaTop: "#3a7f9c", seaBottom: "#1c4a66", wave: "#ffd1a8", plank: "#9a6a52", plankDark: "#6e4533", sun: "#fff0c8" },
-] as const;
-
-/** Tea crates reuse the fish art in a green and purple palette. */
-const TEA = [
-  { body: "#000000", dark: "#000000" },
-  { body: "#8fd46a", dark: "#4a8a2a" },
-  { body: "#7d5aa8", dark: "#463066" },
-  { body: "#d8f0b8", dark: "#7fa860" },
-  { body: "#c79adf", dark: "#7a4a96" },
-  { body: "#d6a54a", dark: "#8a6420" },
+  { sky: theme.colors.bg, seaTop: theme.materials.water!, seaBottom: darken(theme.materials.water!, 0.3), wave: theme.colors.bg, plank: theme.materials.wood!, plankDark: darken(theme.materials.wood!, 0.3), sun: theme.materials.fire! },
+  { sky: darken(theme.colors.bg, 0.2), seaTop: darken(theme.materials.water!, 0.2), seaBottom: darken(theme.materials.water!, 0.5), wave: theme.colors.bg, plank: darken(theme.materials.wood!, 0.2), plankDark: darken(theme.materials.wood!, 0.5), sun: theme.materials.brick! },
 ] as const;
 
 const COLORS = {
-  sky: "#8fd3f4",
-  seaTop: "#2b8fc4",
-  seaBottom: "#145a8a",
-  wave: "#7fd0f0",
-  plank: "#b98552",
-  plankDark: "#8a5a32",
-  slot: "#9c6a3e",
-  slotEdge: "#d9a774",
-  hull: "#c8402f",
-  hullDark: "#7d2219",
-  deck: "#f4e3c1",
-  sign: "#fff6e0",
-  signEdge: "#5b3a1e",
-  tick: "#3fbf6a",
-  tide: "#4ad0ff",
-  tideLow: "#ff6b4a",
-  glow: "#fff27a",
+  slot: darken(theme.materials.wood!, 0.4),
+  hull: theme.colors.primary,
+  hullDark: darken(theme.colors.primary, 0.4),
+  deck: theme.colors.surface,
+  sign: theme.colors.surface,
+  signPip: darken(theme.materials.wood!, 0.5),
+  tick: theme.colors.positive,
+  tide: theme.colors.bg,
+  tideLow: theme.colors.danger,
+  glow: theme.colors.bg,
+  mast: darken(theme.materials.wood!, 0.5),
 };
 
-/** Per-tier look: fish, fish barrel, cold crate, pallet, container. */
-const TIER = [
-  { body: "#000000", dark: "#000000", size: 0 },
-  { body: "#5cc8c0", dark: "#2a807a", size: 0.5 },
-  { body: "#b9773d", dark: "#6e4220", size: 0.6 },
-  { body: "#bfe6ff", dark: "#5d93b8", size: 0.7 },
-  { body: "#ffb347", dark: "#a8641a", size: 0.8 },
-  { body: "#e8504a", dark: "#8c2420", size: 0.92 },
-];
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * Crate colour ramp (the design system's ramp rule): theme entities first, then the other materials in the fixed order
+ * fire, gold, slime, glow, water, crystal, wood, grass, sand, brick, rust, ice, stone, metal, bone, cloud. Wood and water
+ * are the dock and the sea, so cargo skips them, and so does any colour too close to one already taken (this theme has
+ * several muddy olives), so neighbouring cargo stays distinguishable. Fish takes the even slots, tea the odd ones.
+ */
+function cargoRamp(): string[] {
+  const m = theme.materials;
+  const order = [...theme.entities, ...["fire", "gold", "slime", "glow", "water", "crystal", "wood", "grass", "sand", "brick", "rust", "ice", "stone", "metal", "bone", "cloud"].map((k) => m[k]!)];
+  const skip = new Set([m.wood, m.water]);
+  const out: string[] = [];
+  for (const c of order) {
+    if (skip.has(c) || out.includes(c)) continue;
+    const [r, g, b] = hexRgb(c);
+    if (out.every((o) => Math.hypot(r - hexRgb(o)[0], g - hexRgb(o)[1], b - hexRgb(o)[2]) >= 36)) out.push(c);
+  }
+  for (const c of order) if (out.length < 10 && !skip.has(c) && !out.includes(c)) out.push(c);
+  return out;
+}
+const RAMP = cargoRamp();
+const mkLook = (c: string): { body: string; dark: string } => ({ body: c, dark: darken(c, 0.35) });
+/** Per-tier look: fish line (even ramp slots) and tea line (odd slots), with a size per tier. */
+const TIER = [0, 0.5, 0.6, 0.7, 0.8, 0.92];
+const FISH = [undefined, ...[0, 2, 4, 6, 8].map((i) => mkLook(RAMP[i]!))];
+const TEA = [undefined, ...[1, 3, 5, 7, 9].map((i) => mkLook(RAMP[i]!))];
 
 interface SlotFx {
   ox: number;
@@ -191,8 +196,8 @@ export class DockView {
         f.scale = 1.45;
         f.vs = 0;
         const c = slotCenter(e.to);
-        this.burst(c.x, c.y, lookOf(e.tier).body, 10 + tierOf(e.tier) * 3);
-        this.popup(c.x, c.y - 60, mergeWord(tierOf(e.tier)), "#ffffff");
+        this.burst(c.x, c.y, (lookOf(e.tier)?.body ?? theme.colors.bg), 10 + tierOf(e.tier) * 3);
+        this.popup(c.x, c.y - 60, mergeWord(tierOf(e.tier)), theme.colors.onPrimary);
         break;
       }
       case "move": {
@@ -206,7 +211,7 @@ export class DockView {
         // TODO(sound): cargo thunk on deck.
         const from = dropAt ?? slotCenter(e.slot);
         this.flyers.push({ tier: e.tier, x0: from.x, y0: from.y, t: 0 });
-        this.popup(SHIP_X, SHIP_Y - 120, `+${2 ** (tierOf(e.tier) - 1)}`, "#ffe066");
+        this.popup(SHIP_X, SHIP_Y - 120, `+${2 ** (tierOf(e.tier) - 1)}`, theme.colors.bg);
         break;
       }
       case "ship-arrive":
@@ -255,7 +260,7 @@ export class DockView {
         const k = Math.min(1, s.fog[i]! / 0.6);
         for (let p = 0; p < 4; p++) {
           const a = time * 0.9 + p * 1.7 + i;
-          g.circle(c.x + Math.cos(a) * 26, c.y + Math.sin(a * 1.3) * 20, 46 - p * 4).fill({ color: "#eef3f7", alpha: 0.86 * k + 0.1 });
+          g.circle(c.x + Math.cos(a) * 26, c.y + Math.sin(a * 1.3) * 20, 46 - p * 4).fill({ color: theme.colors.surface, alpha: 0.86 * k + 0.1 });
         }
         continue;
       }
@@ -276,11 +281,11 @@ export class DockView {
         for (let i = 0; i < SLOT_COUNT; i++) {
           if (i === this.drag.slot || s.slots[i] !== tier || tierOf(tier) >= TUNING.maxTier || s.fog[i]! > 0) continue;
           const c = slotCenter(i);
-          t.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, 18).stroke({ color: COLORS.glow, width: 6, alpha: 0.6 + 0.4 * Math.sin(time * 10) });
+          t.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).stroke({ color: COLORS.glow, width: 6, alpha: 0.6 + 0.4 * Math.sin(time * 10) });
         }
         if (s.ship && (s.ship.needs[tier] ?? 0) > 0) {
           const z = SHIP_ZONE;
-          t.roundRect(z.x, z.y, z.w, z.h, 24).stroke({ color: COLORS.glow, width: 6, alpha: 0.5 + 0.4 * Math.sin(time * 10) });
+          t.roundRect(z.x, z.y, z.w, z.h, theme.shape.panel).stroke({ color: COLORS.glow, width: 6, alpha: 0.5 + 0.4 * Math.sin(time * 10) });
         }
         drawCrate(t, tier, this.drag.x, this.drag.y - 10, SLOT * 1.1);
       }
@@ -333,7 +338,7 @@ export class DockView {
   private popup(x: number, y: number, text: string, color: string): void {
     const t = new Text({
       text,
-      style: { fill: color, fontFamily: FONT, fontSize: 34, fontWeight: "800", stroke: { color: "#3a2410", width: 6 } },
+      style: displayStyle(theme, 34, { fill: color, stroke: { color: theme.colors.ink, width: 6 } }),
     });
     t.anchor.set(0.5);
     t.position.set(x, y);
@@ -352,9 +357,9 @@ export class DockView {
     for (let y = 100; y < 720; y += 34) g.rect(520, y, 760, 3).fill(pal.plankDark);
     for (let x = 520; x < 1280; x += 190) g.rect(x, 100, 3, 620).fill({ color: pal.plankDark, alpha: 0.5 });
     // Bollards on the dock edge.
-    for (const y of [180, 420, 660]) g.circle(520, y, 16).fill("#3d2a1a").circle(520, y, 10).fill("#5e4430");
+    for (const y of [180, 420, 660]) g.circle(520, y, 16).fill(theme.colors.ink).circle(520, y, 10).fill(theme.materials.metal!);
     // Sun.
-    g.circle(1000, 52, 30).fill(pal.sun);
+    g.circle(700, 52, 30).fill(pal.sun);
   }
 
   private drawWaves(g: Graphics, time: number): void {
@@ -371,29 +376,27 @@ export class DockView {
       const c = slotCenter(i);
       if (s.blocked[i]) {
         // Not yet built: a dark, hatched plank with a padlock. The "Bigger dock" upgrade opens it.
-        g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, 18).fill({ color: "#1a1008", alpha: 0.55 }).stroke({ color: COLORS.slotEdge, width: 3, alpha: 0.35 });
+        g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).fill({ color: theme.colors.ink, alpha: 0.55 });
         for (let k = -2; k <= 2; k++) {
           const o = k * 38;
           g.moveTo(c.x - SLOT / 2 + 14 + Math.max(0, o), c.y - SLOT / 2 + 14 + Math.max(0, -o))
             .lineTo(c.x + SLOT / 2 - 14 + Math.min(0, o), c.y + SLOT / 2 - 14 + Math.min(0, -o))
             .stroke({ color: "#000000", width: 3, alpha: 0.18 });
         }
-        g.roundRect(c.x - 18, c.y - 4, 36, 28, 5).fill({ color: "#d9c9a8", alpha: 0.8 });
-        g.arc(c.x, c.y - 4, 11, Math.PI, 0).stroke({ color: "#d9c9a8", width: 5, alpha: 0.8 });
+        g.roundRect(c.x - 18, c.y - 4, 36, 28, 5).fill({ color: theme.colors.surface, alpha: 0.9 });
+        g.arc(c.x, c.y - 4, 11, Math.PI, 0).stroke({ color: theme.colors.surface, width: 5, alpha: 0.9 });
         continue;
       }
-      g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, 18)
-        .fill({ color: COLORS.slot, alpha: 0.75 })
-        .stroke({ color: COLORS.slotEdge, width: 3, alpha: 0.6 });
+      g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).fill({ color: COLORS.slot, alpha: 0.7 });
     }
     // Crate chute: shows when the next crate lands.
     const p = 1 - s.arrivalTimer / s.day.arrivalInterval;
     const x = DOCK_X;
     const y = DOCK_Y - 40;
     const w = TUNING.cols * (SLOT + SLOT_GAP) - SLOT_GAP;
-    g.roundRect(x, y, w, 14, 7).fill({ color: "#000000", alpha: 0.25 });
+    g.roundRect(x, y, w, 14, 7).fill({ color: theme.colors.ink, alpha: 0.35 });
     const free = emptySlots(s).length;
-    g.roundRect(x, y, Math.max(14, w * p), 14, 7).fill(free <= 2 ? COLORS.tideLow : "#ffe066");
+    g.roundRect(x, y, Math.max(14, w * p), 14, 7).fill(free <= 2 ? COLORS.tideLow : theme.colors.bg);
   }
 
   private drawShip(g: Graphics, x: number, time: number, s: DayState | null, happy: boolean): void {
@@ -403,15 +406,15 @@ export class DockView {
     g.poly([x - 190, y - 40, x + 190, y - 40, x + 150, y + 50, x - 160, y + 50]).fill(COLORS.hull);
     g.rect(x - 190, y - 48, 380, 12).fill(COLORS.deck);
     g.rect(x - 160, y + 20, 310, 10).fill(COLORS.hullDark);
-    g.roundRect(x + 60, y - 120, 100, 72, 8).fill("#ffffff");
-    for (let i = 0; i < 3; i++) g.circle(x + 82 + i * 28, y - 90, 8).fill("#7fc8f8");
-    g.rect(x - 70, y - 260, 10, 212).fill("#5b3a1e");
+    g.roundRect(x + 60, y - 120, 100, 72, 8).fill(theme.colors.bg);
+    for (let i = 0; i < 3; i++) g.circle(x + 82 + i * 28, y - 90, 8).fill(theme.materials.water!);
+    g.rect(x - 70, y - 260, 10, 212).fill(COLORS.mast);
     // Order sign hangs from the mast.
     const sx = x - 65;
     const sy = SIGN_Y + bob;
     const lines = s?.ship?.order.lines ?? this.sailing?.lines ?? [];
     const signW = Math.max(220, lines.length * 130 + 30);
-    g.roundRect(sx - signW / 2, sy - 70, signW, 140, 16).fill(COLORS.sign).stroke({ color: COLORS.signEdge, width: 5 });
+    g.roundRect(sx - signW / 2, sy - 70, signW, 140, theme.shape.panel).fill(COLORS.sign);
     if (s?.ship) {
       lines.forEach((l, i) => {
         const cx = sx - ((lines.length - 1) * 130) / 2 + i * 130;
@@ -423,13 +426,13 @@ export class DockView {
           const px = cx + 34;
           const py = sy - 44 + k * 22;
           if (k < l.count - left) g.circle(px, py, 9).fill(COLORS.tick);
-          else g.circle(px, py, 9).fill("#5b3a1e");
+          else g.circle(px, py, 9).fill(COLORS.signPip);
         }
       });
       // Tide bar under the sign.
       const ship = s.ship;
       const p = ship.tide / ship.tideMax;
-      g.roundRect(sx - signW / 2, sy + 80, signW, 16, 8).fill({ color: "#000000", alpha: 0.3 });
+      g.roundRect(sx - signW / 2, sy + 80, signW, 16, 8).fill({ color: theme.colors.ink, alpha: 0.4 });
       g.roundRect(sx - signW / 2, sy + 80, Math.max(16, signW * p), 16, 8).fill(p < 0.3 ? COLORS.tideLow : COLORS.tide);
     } else if (happy) {
       // Big tick on a filled order as it sails.
@@ -440,11 +443,11 @@ export class DockView {
   }
 }
 
-/** Look of a crate code: the tier's colours, with the tea palette on cargo line 1. */
-function lookOf(code: number): { body: string; dark: string; size: number } {
+/** Look of a crate code: the tier's colours (fish or tea line) and size. */
+function lookOf(code: number): { body: string; dark: string; size: number } | undefined {
   const tier = tierOf(code);
-  const base = TIER[tier] ?? TIER[1]!;
-  return lineOf(code) === 1 ? { ...base, ...TEA[tier]! } : base;
+  const c = (lineOf(code) === 1 ? TEA : FISH)[tier];
+  return c ? { ...c, size: TIER[tier]! } : undefined;
 }
 
 /** One crate (a crate code: tier, plus 10 for tea), centred on (x, y), fitting in a `size` box. */
@@ -455,56 +458,59 @@ export function drawCrate(g: Graphics, code: number, x: number, y: number, size:
   if (!look) return;
   const s = size * look.size;
   const h = s / 2;
+  const pale = theme.colors.bg;
   g.ellipse(x, y + h * 0.95, h * 0.95, h * 0.18).fill({ color: "#000000", alpha: 0.18 * alpha });
   switch (tier) {
     case 1: {
       // Open crate with a fish poking out.
-      g.roundRect(x - h, y - h * 0.4, s, h * 1.4, 6).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 4, alpha });
-      g.ellipse(x - h * 0.1, y - h * 0.55, h * 0.6, h * 0.3).fill({ color: "#c9e8ff", alpha });
-      g.poly([x + h * 0.45, y - h * 0.55, x + h * 0.85, y - h * 0.85, x + h * 0.85, y - h * 0.25]).fill({ color: "#c9e8ff", alpha });
-      g.circle(x - h * 0.45, y - h * 0.6, h * 0.08).fill({ color: "#1b2a3a", alpha });
+      g.roundRect(x - h, y - h * 0.4, s, h * 1.4, objectRadius(theme, s, h * 1.4)).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 4, alpha });
+      g.ellipse(x - h * 0.1, y - h * 0.55, h * 0.6, h * 0.3).fill({ color: pale, alpha });
+      g.poly([x + h * 0.45, y - h * 0.55, x + h * 0.85, y - h * 0.85, x + h * 0.85, y - h * 0.25]).fill({ color: pale, alpha });
+      g.circle(x - h * 0.45, y - h * 0.6, h * 0.08).fill({ color: theme.colors.ink, alpha });
       g.rect(x - h, y + h * 0.2, s, 4).fill({ color: look.dark, alpha });
       break;
     }
     case 2: {
       // Barrel with hoops.
       g.roundRect(x - h * 0.8, y - h, h * 1.6, s, h * 0.5).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 4, alpha });
-      for (const k of [-0.55, 0.55]) g.rect(x - h * 0.8, y + h * k - 3, h * 1.6, 6).fill({ color: "#5a5a5a", alpha });
+      for (const k of [-0.55, 0.55]) g.rect(x - h * 0.8, y + h * k - 3, h * 1.6, 6).fill({ color: theme.colors.ink, alpha: 0.55 * alpha });
       g.ellipse(x, y - h * 0.95, h * 0.6, h * 0.14).fill({ color: look.dark, alpha });
       break;
     }
     case 3: {
       // Insulated crate with a snowflake.
-      g.roundRect(x - h, y - h, s, s, 10).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 5, alpha });
+      g.roundRect(x - h, y - h, s, s, objectRadius(theme, s, s)).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 5, alpha });
       for (let i = 0; i < 3; i++) {
         const a = (i * Math.PI) / 3;
         g.moveTo(x - Math.cos(a) * h * 0.55, y - Math.sin(a) * h * 0.55).lineTo(x + Math.cos(a) * h * 0.55, y + Math.sin(a) * h * 0.55);
       }
-      g.stroke({ color: "#ffffff", width: 6, cap: "round", alpha });
+      g.stroke({ color: theme.colors.onPrimary, width: 6, cap: "round", alpha });
       break;
     }
     case 4: {
       // Pallet stacked with boxes.
-      g.rect(x - h, y + h * 0.6, s, h * 0.35).fill({ color: "#8a5a32", alpha });
+      g.rect(x - h, y + h * 0.6, s, h * 0.35).fill({ color: COLORS.mast, alpha });
       for (const [bx, by] of [[-1, -0.2], [0, -0.2], [-0.5, -1]] as const) {
-        g.roundRect(x + bx * h, y + by * h, h, h * 0.8, 4).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 4, alpha });
+        g.roundRect(x + bx * h, y + by * h, h, h * 0.8, objectRadius(theme, h, h * 0.8)).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 4, alpha });
       }
       break;
     }
     case 5: {
       // Shipping container with ridges.
-      g.roundRect(x - h, y - h * 0.6, s, h * 1.25, 6).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 5, alpha });
+      g.roundRect(x - h, y - h * 0.6, s, h * 1.25, objectRadius(theme, s, h * 1.25)).fill({ color: look.body, alpha }).stroke({ color: look.dark, width: 5, alpha });
       for (let i = 1; i < 7; i++) g.rect(x - h + (s * i) / 7 - 2, y - h * 0.5, 4, h * 1.05).fill({ color: look.dark, alpha: 0.6 * alpha });
-      g.circle(x - h * 0.75, y - h * 0.4, 5).fill({ color: "#ffe066", alpha });
+      g.circle(x - h * 0.75, y - h * 0.4, 5).fill({ color: pale, alpha });
       break;
     }
   }
   // Tea crates carry a leaf, so the two cargo lines read without colour.
   if (tea) {
-    g.ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).fill({ color: "#ffffff", alpha: 0.95 * alpha }).ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).stroke({ color: look.dark, width: 2, alpha });
+    g.ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).fill({ color: theme.colors.onPrimary, alpha: 0.95 * alpha }).ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).stroke({ color: look.dark, width: 2, alpha });
   }
-  // Tier pips along the bottom so tiers read without colour (gold for tea, white for fish).
-  for (let i = 0; i < tier; i++) g.circle(x - (tier - 1) * 7 + i * 14, y + h * 0.95 + 12, 5).fill({ color: tea ? "#ffd84a" : "#ffffff", alpha: 0.9 * alpha });
+  // Tier pips along the bottom so tiers read without colour, on a dark pill so they show on any background.
+  const pw = (tier - 1) * 14 + 28;
+  g.roundRect(x - pw / 2, y + h * 0.95 + 4, pw, 16, 8).fill({ color: theme.colors.ink, alpha: 0.5 * alpha });
+  for (let i = 0; i < tier; i++) g.circle(x - (tier - 1) * 7 + i * 14, y + h * 0.95 + 12, 5).fill({ color: pale, alpha: 0.95 * alpha });
 }
 
 function mergeWord(tier: number): string {

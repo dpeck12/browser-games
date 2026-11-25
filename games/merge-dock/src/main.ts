@@ -1,6 +1,7 @@
-import { Game, GameAudio } from "@bg/core";
+import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import { theme } from "./theme";
 
 // Merge Dock. Plan: docs/games/merge-dock.md
 // Portals: CrazyGames, GameDistribution, itch.io (see docs/second-set.md).
@@ -16,7 +17,7 @@ if (import.meta.env.DEV) {
   if (day) startDay = Number(day) - 1;
 }
 
-const game = new Game({ id: "merge-dock", parent, background: "#8fd3f4", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+const game = new Game({ id: "merge-dock", parent, background: theme.colors.bg, orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
 
 // Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
 // GamePix names itself; every other portal gets a neutral line.
@@ -51,6 +52,7 @@ const portal = createPortal({
 // Load the portal SDK in parallel with the game; Play is enabled once it's ready.
 const portalReady = portal.init();
 await game.start();
+await loadThemeFonts(theme);
 await portalReady;
 // CrazyGames saves through its Data module; other portals keep localStorage.
 // Must be set before the scene loads progress.
