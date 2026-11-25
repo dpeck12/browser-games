@@ -25,7 +25,9 @@
     "dev:abyss-serpent": "npm run dev -w games/abyss-serpent",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "perf:bundle": "node scripts/bundle-size.mjs",
+    "test:frame-rates": "vitest run --config scripts/vitest.perf.config.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
