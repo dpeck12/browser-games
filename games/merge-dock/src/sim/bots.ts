@@ -1,6 +1,6 @@
 import { Rng, FixedStep } from "@bg/core";
-import { canDeliver, canMerge, deliver, filledCount, initialState, lastIndexWhere, merge, stepDay, SLOT_COUNT, TUNING, type DayState, type LossReason } from "./dock";
-import type { DayConfig } from "./types";
+import { canDeliver, canMerge, deliver, filledCount, initialState, lastIndexWhere, merge, stepDay, usableCount, SLOT_COUNT, TUNING, type DayState, type LossReason } from "./dock";
+import { NO_UPGRADES, type DayConfig, type Upgrades } from "./types";
 
 /**
  * Bot players for tuning days in tests. A bot makes one drag every
@@ -25,7 +25,8 @@ export const sensiblePolicy: Policy = (s) => {
     if (best >= 0) return { kind: "deliver", slot: best };
   }
   const maxNeed = ship ? lastIndexWhere(ship.needs, (n) => n > 0) : 0;
-  const crowded = filledCount(s) >= SLOT_COUNT - 4;
+  // Crowded: 4 or fewer free slots (of the ones that can hold crates).
+  const crowded = filledCount(s) >= usableCount(s) - 4;
   const limit = crowded ? TUNING.maxTier : Math.max(maxNeed, ship ? 0 : 3);
   for (let tier = 1; tier < limit; tier++) {
     const pair = findPair(s, tier);
@@ -65,8 +66,8 @@ export interface DayResult {
   minTideLeft: number;
 }
 
-export function simulateDay(day: DayConfig, policy: Policy, reaction: number, seed = 1, maxSeconds = 900): DayResult {
-  const s = initialState(day);
+export function simulateDay(day: DayConfig, policy: Policy, reaction: number, seed = 1, maxSeconds = 900, upgrades: Upgrades = NO_UPGRADES): DayResult {
+  const s = initialState(day, undefined, upgrades);
   const rng = new Rng(seed);
   const fixed = new FixedStep();
   let cooldown = reaction;

@@ -1,3 +1,19 @@
+/**
+ * Dock upgrades bought with coins, as levels. All zero is the base dock, which every day is tuned for.
+ *   slots  unlocks the two corner slots that are blocked at the start (0 to 2)
+ *   tide   each level gives every ship 10% more tide (0 to 3)
+ *   crane  merges one spare pair on its own every so often (0 to 3)
+ *   lucky  each level makes 5% more arriving crates tier 2 (0 to 3)
+ */
+export interface Upgrades {
+  slots: number;
+  tide: number;
+  crane: number;
+  lucky: number;
+}
+
+export const NO_UPGRADES: Upgrades = { slots: 0, tide: 0, crane: 0, lucky: 0 };
+
 /** One line on a ship's order sign: `count` crates of `tier`. */
 export interface OrderLine {
   tier: number;

@@ -1,0 +1,103 @@
+import type { Progress } from "./progress";
+import type { Upgrades } from "./sim/types";
+
+/**
+ * The dock upgrades, bought with coins. Each has levels priced on a curve; the
+ * base dock (all zero) is what every day is tuned for, so upgrades only ever
+ * make a day easier and never feel required. Prices are checked against the
+ * coins the bots earn in upgrades.test.ts.
+ */
+export type UpgradeId = keyof Upgrades;
+
+export interface UpgradeDef {
+  id: UpgradeId;
+  name: string;
+  /** What the next level does, per level number (1-based) as a short line. */
+  levels: Array<{ cost: number; text: string }>;
+}
+
+export const UPGRADES: readonly UpgradeDef[] = [
+  {
+    id: "slots",
+    name: "Bigger dock",
+    levels: [
+      { cost: 120, text: "Open a blocked corner slot" },
+      { cost: 320, text: "Open the last blocked slot" },
+    ],
+  },
+  {
+    id: "tide",
+    name: "Slower tide",
+    levels: [
+      { cost: 80, text: "Ships wait 10% longer" },
+      { cost: 200, text: "Ships wait 20% longer" },
+      { cost: 440, text: "Ships wait 30% longer" },
+    ],
+  },
+  {
+    id: "lucky",
+    name: "Lucky crates",
+    levels: [
+      { cost: 100, text: "5% more crates arrive a tier up" },
+      { cost: 240, text: "10% more crates arrive a tier up" },
+      { cost: 520, text: "15% more crates arrive a tier up" },
+    ],
+  },
+  {
+    id: "crane",
+    name: "Dock crane",
+    levels: [
+      { cost: 240, text: "Merges a spare pair every 16 s" },
+      { cost: 520, text: "Merges a spare pair every 11 s" },
+      { cost: 960, text: "Merges a spare pair every 7 s" },
+    ],
+  },
+];
+
+export function defOf(id: UpgradeId): UpgradeDef {
+  return UPGRADES.find((u) => u.id === id)!;
+}
+
+export const MAX_LEVELS = UPGRADES.reduce((n, u) => n + u.levels.length, 0);
+
+/** Coins left to spend: everything earned minus everything spent. */
+export function balance(p: Progress): number {
+  return p.coins - p.spent;
+}
+
+export function levelOf(p: Progress, id: UpgradeId): number {
+  return p.upgrades[id];
+}
+
+export function isMaxed(p: Progress, id: UpgradeId): boolean {
+  return p.upgrades[id] >= defOf(id).levels.length;
+}
+
+/** Cost of the next level, or null when maxed. */
+export function nextCost(p: Progress, id: UpgradeId): number | null {
+  return isMaxed(p, id) ? null : defOf(id).levels[p.upgrades[id]]!.cost;
+}
+
+export function canAfford(p: Progress, id: UpgradeId): boolean {
+  const c = nextCost(p, id);
+  return c !== null && balance(p) >= c;
+}
+
+/** Buys the next level if there is one and the coins cover it. Returns true if bought. */
+export function buyUpgrade(p: Progress, id: UpgradeId): boolean {
+  const c = nextCost(p, id);
+  if (c === null || balance(p) < c) return false;
+  p.spent += c;
+  p.upgrades[id]++;
+  return true;
+}
+
+/** True if any upgrade can be bought right now (drives the "Upgrades" badge). */
+export function anyAffordable(p: Progress): boolean {
+  return UPGRADES.some((u) => canAfford(p, u.id));
+}
+
+/** Total coins for every level of every upgrade. */
+export function totalCost(): number {
+  return UPGRADES.reduce((sum, u) => sum + u.levels.reduce((a, l) => a + l.cost, 0), 0);
+}

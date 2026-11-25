@@ -1,12 +1,17 @@
 import type { SafeStorage } from "@bg/core";
 import type { LossReason } from "./sim/dock";
+import { NO_UPGRADES, type Upgrades } from "./sim/types";
 
 /** Saved progress, through `game.storage` (CrazyGames' Data module there). Small: well under 1 MB. */
 export interface Progress {
   /** Index of the furthest day the player may play. */
   unlocked: number;
-  /** Coins earned in total (spent on dock upgrades after the prototype). */
+  /** Coins earned in total. Upgrades spend from it: balance = coins - spent. */
   coins: number;
+  /** Coins spent on dock upgrades in total. */
+  spent: number;
+  /** Dock upgrade levels bought. */
+  upgrades: Upgrades;
   /** Best coins in one go, by day id. */
   bestCoins: Record<string, number>;
   /** Times each day was started, by day id. */
@@ -25,10 +30,19 @@ export function loadProgress(storage: SafeStorage): Progress {
   return {
     unlocked: typeof p.unlocked === "number" ? p.unlocked : 0,
     coins: typeof p.coins === "number" ? p.coins : 0,
+    // Added with the dock upgrades: older saves have none.
+    spent: typeof p.spent === "number" ? p.spent : 0,
+    upgrades: validUpgrades(p.upgrades),
     bestCoins: p.bestCoins ?? {},
     plays: p.plays ?? {},
     losses: p.losses ?? {},
   };
+}
+
+function validUpgrades(u: unknown): Upgrades {
+  const x = (u ?? {}) as Partial<Upgrades>;
+  const level = (n: unknown, max: number): number => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, Math.floor(n))) : 0);
+  return { slots: level(x.slots, 2), tide: level(x.tide, 3), crane: level(x.crane, 3), lucky: level(x.lucky, 3) };
 }
 
 export function saveProgress(storage: SafeStorage, p: Progress): void {

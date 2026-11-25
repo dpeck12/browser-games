@@ -1,5 +1,5 @@
 import { Rng, hashSeed } from "@bg/core";
-import type { DayConfig, Order } from "./types";
+import { NO_UPGRADES, type DayConfig, type Order, type Upgrades } from "./types";
 
 /**
  * Merge Dock simulation: pure and deterministic, no PixiJS. The scene steps it
@@ -20,6 +20,14 @@ export const TUNING = {
   coinsPerUnit: 1,
   /** Bonus coins per whole second of tide left when an order is filled. */
   tideBonusPerSecond: 1,
+  /** Corner slots blocked on the base dock; the "slots" upgrade opens them in this order. */
+  baseBlocked: [3, 0] as readonly number[],
+  /** Extra tide per tide-upgrade level (fraction of the day's tide). */
+  tidePerLevel: 0.1,
+  /** Extra chance per lucky-upgrade level that an arriving crate is tier 2. */
+  luckyPerLevel: 0.05,
+  /** Seconds between crane merges at crane level 1, 2 and 3. */
+  craneInterval: [16, 11, 7] as readonly number[],
 } as const;
 
 export const SLOT_COUNT = TUNING.cols * TUNING.rows;
@@ -70,6 +78,11 @@ export interface DayState {
   /** Seconds until the next crate arrives. */
   arrivalTimer: number;
   coins: number;
+  upgrades: Upgrades;
+  /** Blocked slots (true = cannot hold a crate). */
+  blocked: boolean[];
+  /** Seconds until the crane next merges a pair (only with crane level 1+). */
+  craneTimer: number;
   /** Events since the view last drained them. */
   events: DockEvent[];
   rng: Rng;
@@ -116,7 +129,19 @@ export function generateOrders(day: DayConfig): Order[] {
   return orders;
 }
 
-export function initialState(day: DayConfig, orders: Order[] = generateOrders(day)): DayState {
+/** Which slots are blocked with the given upgrades: the first `slots` levels each open one corner. */
+export function blockedSlots(u: Upgrades): boolean[] {
+  const blocked = new Array<boolean>(SLOT_COUNT).fill(false);
+  TUNING.baseBlocked.slice(Math.min(u.slots, TUNING.baseBlocked.length)).forEach((i) => (blocked[i] = true));
+  return blocked;
+}
+
+/** Seconds between crane merges, or Infinity with no crane. */
+export function craneInterval(u: Upgrades): number {
+  return u.crane <= 0 ? Infinity : TUNING.craneInterval[Math.min(u.crane, TUNING.craneInterval.length) - 1]!;
+}
+
+export function initialState(day: DayConfig, orders: Order[] = generateOrders(day), upgrades: Upgrades = NO_UPGRADES): DayState {
   const rng = new Rng(daySeed(day));
   const slots = new Array<number>(SLOT_COUNT).fill(0);
   // Starting crates go in the middle of the dock so the first merge is obvious.
@@ -134,6 +159,9 @@ export function initialState(day: DayConfig, orders: Order[] = generateOrders(da
     shipTimer: TUNING.firstShipDelay,
     arrivalTimer: day.arrivalInterval,
     coins: 0,
+    upgrades,
+    blocked: blockedSlots(upgrades),
+    craneTimer: craneInterval(upgrades),
     events: [],
     rng,
   };
@@ -157,10 +185,17 @@ export function stepDay(s: DayState, dt: number): void {
     if (s.shipTimer <= 0) berth(s);
   }
 
+  // Crane: merges the lowest spare pair on its own, so it never decides what the player builds.
+  s.craneTimer -= dt;
+  if (s.craneTimer <= 0) {
+    s.craneTimer += craneInterval(s.upgrades);
+    craneMerge(s);
+  }
+
   s.arrivalTimer -= dt;
   if (s.arrivalTimer <= 0) {
     s.arrivalTimer += s.day.arrivalInterval;
-    const tier = s.rng.chance(s.day.tier2Chance) ? 2 : 1;
+    const tier = s.rng.chance(s.day.tier2Chance + TUNING.luckyPerLevel * s.upgrades.lucky) ? 2 : 1;
     const empty = emptySlots(s);
     if (empty.length === 0) {
       lose(s, "dock-full");
@@ -172,14 +207,20 @@ export function stepDay(s: DayState, dt: number): void {
   }
 }
 
+/** Slots that can hold a crate and are empty right now. */
 export function emptySlots(s: DayState): number[] {
   const out: number[] = [];
-  s.slots.forEach((t, i) => t === 0 && out.push(i));
+  s.slots.forEach((t, i) => t === 0 && !s.blocked[i] && out.push(i));
   return out;
 }
 
+/** Slots that can hold a crate at all (not blocked). */
+export function usableCount(s: DayState): number {
+  return s.blocked.filter((b) => !b).length;
+}
+
 export function filledCount(s: DayState): number {
-  return SLOT_COUNT - emptySlots(s).length;
+  return usableCount(s) - emptySlots(s).length;
 }
 
 export function canMerge(s: DayState, from: number, to: number): boolean {
@@ -199,7 +240,7 @@ export function merge(s: DayState, from: number, to: number): boolean {
 
 /** Drop a crate on an empty slot. */
 export function move(s: DayState, from: number, to: number): boolean {
-  if (s.status !== "playing" || from === to || !s.slots[from] || s.slots[to] !== 0) return false;
+  if (s.status !== "playing" || from === to || !s.slots[from] || s.slots[to] !== 0 || s.blocked[to]) return false;
   s.slots[to] = s.slots[from]!;
   s.slots[from] = 0;
   s.events.push({ type: "move", from, to });
@@ -239,7 +280,8 @@ function berth(s: DayState): void {
   const order = s.orders[s.shipsDone]!;
   const needs = new Array<number>(TUNING.maxTier + 1).fill(0);
   for (const l of order.lines) needs[l.tier]! += l.count;
-  s.ship = { index: s.shipsDone, order, needs, tide: s.day.tideSeconds, tideMax: s.day.tideSeconds };
+  const tide = s.day.tideSeconds * (1 + TUNING.tidePerLevel * s.upgrades.tide);
+  s.ship = { index: s.shipsDone, order, needs, tide, tideMax: tide };
   s.events.push({ type: "ship-arrive" });
 }
 
@@ -247,6 +289,19 @@ function lose(s: DayState, reason: LossReason): void {
   s.status = "lost";
   s.lossReason = reason;
   s.events.push({ type: "lost", reason });
+}
+
+/** Merges the lowest-tier pair on the dock (below the top tier). Returns true if it merged. */
+export function craneMerge(s: DayState): boolean {
+  for (let tier = 1; tier < TUNING.maxTier; tier++) {
+    let first = -1;
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      if (s.slots[i] !== tier) continue;
+      if (first < 0) first = i;
+      else return merge(s, first, i);
+    }
+  }
+  return false;
 }
 
 /** Last index whose item passes `test`, or -1 (Array.findLastIndex is ES2023). */

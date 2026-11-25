@@ -1,10 +1,11 @@
-import { FixedStep, MuteButton, Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { FixedStep, MuteButton, Scene, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { shouldOfferReward, shouldShowMidgame } from "./ad-flow";
 import { DAYS } from "./days";
 import { addBonusCoins, loadProgress, recordLoss, recordPlay, recordWin, saveProgress, type Progress } from "./progress";
 import { DockView, inShipZone, slotAt } from "./render";
+import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
 import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
 
 /**
@@ -13,9 +14,10 @@ import { deliver, initialState, merge, move, stepDay, type DayState } from "./si
  * playing   simulation running; drags merge, move and deliver crates
  * paused    paused overlay, tap to resume
  * dayEnd    day won or lost; on a win the reward offer comes first, then Next day
+ * upgrades  the dock upgrade shop (from the title or a day-end screen); coins only, no ads
  * busy      waiting on an ad; ignores input
  */
-type Mode = "title" | "ready" | "playing" | "paused" | "dayEnd" | "busy";
+type Mode = "title" | "ready" | "playing" | "paused" | "dayEnd" | "upgrades" | "busy";
 
 const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
 const W = 1280;
@@ -78,6 +80,20 @@ export class PlayScene extends Scene {
   private readonly secondary: Button;
   private readonly prevDay: Button;
   private readonly nextDay: Button;
+  /** The upgrade shop: a full-screen layer above the overlay. */
+  private readonly shop = new Container();
+  private readonly shopTitle = new Text({ text: "Dock upgrades", style: style(60, { stroke: { color: "#3a2410", width: 7 } }) });
+  private readonly shopCoins = new Text({ text: "", style: style(34, { fill: "#ffe066", stroke: { color: "#3a2410", width: 5 } }) });
+  private readonly shopRows = UPGRADES.map(() => ({
+    name: new Text({ text: "", style: style(36, { stroke: { color: "#3a2410", width: 5 } }) }),
+    desc: new Text({ text: "", style: style(24, { fontWeight: "500", fill: "#fff6e0" }) }),
+    pips: new Graphics(),
+  }));
+  private readonly buyButtons: Button[];
+  private readonly shopBack: Button;
+  private readonly upgradesButton: Button;
+  /** Where the shop was opened from, so Back returns there. */
+  private shopFrom: "title" | "dayEnd" = "title";
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -97,9 +113,12 @@ export class PlayScene extends Scene {
     this.secondary = makeButton("", 400, 70, "#2b8fc4");
     this.prevDay = makeButton("<", 70, 70, "#8a5a32");
     this.nextDay = makeButton(">", 70, 70, "#8a5a32");
+    this.upgradesButton = makeButton("Upgrades", 360, 84, "#c98a2b");
+    this.buyButtons = UPGRADES.map(() => makeButton("", 320, 88, "#3fbf6a"));
+    this.shopBack = makeButton("Back", 260, 88, "#8a5a32");
     this.buildHud();
     // Mute sits above the overlay so it works on the title, pause and day-end screens.
-    this.root.addChild(this.view.root, this.hud, this.overlay, this.mute.root);
+    this.root.addChild(this.view.root, this.hud, this.overlay, this.shop, this.mute.root);
   }
 
   override enter(): void {
@@ -116,6 +135,21 @@ export class PlayScene extends Scene {
   markReady(): void {
     this.sdkReady = true;
     if (this.mode === "title") this.showTitle();
+  }
+
+  override tapTargets(): TapTarget[] {
+    const out: TapTarget[] = [];
+    const add = (b: Button): void => void out.push({ ...b.rect, label: b.label.text });
+    if (this.hud.visible && this.mode === "playing") out.push({ ...this.pauseRect, label: "pause" });
+    if (this.mode === "title") {
+      add(this.primary);
+      if (this.prevDay.root.visible) add(this.prevDay);
+      if (this.nextDay.root.visible) add(this.nextDay);
+    } else if (this.mode === "dayEnd") {
+      add(this.primary);
+      if (this.rewardStage && this.secondary.root.visible) add(this.secondary);
+    }
+    return out;
   }
 
   update(dt: number): void {
@@ -142,6 +176,7 @@ export class PlayScene extends Scene {
         if (hit(this.primary.rect, p)) void this.play();
         else if (this.prevDay.root.visible && hit(this.prevDay.rect, p)) this.pickDay(-1);
         else if (this.nextDay.root.visible && hit(this.nextDay.rect, p)) this.pickDay(1);
+        else if (this.upgradesButton.root.visible && hit(this.upgradesButton.rect, p)) this.openShop("title");
         break;
 
       case "ready":
@@ -169,6 +204,12 @@ export class PlayScene extends Scene {
           if (hit(this.primary.rect, p)) this.showNextStage();
           else if (this.secondary.root.visible && hit(this.secondary.rect, p)) void this.claimReward();
         } else if (hit(this.primary.rect, p)) void this.continueAfterDay();
+        else if (this.secondary.root.visible && hit(this.secondary.rect, p)) this.openShop("dayEnd");
+        break;
+
+      case "upgrades":
+        if (input.wasPressed("Escape") || (input.pressed && !this.pressOnMute && hit(this.shopBack.rect, p))) this.closeShop();
+        else if (input.pressed && !this.pressOnMute) this.tapShop(p);
         break;
 
       case "busy":
@@ -231,7 +272,7 @@ export class PlayScene extends Scene {
 
   private loadDay(index: number): void {
     this.dayIndex = clampDay(index);
-    this.state = initialState(DAYS[this.dayIndex]!);
+    this.state = initialState(DAYS[this.dayIndex]!, undefined, this.progress.upgrades);
     this.view.reset();
     this.fixed.reset();
   }
@@ -252,6 +293,7 @@ export class PlayScene extends Scene {
     this.nextDay.root.visible = this.dayIndex < this.progress.unlocked;
     this.setButton(this.prevDay, "<", W / 2 - 300, H * 0.72);
     this.setButton(this.nextDay, ">", W / 2 + 300, H * 0.72);
+    this.setButton(this.upgradesButton, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", W / 2, H * 0.87);
   }
 
   private async play(): Promise<void> {
@@ -312,7 +354,6 @@ export class PlayScene extends Scene {
         this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.66, this.portal.hasAds);
         this.setButton(this.primary, "No thanks", W / 2, H * 0.82);
       } else {
-        this.secondary.root.visible = false;
         this.showNextStage();
       }
     } else {
@@ -325,10 +366,10 @@ export class PlayScene extends Scene {
       );
       this.rewardStage = false;
       this.setButton(this.primary, "Try again", W / 2, H * 0.7);
-      this.secondary.root.visible = false;
+      this.showSpendButton();
     }
     this.overlayBody.y = H * 0.44;
-    this.prevDay.root.visible = this.nextDay.root.visible = false;
+    this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = false;
     saveProgress(this.game.storage, this.progress);
     this.mode = "dayEnd";
   }
@@ -336,9 +377,14 @@ export class PlayScene extends Scene {
   /** Leave the reward offer: show the Next day button alone. */
   private showNextStage(): void {
     this.rewardStage = false;
-    this.secondary.root.visible = false;
     const last = this.dayIndex === DAYS.length - 1;
     this.setButton(this.primary, last ? "Play day 1" : "Next day", W / 2, H * 0.7);
+    this.showSpendButton();
+  }
+
+  /** The Upgrades button on day-end screens, with a badge when something can be bought. */
+  private showSpendButton(): void {
+    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", W / 2, H * 0.84);
   }
 
   private async continueAfterDay(): Promise<void> {
@@ -385,7 +431,7 @@ export class PlayScene extends Scene {
     this.portal.gameplayStop();
     this.showOverlay("Paused", `Day ${this.dayIndex + 1} · ${DAYS[this.dayIndex]!.name}\n\nTap to resume`);
     this.overlayBody.y = H * 0.55;
-    this.primary.root.visible = this.secondary.root.visible = this.prevDay.root.visible = this.nextDay.root.visible = false;
+    this.primary.root.visible = this.secondary.root.visible = this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = false;
   }
 
   private resume(): void {
@@ -421,8 +467,81 @@ export class PlayScene extends Scene {
     this.overlayBody.anchor.set(0.5);
     this.overlayBody.position.set(W / 2, H * 0.44);
     this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody);
-    for (const btn of [this.primary, this.secondary, this.prevDay, this.nextDay]) this.overlay.addChild(btn.root);
+    for (const btn of [this.primary, this.secondary, this.prevDay, this.nextDay, this.upgradesButton]) this.overlay.addChild(btn.root);
     this.overlay.visible = false;
+    this.upgradesButton.root.visible = false;
+
+    // Upgrade shop layer.
+    const shopDim = new Graphics().rect(0, 0, W, H).fill({ color: "#10283a", alpha: 0.94 });
+    this.shopTitle.anchor.set(0.5);
+    this.shopTitle.position.set(W / 2, 66);
+    this.shopCoins.anchor.set(1, 0.5);
+    this.shopCoins.position.set(W - 200, 66);
+    this.shop.addChild(shopDim, this.shopTitle, this.shopCoins);
+    this.shopRows.forEach((r, i) => {
+      r.name.position.set(120, 140 + i * 118);
+      r.desc.position.set(120, 140 + i * 118 + 46);
+      this.shop.addChild(r.name, r.desc, r.pips);
+      this.setButton(this.buyButtons[i]!, "", W - 120 - 160, 140 + i * 118 + 36);
+      this.shop.addChild(this.buyButtons[i]!.root);
+    });
+    this.setButton(this.shopBack, "Back", W / 2, H - 62);
+    this.shop.addChild(this.shopBack.root);
+    this.shop.visible = false;
+  }
+
+  // --- upgrade shop -----------------------------------------------------
+
+  private openShop(from: "title" | "dayEnd"): void {
+    this.shopFrom = from;
+    this.shop.visible = true;
+    this.mode = "upgrades";
+    this.refreshShop();
+  }
+
+  private closeShop(): void {
+    this.shop.visible = false;
+    if (this.shopFrom === "title") {
+      // Reload the day so the dock shows the new upgrades behind the title.
+      this.loadDay(this.dayIndex);
+      this.showTitle();
+    } else {
+      this.mode = "dayEnd";
+      this.showSpendButton();
+    }
+  }
+
+  private tapShop(p: { x: number; y: number }): void {
+    const i = this.buyButtons.findIndex((b) => hit(b.rect, p));
+    if (i < 0) return;
+    const id = UPGRADES[i]!.id;
+    if (buyUpgrade(this.progress, id)) {
+      saveProgress(this.game.storage, this.progress);
+      this.sfx("merge", "coin", 0.7);
+    } else if (!isMaxed(this.progress, id)) this.audio.play("lose");
+    this.refreshShop();
+  }
+
+  private refreshShop(): void {
+    const p = this.progress;
+    this.shopCoins.text = `${balance(p)} coins`;
+    UPGRADES.forEach((u, i) => {
+      const row = this.shopRows[i]!;
+      const level = levelOf(p, u.id as UpgradeId);
+      const maxed = isMaxed(p, u.id as UpgradeId);
+      row.name.text = u.name;
+      row.desc.text = maxed ? `${u.levels[u.levels.length - 1]!.text}  (max)` : u.levels[level]!.text;
+      // Level pips next to the name.
+      const g = row.pips.clear();
+      u.levels.forEach((_, k) => g.circle(row.name.x + 330 + k * 34, row.name.y + 22, 11).fill(k < level ? "#ffe066" : "#000000").stroke({ color: "#ffe066", width: 3, alpha: k < level ? 1 : 0.5 }));
+      const b = this.buyButtons[i]!;
+      const cost = nextCost(p, u.id as UpgradeId);
+      const afford = canAfford(p, u.id as UpgradeId);
+      b.color = maxed ? "#5d5d5d" : afford ? "#3fbf6a" : "#8a5a32";
+      b.label.text = maxed ? "Maxed" : `Buy · ${cost}`;
+      b.root.alpha = maxed ? 0.6 : afford ? 1 : 0.7;
+      drawButton(b);
+    });
   }
 
   private showOverlay(title: string, body: string): void {

@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from "pixi.js";
-import { SLOT_COUNT, TUNING, type DayState, type DockEvent } from "./sim/dock";
+import { SLOT_COUNT, TUNING, emptySlots, type DayState, type DockEvent } from "./sim/dock";
 
 /** Dock layout on the 1280x720 design stage. */
 export const SLOT = 150;
@@ -333,6 +333,19 @@ export class DockView {
   private drawSlots(g: Graphics, s: DayState): void {
     for (let i = 0; i < SLOT_COUNT; i++) {
       const c = slotCenter(i);
+      if (s.blocked[i]) {
+        // Not yet built: a dark, hatched plank with a padlock. The "Bigger dock" upgrade opens it.
+        g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, 18).fill({ color: "#1a1008", alpha: 0.55 }).stroke({ color: COLORS.slotEdge, width: 3, alpha: 0.35 });
+        for (let k = -2; k <= 2; k++) {
+          const o = k * 38;
+          g.moveTo(c.x - SLOT / 2 + 14 + Math.max(0, o), c.y - SLOT / 2 + 14 + Math.max(0, -o))
+            .lineTo(c.x + SLOT / 2 - 14 + Math.min(0, o), c.y + SLOT / 2 - 14 + Math.min(0, -o))
+            .stroke({ color: "#000000", width: 3, alpha: 0.18 });
+        }
+        g.roundRect(c.x - 18, c.y - 4, 36, 28, 5).fill({ color: "#d9c9a8", alpha: 0.8 });
+        g.arc(c.x, c.y - 4, 11, Math.PI, 0).stroke({ color: "#d9c9a8", width: 5, alpha: 0.8 });
+        continue;
+      }
       g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, 18)
         .fill({ color: COLORS.slot, alpha: 0.75 })
         .stroke({ color: COLORS.slotEdge, width: 3, alpha: 0.6 });
@@ -343,7 +356,7 @@ export class DockView {
     const y = DOCK_Y - 40;
     const w = TUNING.cols * (SLOT + SLOT_GAP) - SLOT_GAP;
     g.roundRect(x, y, w, 14, 7).fill({ color: "#000000", alpha: 0.25 });
-    const free = s.slots.filter((t) => t === 0).length;
+    const free = emptySlots(s).length;
     g.roundRect(x, y, Math.max(14, w * p), 14, 7).fill(free <= 2 ? COLORS.tideLow : "#ffe066");
   }
 

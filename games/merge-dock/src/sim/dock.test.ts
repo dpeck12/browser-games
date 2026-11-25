@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canDeliver, deliver, generateOrders, initialState, merge, move, SLOT_COUNT, stepDay, TUNING, type DayState } from "./dock";
+import { canDeliver, deliver, generateOrders, initialState, merge, move, SLOT_COUNT, stepDay, TUNING, type DayState, emptySlots } from "./dock";
 import type { DayConfig } from "./types";
 
 const DAY: DayConfig = {
@@ -50,7 +50,7 @@ describe("dock", () => {
     const s = initialState(DAY);
     const [a, b] = slotsWith(s, 1);
     expect(move(s, a!, b!)).toBe(false);
-    const empty = s.slots.indexOf(0);
+    const empty = emptySlots(s)[0]!; // not slots.indexOf(0): the base dock blocks two corner slots
     expect(move(s, a!, empty)).toBe(true);
     expect(s.slots[empty]).toBe(1);
   });
