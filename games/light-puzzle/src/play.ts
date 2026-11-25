@@ -1,9 +1,11 @@
 ﻿import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
+import { dailyLevel, dayKey, liveStreak, recordDaily } from "./daily";
 import { LEVELS } from "./levels";
 import { hasSeenHint, loadProgress, markHintSeen, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
 import { BoardView, COLOR_HEX } from "./render";
+import { maxStars, nextGate, starsFor, totalStars, worldOpen } from "./stars";
 import { TUNING, applyMove, initialBoard, isLegal, pieceAt, trace } from "./sim/board";
 import { solve } from "./sim/solver";
 import type { Board, Level, Move, TraceResult } from "./sim/types";
@@ -37,6 +39,8 @@ export class PlayScene extends Scene {
   private mode: Mode = "title";
   private level!: Level;
   private levelIndex = 0;
+  /** Date key (YYYY-MM-DD) while the daily puzzle is open, else null. */
+  private daily: string | null = null;
   private board: Board = [];
   private history: Board[] = [];
   private tr!: TraceResult;
@@ -79,6 +83,10 @@ export class PlayScene extends Scene {
   private readonly selectBack = new Button("", 64, 64, "#2a4a6e", "back");
   private readonly levelButtons: Button[] = LEVELS.map((_, i) => new Button(String(i + 1), 100, 92, "#2a4a6e", "none", 36));
   private readonly levelMarks = new Graphics();
+  private readonly dailyButton = new Button("Daily", 200, 88, "#6b4fa0", "none", 34);
+  private readonly dailyText = new Text({ text: "", style: style(22, { fill: "#d9c8ff", fontWeight: "500" }) });
+  private readonly starsText = new Text({ text: "", style: style(26, { fill: "#ffd166", fontWeight: "600" }) });
+  private readonly gateText = new Text({ text: "", style: style(24, { fill: "#b8d8ee", fontWeight: "500" }) });
 
   private readonly levelText = new Text({ text: "", style: style(30) });
   private readonly movesText = new Text({ text: "", style: style(24, { fill: "#b8d8ee", fontWeight: "500" }) });
@@ -108,6 +116,7 @@ export class PlayScene extends Scene {
   }, 24);
 
   private readonly overlayDim = new Graphics();
+  private readonly overlayStars = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: style(72) });
   private readonly overlayBody = new Text({ text: "", style: style(32, { fontWeight: "500", align: "center" }) });
   private readonly overlayPrompt = new Text({ text: "", style: style(36, { fill: "#7ee0ff" }) });
@@ -184,6 +193,7 @@ export class PlayScene extends Scene {
       case "select":
         if (!tap) break;
         if (this.selectBack.hit(p)) this.showTitle();
+        else if (this.dailyButton.hit(p)) this.openDaily();
         else {
           const i = this.levelButtons.findIndex((b) => b.hit(p));
           // Picking a level is the tap that starts play; gameplayStart comes with the first move.
@@ -339,7 +349,7 @@ export class PlayScene extends Scene {
     if (granted) {
       this.hint = solve(this.level, this.board).path[0];
       this.hintTimer = TUNING.hintSeconds;
-      recordHint(this.progress, this.level.id);
+      if (!this.daily) recordHint(this.progress, this.level.id);
       saveProgress(this.game.storage, this.progress);
     }
     // A rewarded ad that paid out really played and needs the tap to resume; otherwise carry straight on.
@@ -362,6 +372,7 @@ export class PlayScene extends Scene {
 
   /** Load a level. `gate` shows "Tap to start" first (used only after an ad actually played: browsers need a tap to resume audio). */
   private openLevel(index: number, gate: boolean): void {
+    this.daily = null;
     this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, Math.floor(index)));
     this.level = LEVELS[this.levelIndex]!;
     this.board = initialBoard(this.level);
@@ -387,6 +398,25 @@ export class PlayScene extends Scene {
       this.overlay.visible = false;
       this.mode = "playing";
     }
+  }
+
+  /** Today's daily puzzle (local date). The same level for everyone that day. */
+  private openDaily(): void {
+    const key = dayKey(new Date());
+    this.openLevel(0, false); // sets up layers and per-level state; then swap in the daily level
+    this.daily = key;
+    this.levelIndex = -1;
+    this.level = dailyLevel(key);
+    this.board = initialBoard(this.level);
+    this.tr = trace(this.level, this.board);
+    this.layoutBoard();
+    this.goalCard.visible = false;
+    this.looseCard.visible = false;
+    this.tipText.visible = false;
+    // openLevel(0) counted an attempt against level 1; daily attempts are not tracked (that would add a save entry per day).
+    const first = LEVELS[0]!.id;
+    this.progress.attempts[first] = Math.max(0, (this.progress.attempts[first] ?? 1) - 1);
+    saveProgress(this.game.storage, this.progress);
   }
 
   private showReady(prompt: string): void {
@@ -437,9 +467,10 @@ export class PlayScene extends Scene {
 
   private showComplete(): void {
     const moves = this.history.length;
-    const prevBest = this.progress.best[this.level.id];
-    recordSolve(this.progress, this.level.id, moves, this.levelIndex, LEVELS.length);
-    recordTime(this.progress, this.level.id, this.levelTime);
+    const prevBest = this.daily ? this.progress.dailyDone[this.daily] : this.progress.best[this.level.id];
+    if (this.daily) recordDaily(this.progress, this.daily, moves);
+    else recordSolve(this.progress, this.level.id, moves, this.levelIndex, LEVELS.length);
+    if (!this.daily) recordTime(this.progress, this.level.id, this.levelTime);
     this.levelTime = 0;
     if (this.levelIndex === 0) markHintSeen(this.progress, "goal");
     saveProgress(this.game.storage, this.progress);
@@ -450,8 +481,17 @@ export class PlayScene extends Scene {
     let body = `Solved in ${moves} move${moves === 1 ? "" : "s"}`;
     body += perfect ? "\nThe fewest possible!" : `\nCan you do it in ${par}?`;
     if (prevBest !== undefined && moves < prevBest) body += "\nNew best";
-    const last = this.levelIndex === LEVELS.length - 1;
-    this.showOverlay(last ? "All lit!" : "Lit!", body, "", true);
+    const last = this.daily !== null || this.levelIndex === LEVELS.length - 1;
+    const stars = starsFor(moves, par);
+    if (this.daily) {
+      const streak = liveStreak(this.progress, this.daily);
+      body += `\nDaily streak: ${streak} day${streak === 1 ? "" : "s"}`;
+    } else {
+      const gained = stars - starsFor(prevBest, par);
+      if (gained > 0) body += `\n+${gained} star${gained === 1 ? "" : "s"}`;
+    }
+    this.showOverlay(this.daily ? "Daily done!" : last ? "All lit!" : "Lit!", body, "", true);
+    this.drawOverlayStars(stars);
     this.primaryButton.setText(last ? "Levels" : "Next");
     this.secondaryButton.setText(last ? "Replay" : "Levels");
     this.overlayDim.alpha = 1;
@@ -459,13 +499,16 @@ export class PlayScene extends Scene {
   }
 
   private async afterComplete(primary: boolean): Promise<void> {
-    const last = this.levelIndex === LEVELS.length - 1;
+    const last = this.daily !== null || this.levelIndex === LEVELS.length - 1;
+    const wasDaily = this.daily !== null;
     this.mode = "busy";
     this.overlay.visible = false;
     // Natural break between levels: the only place for a mid-roll.
     const gate = await this.portal.commercialBreak();
     const toSelect = last ? primary : !primary;
     if (toSelect) this.showSelect();
+    else if (wasDaily) this.openDaily();
+    else if (!last && !worldOpen(this.progress, LEVELS, this.levelIndex + 1)) this.showSelect(); // next world still closed: show what it needs
     else this.openLevel(last ? this.levelIndex : this.levelIndex + 1, gate);
   }
 
@@ -489,7 +532,7 @@ export class PlayScene extends Scene {
   private async toMenuWithBreak(): Promise<void> {
     this.mode = "busy";
     this.overlay.visible = false;
-    recordTime(this.progress, this.level.id, this.levelTime);
+    if (!this.daily) recordTime(this.progress, this.level.id, this.levelTime);
     this.levelTime = 0;
     saveProgress(this.game.storage, this.progress);
     await this.portal.commercialBreak();
@@ -560,7 +603,19 @@ export class PlayScene extends Scene {
     this.titleLayer.addChild(this.titleArt, this.titleText, this.titleTag, this.playButton.root);
 
     this.selectTitle.anchor.set(0.5, 0);
-    this.selectLayer.addChild(this.selectTitle, this.selectBack.root, ...this.levelButtons.map((b) => b.root), this.levelMarks);
+    this.starsText.anchor.set(0.5, 0);
+    this.gateText.anchor.set(0.5, 0);
+    this.dailyText.anchor.set(0.5, 0);
+    this.selectLayer.addChild(
+      this.selectTitle,
+      this.selectBack.root,
+      ...this.levelButtons.map((b) => b.root),
+      this.levelMarks,
+      this.dailyButton.root,
+      this.dailyText,
+      this.starsText,
+      this.gateText,
+    );
 
     this.tipText.anchor.set(0.5);
     this.hintButton.setVideoIcon(this.portal.hasAds);
@@ -583,7 +638,7 @@ export class PlayScene extends Scene {
     this.restartCaption.anchor.set(0.5, 0);
 
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root);
+    this.overlay.addChild(this.overlayDim, this.overlayStars, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root);
     this.overlay.visible = false;
     this.selectLayer.visible = false;
     this.playLayer.visible = false;
@@ -600,6 +655,11 @@ export class PlayScene extends Scene {
 
     this.selectTitle.position.set(w / 2, 36);
     this.selectBack.place(24, 24);
+    // Daily sits left of the mute button (mute is at w - 104); the title is centred, so the two do not overlap.
+    this.dailyButton.place(w - 104 - 16 - 200, 12);
+    this.dailyText.position.set(w - 104 - 16 - 100, 104);
+    this.starsText.position.set(w / 2, 92);
+    this.gateText.position.set(w / 2, 114);
     const cols = 10; // 40 levels fit as 10 x 4 under the 720 px stage height
     const bw = 100;
     const bh = 92;
@@ -643,31 +703,45 @@ export class PlayScene extends Scene {
     this.overlayTitle.text = title;
     this.overlayBody.text = body;
     this.overlayPrompt.text = prompt;
+    this.overlayStars.clear();
     this.primaryButton.visible = buttons;
     this.secondaryButton.visible = buttons;
     this.overlay.visible = true;
+  }
+
+  /** Three stars under the title: gold for earned, dim for not. */
+  private drawOverlayStars(earned: number): void {
+    const g = this.overlayStars.clear();
+    const cx = this.game.viewWidth / 2;
+    const cy = this.game.designHeight * 0.36;
+    for (let i = 0; i < 3; i++) drawStar(g, cx + (i - 1) * 84, cy, 30, i < earned ? "#ffd166" : "#2a3a4c");
   }
 
   private refreshSelect(): void {
     const g = this.levelMarks.clear();
     this.levelButtons.forEach((b, i) => {
       const id = LEVELS[i]!.id;
-      b.enabled = i <= this.progress.unlocked;
+      const open = worldOpen(this.progress, LEVELS, i);
+      b.enabled = i <= this.progress.unlocked && open;
       b.draw();
       const best = this.progress.best[id];
       if (best !== undefined) {
-        // Solved: a small lit lantern; gold ring if solved in the fewest moves.
-        const cx = b.x + b.w - 20;
-        const cy = b.y + 20;
-        g.circle(cx, cy, 10).fill(COLOR_HEX[7]!);
-        if (best <= LEVELS[i]!.par) g.circle(cx, cy, 14).stroke({ color: "#ffd166", width: 3 });
+        // Three small stars along the bottom of the button.
+        const earned = starsFor(best, LEVELS[i]!.par);
+        for (let k = 0; k < 3; k++) drawStar(g, b.x + b.w / 2 + (k - 1) * 24, b.y + b.h - 16, 9, k < earned ? "#ffd166" : "#1b2a3a");
       }
-      if (i === this.progress.unlocked) g.roundRect(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 18).stroke({ color: "#7ee0ff", width: 4 });
+      if (i === this.progress.unlocked && open) g.roundRect(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 18).stroke({ color: "#7ee0ff", width: 4 });
     });
+    this.starsText.text = `Stars ${totalStars(this.progress, LEVELS)} / ${maxStars(LEVELS)}`;
+    const gate = nextGate(this.progress, LEVELS);
+    this.gateText.text = gate ? `World ${gate.world} opens at ${gate.stars} stars` : "All worlds open";
+    const today = dayKey(new Date());
+    const streak = liveStreak(this.progress, today);
+    this.dailyText.text = this.progress.dailyDone[today] !== undefined ? `Done today · ${streak} day streak` : streak > 0 ? `${streak} day streak` : "New puzzle every day";
   }
 
   private drawPlay(dt: number): void {
-    const name = `${this.levelIndex + 1}/${LEVELS.length} ·${this.level.name}`;
+    const name = this.daily ? `Daily puzzle · ${this.daily}` : `${this.levelIndex + 1}/${LEVELS.length} ·${this.level.name}`;
     if (this.levelText.text !== name) this.levelText.text = name;
     const moves = `Moves ${this.history.length}`;
     if (this.movesText.text !== moves) this.movesText.text = moves;
@@ -713,4 +787,14 @@ export class PlayScene extends Scene {
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
     g.circle(cx, cy, 34 + pulse * 4).fill({ color: "#ffffff", alpha: 0.25 }).circle(cx, cy, 24).fill("#ffffff");
   }
+}
+
+function drawStar(g: Graphics, cx: number, cy: number, r: number, fill: string): void {
+  const pts: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    pts.push(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+  }
+  g.poly(pts).fill(fill);
 }

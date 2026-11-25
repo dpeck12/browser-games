@@ -19,6 +19,9 @@ describe("progress", () => {
       hints: { a: 1 },
       seconds: { a: 12 },
       seenHints: [],
+      dailyDone: {},
+      dailyStreak: 0,
+      dailyLast: "",
     });
   });
 

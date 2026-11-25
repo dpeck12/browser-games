@@ -18,6 +18,12 @@ export interface Progress {
   seconds: Record<string, number>;
   /** On-screen hints the player has dismissed or used ("goal", "undo", "restart", "loose"); never shown again. */
   seenHints: string[];
+  /** Daily puzzle: fewest moves by date (YYYY-MM-DD), newest 30 days only. */
+  dailyDone: Record<string, number>;
+  /** Consecutive days solved, as of `dailyLast`. */
+  dailyStreak: number;
+  /** Date of the most recent daily solve, or "". */
+  dailyLast: string;
 }
 
 const KEY = "progress-v1";
@@ -31,6 +37,10 @@ export function loadProgress(storage: SafeStorage): Progress {
     hints: p.hints ?? {},
     seconds: p.seconds ?? {},
     seenHints: Array.isArray(p.seenHints) ? p.seenHints.filter((h) => typeof h === "string") : [],
+    // Added with the daily puzzle: older saves have none of these.
+    dailyDone: p.dailyDone ?? {},
+    dailyStreak: typeof p.dailyStreak === "number" ? p.dailyStreak : 0,
+    dailyLast: typeof p.dailyLast === "string" ? p.dailyLast : "",
   };
 }
 
