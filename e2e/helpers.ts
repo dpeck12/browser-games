@@ -25,7 +25,13 @@ export interface OpenedGame {
  * render with software WebGL in headless Chromium; tests that shared one
  * browser (one GPU process) starved each other and timed out.
  */
-export async function openGame(browserType: BrowserType, folder: string, device: Device, query = ""): Promise<OpenedGame> {
+export async function openGame(
+  browserType: BrowserType,
+  folder: string,
+  device: Device,
+  query = "",
+  opts: { path?: string; viewport?: { width: number; height: number } } = {},
+): Promise<OpenedGame> {
   // Locally on Windows, use the real GPU for WebGL: software rendering was 6x
   // slower and made heavy games time out when run in parallel. CI has no GPU, so
   // it uses software rendering. Force with DISPLAY_TEST_GPU=1, disable with 0.
@@ -38,7 +44,7 @@ export async function openGame(browserType: BrowserType, folder: string, device:
       : [];
   const browser = await browserType.launch({ args: gpuArgs });
   const context = await browser.newContext({
-    viewport: { width: device.width, height: device.height },
+    viewport: opts.viewport ?? { width: device.width, height: device.height },
     // Layout does not change above 2x, but software-rendered WebGL gets much slower.
     deviceScaleFactor: Math.min(device.dpr, 2),
     hasTouch: device.touch,
@@ -60,7 +66,7 @@ export async function openGame(browserType: BrowserType, folder: string, device:
   page.on("response", (r) => {
     if (r.status() >= 400 && !/favicon/i.test(r.url())) errors.push(`http ${r.status()}: ${r.url()}`);
   });
-  await page.goto(`${baseURL}/${folder}/${query}`, { waitUntil: "load" });
+  await page.goto(`${baseURL}${opts.path ?? `/${folder}/${query}`}`, { waitUntil: "load" });
   return {
     context,
     page,
@@ -81,7 +87,10 @@ export interface CanvasInfo {
   scrollOverflowY: number;
 }
 
-export async function canvasInfo(page: Page): Promise<CanvasInfo> {
+/** Anything that can run code in a page or in one of its frames. */
+export type Runner = { evaluate: Page["evaluate"] };
+
+export async function canvasInfo(page: Runner): Promise<CanvasInfo> {
   return page.evaluate(() => {
     const canvases = Array.from(document.querySelectorAll("canvas"));
     const visible = canvases.filter((c) => {

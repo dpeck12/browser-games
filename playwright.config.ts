@@ -15,7 +15,9 @@ export default defineConfig({
   // Games render with software WebGL in headless Chromium; more workers than
   // about a third of the cores makes heavy games time out.
   workers: process.env.CI ? 2 : 4,
-  retries: process.env.CI ? 1 : 0,
+  // One retry everywhere: the first few tests of a big run sometimes time out while several
+  // browsers start at once. A retried pass is reported as "flaky", so it stays visible.
+  retries: 1,
   reporter: [["list"], ["html", { outputFolder: "test-results/report", open: "never" }]],
   timeout: 60_000,
   use: {
