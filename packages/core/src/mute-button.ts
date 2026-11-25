@@ -20,6 +20,8 @@ export class MuteButton {
   constructor(private readonly audio: GameAudio, private readonly size = 60) {
     this.rect.w = this.rect.h = size;
     this.root.addChild(this.g);
+    // Lets display tests find this button and measure its tap target.
+    this.root.label = "button";
   }
 
   /** Top-left corner of the button in design coordinates. */

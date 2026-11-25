@@ -80,6 +80,13 @@ export function installTestHook(game: Game): void {
         const s = game.stage.scale.x || 1;
         out.push({ ...toPage(b), label: textOf(n), designWidth: b.width / s, designHeight: b.height / s });
       }
+      // Hit areas the scene reports itself (see Scene.tapTargets): design pixels to page pixels.
+      const s = game.stage.scale.x || 1;
+      for (const t of scene.tapTargets()) {
+        if (t.w < 1 || t.h < 1) continue;
+        const page = toPage({ x: game.stage.position.x + t.x * s, y: game.stage.position.y + t.y * s, width: t.w * s, height: t.h * s });
+        out.push({ ...page, label: t.label ?? "", designWidth: t.w, designHeight: t.h });
+      }
       return out;
     },
     texts() {

@@ -1,6 +1,15 @@
 import { Container } from "pixi.js";
 import type { Game } from "./game";
 
+/** A tappable area in design pixels. `label` is the text on it, or a name like "pause" for an icon. */
+export interface TapTarget {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
+}
+
 /**
  * A screen in the game: title, level select, gameplay, results.
  * Subclasses add display objects to `this.root`.
@@ -9,6 +18,16 @@ export abstract class Scene {
   readonly root = new Container();
 
   constructor(protected readonly game: Game) {}
+
+  /**
+   * The hit areas that respond to a tap right now, in design pixels, for
+   * display tests (see test-hook.ts). Return only what is live in the current
+   * mode. Games that hit-test by hand implement this from the same rectangles
+   * they hit-test against, so the test measures the real tap area.
+   */
+  tapTargets(): TapTarget[] {
+    return [];
+  }
 
   /** Called when the scene becomes active. */
   enter(): void | Promise<void> {}

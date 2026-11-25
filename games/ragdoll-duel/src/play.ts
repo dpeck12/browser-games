@@ -1,4 +1,4 @@
-import { FixedStep, Rng, Scene, type Game } from "@bg/core";
+import { FixedStep, Rng, Scene, type Game, type TapTarget } from "@bg/core";
 import type { Opponent } from "@bg/ai";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
@@ -332,6 +332,10 @@ export class PlayScene extends Scene {
     }
     if (this.hint.visible) this.hint.alpha = this.mode === "fighting" ? Math.max(0, 1 - this.modeTime / 6) : 0.85;
     if (this.overlay.visible) this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+  }
+
+  override tapTargets(): TapTarget[] {
+    return this.mode === "paused" || this.mode === "busy" ? [] : [{ ...this.pauseRect, label: "pause" }];
   }
 
   private pointerOnPauseButton(): boolean {

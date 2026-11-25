@@ -1,4 +1,4 @@
-import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { formatDuration, formatNumber } from "./format";
@@ -162,6 +162,18 @@ export class PlayScene extends Scene {
   markReady(): void {
     this.sdkReady = true;
     if (this.mode === "title") this.showTitle();
+  }
+
+  override tapTargets(): TapTarget[] {
+    const out: TapTarget[] = [];
+    if (this.mode === "playing") {
+      out.push({ ...this.pauseRect, label: "pause" });
+      this.shopRects.forEach((r, i) => out.push({ ...r, label: `shop ${i + 1}` }));
+      out.push({ ...this.launchRect, label: "launch" });
+    }
+    if (this.mode === "title" || this.mode === "welcome") out.push({ ...this.rectA, label: this.buttonAText.text });
+    if (this.mode === "welcome") out.push({ ...this.rectB, label: this.buttonBText.text });
+    return out;
   }
 
   update(dt: number): void {

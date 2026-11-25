@@ -1,4 +1,4 @@
-import { Scene, type Game } from "@bg/core";
+import { Scene, type Game, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { LEVELS } from "./levels";
@@ -64,7 +64,7 @@ export class PlayScene extends Scene {
   private pauseRect: Rect = { x: 0, y: 18, w: 54, h: 54 };
   private trayRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private detonateRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  private buttons: Array<Rect & { onTap: () => void }> = [];
+  private buttons: Array<Rect & { onTap: () => void; label: string }> = [];
 
   private readonly onVisibility = () => {
     if (document.hidden && (this.mode === "plan" || this.mode === "blast" || this.mode === "fuse")) this.pause();
@@ -113,6 +113,15 @@ export class PlayScene extends Scene {
     if (this.mode === "paused") this.showPaused();
   }
 
+  override tapTargets(): TapTarget[] {
+    const out: TapTarget[] = [];
+    if (this.mode === "plan" || this.mode === "fuse" || this.mode === "blast") out.push({ ...this.pauseRect, label: "pause" });
+    if (this.mode === "plan") {
+      out.push({ ...this.trayRect, label: "charge tray" }, { ...this.detonateRect, label: "Detonate" });
+    }
+    if (this.mode === "results") for (const b of this.buttons) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.label });
+    return out;
+  }
   update(dt: number): void {
     this.time += dt;
     this.modeTime += dt;
@@ -332,7 +341,7 @@ export class PlayScene extends Scene {
     t.anchor.set(0.5);
     t.position.set(x + w / 2, y + h / 2);
     this.panel.addChild(g, t);
-    this.buttons.push({ x, y, w, h, onTap });
+    this.buttons.push({ x, y, w, h, onTap, label });
   }
 }
 

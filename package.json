@@ -30,7 +30,8 @@
     "test:frame-rates": "vitest run --config scripts/vitest.perf.config.ts",
     "test:display": "playwright test --project=chromium",
     "test:display:all": "playwright test",
-    "test:display:shots": "node e2e/run-shots.mjs"
+    "test:display:shots": "node e2e/run-shots.mjs",
+    "test:display:report": "node e2e/layout-report.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

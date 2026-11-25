@@ -1,4 +1,4 @@
-import { FixedStep, Rng, Scene, type Game } from "@bg/core";
+import { FixedStep, Rng, Scene, type Game, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { MapView, PLAYER_COLOR, townRadius } from "./render";
@@ -278,6 +278,10 @@ export class PlayScene extends Scene {
       }
     }
     return best;
+  }
+
+  override tapTargets(): TapTarget[] {
+    return this.mode === "playing" ? [{ ...this.pauseRect, label: "pause" }] : [];
   }
 
   private inRect(r: { x: number; y: number; w: number; h: number }, p: { x: number; y: number }): boolean {

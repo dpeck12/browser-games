@@ -1,4 +1,4 @@
-﻿import { FixedStep, HitStop, MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { FixedStep, HitStop, MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
@@ -656,6 +656,16 @@ export class PlayScene extends Scene {
       }
       this.saveRun();
     }
+  }
+
+  override tapTargets(): TapTarget[] {
+    const out: TapTarget[] = [];
+    if (this.mode === "build" || this.mode === "wave") out.push({ ...this.pauseRect, label: "pause" });
+    for (const b of this.buttons) {
+      if (!b.root.visible || !b.enabled || !b.root.parent?.visible) continue;
+      out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.label.text });
+    }
+    return out;
   }
 
   private buttonAt(x: number, y: number): Button | null {

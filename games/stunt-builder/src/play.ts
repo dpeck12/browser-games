@@ -1,4 +1,4 @@
-import { FixedStep, Scene, type Game } from "@bg/core";
+import { FixedStep, Scene, type Game, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { RunView } from "./render";
@@ -32,6 +32,7 @@ interface Button {
   w: number;
   h: number;
   onTap: () => void;
+  label: string;
 }
 
 const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
@@ -110,6 +111,14 @@ export class PlayScene extends Scene {
     if (this.mode === "garage") this.showGarage();
     if (this.mode === "results") this.showResults();
     if (this.mode === "paused") this.showPaused();
+  }
+
+  override tapTargets(): TapTarget[] {
+    const out: TapTarget[] = [{ ...this.pauseRect, label: "pause" }];
+    if (this.mode === "results" || this.mode === "garage") {
+      for (const b of this.buttons) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.label });
+    }
+    return out;
   }
 
   update(dt: number): void {
@@ -323,7 +332,7 @@ export class PlayScene extends Scene {
       s.position.set(x + w / 2, y + h * 0.74);
       this.panel.addChild(s);
     }
-    this.buttons.push({ x, y, w, h, onTap });
+    this.buttons.push({ x, y, w, h, onTap, label });
   }
 
   private cheapestUpgrade(): number | null {

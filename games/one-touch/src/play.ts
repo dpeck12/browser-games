@@ -1,4 +1,4 @@
-import { Analytics, consoleSink, FixedStep, GameAudio, Particles, Scene, Shake, type Game } from "@bg/core";
+import { Analytics, consoleSink, FixedStep, GameAudio, Particles, Scene, Shake, type Game, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { LEVELS } from "./levels";
@@ -332,6 +332,10 @@ export class PlayScene extends Scene {
 
     if (this.hint.visible) this.hint.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
     if (this.mode === "complete" || this.mode === "paused") this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+  }
+
+  override tapTargets(): TapTarget[] {
+    return this.mode === "paused" || this.mode === "busy" ? [] : [{ ...this.pauseRect, label: "pause" }];
   }
 
   private pointerOnPauseButton(): boolean {
