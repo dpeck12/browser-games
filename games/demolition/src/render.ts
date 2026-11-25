@@ -1,3 +1,4 @@
+import { darken, type GameTheme } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
 import type { Body, PolygonShape } from "planck";
 import { CHARGE, GROUND_Y, type Demolition, type Material } from "./sim/world";
@@ -6,11 +7,15 @@ export const PPM = 50;
 /** Width of the play area in design pixels (25.6 m). Wider views centre it. */
 export const ARENA_WIDTH = 1280;
 
-const MAT_COLORS: Record<Material, { fill: string; line: string }> = {
-  wood: { fill: "#d9a066", line: "#8f5a2b" },
-  brick: { fill: "#b5483b", line: "#6e231b" },
-  steel: { fill: "#8d99a6", line: "#4b5560" },
-};
+/**
+ * Block fills from theme materials. Wood and brick are both warm reds in this theme, so brick is darkened and
+ * each type also carries its own pattern (grain, mortar, brace) drawn in `draw`, not colour alone.
+ */
+function blockFill(theme: GameTheme, m: Material): string {
+  if (m === "wood") return theme.materials.wood!;
+  if (m === "brick") return darken(theme.materials.brick!, 0.3);
+  return theme.materials.metal!;
+}
 
 interface Dust {
   x: number;
@@ -32,7 +37,10 @@ export class SiteView {
   private dust: Dust[] = [];
   private rings: Array<{ x: number; y: number; t: number }> = [];
 
-  constructor(private readonly height: number) {
+  constructor(
+    private readonly height: number,
+    private readonly theme: GameTheme,
+  ) {
     this.arena.addChild(this.g, this.fx);
     this.root.addChild(this.sky, this.arena);
     this.drawSky();
@@ -61,34 +69,62 @@ export class SiteView {
     const g = this.g.clear();
     const gy = GROUND_Y * PPM;
     const lv = d.level;
+    const th = this.theme;
+    const ink = th.colors.ink;
+    const ol = th.shape.outline;
 
-    // Target zone: a hazard-striped strip plus a soft glow column.
+    // Ground: grass over darker earth, ink outline on top.
+    const grass = th.materials.grass!;
+    g.rect(-2000, gy, 6000, this.height - gy + 50).fill(darken(grass, 0.35));
+    g.rect(-2000, gy, 6000, 30).fill(grass);
+    g.moveTo(-2000, gy).lineTo(4000, gy).stroke({ color: ink, width: ol });
+
+    // Target zone: soft column plus a hatched pad (white and ink stripes) on the ground.
     const tx0 = lv.target.x0 * PPM;
     const tx1 = lv.target.x1 * PPM;
-    g.rect(tx0, gy - 110, tx1 - tx0, 110).fill({ color: "#ffd166", alpha: 0.13 });
-    for (let x = tx0; x < tx1; x += 24) g.poly([x, gy, x + 12, gy, x + 24, gy + 10, x + 12, gy + 10]).fill("#222222");
-    g.rect(tx0, gy, tx1 - tx0, 10).stroke({ color: "#ffd166", width: 2 });
-
-    // Ground.
-    g.rect(-2000, gy, 6000, this.height - gy + 50).fill("#6d8c3c");
-    g.rect(-2000, gy, 6000, 6).fill("#8fb34f");
-    for (let x = tx0; x < tx1; x += 24) g.poly([x, gy, x + 12, gy, x + 24, gy + 12, x + 12, gy + 12]).fill("#f4c430");
+    g.rect(tx0, gy - 110, tx1 - tx0, 110).fill({ color: th.colors.accent, alpha: 0.16 });
+    g.rect(tx0, gy, tx1 - tx0, 22).fill(th.colors.onPrimary);
+    for (let x = tx0; x < tx1 - 1; x += 24) {
+      const xa = Math.min(x + 12, tx1);
+      const xb = Math.min(x + 24, tx1);
+      g.poly([x, gy, xa, gy, xb, gy + 22, xa, gy + 22]).fill(ink);
+    }
+    g.rect(tx0, gy, tx1 - tx0, 22).stroke({ color: ink, width: ol });
+    g.moveTo(tx0, gy - 110).lineTo(tx0, gy).moveTo(tx1, gy - 110).lineTo(tx1, gy).stroke({ color: th.colors.accent, width: 3 });
 
     this.drawCottage(g, d.cottage, lv.cottage.w, lv.cottage.h, d.cottageHit);
 
+    const bol = Math.round(ol * 0.6); // blocks are only about 40 units wide, so a thinner outline
     for (const { body, spec } of d.blocks) {
-      const c = MAT_COLORS[spec.m];
       const pts = poly(body);
-      g.poly(pts, true).fill(c.fill).stroke({ color: c.line, width: 2 });
+      const fill = blockFill(th, spec.m);
+      g.poly(pts, true).fill(fill).stroke({ color: ink, width: bol, join: "round" });
+      const at = (x: number, y: number) => {
+        const p = body.getWorldPoint({ x, y });
+        return [p.x * PPM, p.y * PPM] as const;
+      };
+      const light = { color: th.colors.onPrimary, width: 2, alpha: 0.55 };
       if (spec.m === "brick") {
-        // Mortar line through the middle.
-        const a = body.getWorldPoint({ x: -spec.w / 2, y: 0 });
-        const b = body.getWorldPoint({ x: spec.w / 2, y: 0 });
-        g.moveTo(a.x * PPM, a.y * PPM).lineTo(b.x * PPM, b.y * PPM).stroke({ color: c.line, width: 1.5 });
+        // Mortar: a horizontal joint and a vertical joint on the top half.
+        const a = at(-spec.w / 2 + 0.06, 0);
+        const b = at(spec.w / 2 - 0.06, 0);
+        g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke(light);
+        const t1 = at(0, -spec.h / 2 + 0.05);
+        const t2 = at(0, 0);
+        g.moveTo(t1[0], t1[1]).lineTo(t2[0], t2[1]).stroke(light);
       } else if (spec.m === "wood") {
-        const a = body.getWorldPoint({ x: -spec.w / 2 + 0.08, y: -spec.h / 4 });
-        const b = body.getWorldPoint({ x: spec.w / 2 - 0.08, y: -spec.h / 4 });
-        g.moveTo(a.x * PPM, a.y * PPM).lineTo(b.x * PPM, b.y * PPM).stroke({ color: c.line, width: 1, alpha: 0.5 });
+        for (const k of [-0.22, 0.22]) {
+          const a = at(-spec.w / 2 + 0.1, spec.h * k);
+          const b = at(spec.w / 2 - 0.1, spec.h * k);
+          g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ color: darken(fill, 0.4), width: 2, alpha: 0.8 });
+        }
+      } else {
+        // Steel: cross brace.
+        const c1 = at(-spec.w / 2 + 0.08, -spec.h / 2 + 0.08);
+        const c2 = at(spec.w / 2 - 0.08, spec.h / 2 - 0.08);
+        const c3 = at(spec.w / 2 - 0.08, -spec.h / 2 + 0.08);
+        const c4 = at(-spec.w / 2 + 0.08, spec.h / 2 - 0.08);
+        g.moveTo(c1[0], c1[1]).lineTo(c2[0], c2[1]).moveTo(c3[0], c3[1]).lineTo(c4[0], c4[1]).stroke(light);
       }
     }
 
@@ -97,43 +133,43 @@ export class SiteView {
       for (const ch of charges) {
         const x = ch.x * PPM;
         const y = ch.y * PPM;
-        g.circle(x, y, CHARGE.radius * PPM).fill({ color: "#ff5a36", alpha: 0.07 }).stroke({ color: "#ff5a36", width: 1.5, alpha: 0.35 });
-        drawCharge(g, x, y, fuse > 0 && Math.floor(fuse * 10) % 2 === 0);
+        g.circle(x, y, CHARGE.radius * PPM).fill({ color: th.materials.fire!, alpha: 0.1 }).stroke({ color: th.materials.fire!, width: 2, alpha: 0.6 });
+        drawCharge(g, th, x, y, fuse > 0 && Math.floor(fuse * 10) % 2 === 0);
       }
     }
     this.updateFx(dt);
   }
 
   drawTrayCharge(g: Graphics, x: number, y: number): void {
-    drawCharge(g, x, y, false);
+    drawCharge(g, this.theme, x, y, false);
   }
 
   private drawCottage(g: Graphics, body: Body, w: number, h: number, hit: boolean): void {
-    const pts = poly(body);
-    g.poly(pts, true).fill(hit ? "#d9b38c" : "#f2e3c6").stroke({ color: "#7a5c3a", width: 2 });
-    const tl = body.getWorldPoint({ x: -w / 2 - 0.15, y: -h / 2 });
-    const tr = body.getWorldPoint({ x: w / 2 + 0.15, y: -h / 2 });
-    const apex = body.getWorldPoint({ x: 0, y: -h / 2 - 0.7 });
-    g.poly([tl.x * PPM, tl.y * PPM, apex.x * PPM, apex.y * PPM, tr.x * PPM, tr.y * PPM]).fill(hit ? "#8a3324" : "#c0503a");
-    const door = [
-      body.getWorldPoint({ x: -0.15, y: h / 2 }),
-      body.getWorldPoint({ x: -0.15, y: h / 2 - 0.55 }),
-      body.getWorldPoint({ x: 0.15, y: h / 2 - 0.55 }),
-      body.getWorldPoint({ x: 0.15, y: h / 2 }),
-    ].flatMap((p) => [p.x * PPM, p.y * PPM]);
-    g.poly(door).fill("#6b4423");
-    const win = body.getWorldPoint({ x: -w / 2 + 0.35, y: -0.1 });
-    g.rect(win.x * PPM - 7, win.y * PPM - 7, 14, 14).fill("#9ad1ff").stroke({ color: "#6b4423", width: 2 });
+    const th = this.theme;
+    const ink = th.colors.ink;
+    const ol = th.shape.outline;
+    const P = (x: number, y: number) => {
+      const p = body.getWorldPoint({ x, y });
+      return [p.x * PPM, p.y * PPM] as const;
+    };
+    g.poly(poly(body), true).fill(hit ? darken(th.colors.onPrimary, 0.3) : th.colors.onPrimary).stroke({ color: ink, width: ol, join: "round" });
+    const tl = P(-w / 2 - 0.15, -h / 2);
+    const tr = P(w / 2 + 0.15, -h / 2);
+    const apex = P(0, -h / 2 - 0.7);
+    g.poly([tl[0], tl[1], apex[0], apex[1], tr[0], tr[1]]).fill(hit ? darken(th.colors.danger, 0.4) : th.colors.danger).stroke({ color: ink, width: ol, join: "round" });
+    const door = [P(-0.15, h / 2), P(-0.15, h / 2 - 0.55), P(0.15, h / 2 - 0.55), P(0.15, h / 2)].flatMap((p) => [p[0], p[1]]);
+    g.poly(door).fill(darken(th.materials.wood!, 0.45)).stroke({ color: ink, width: 3 });
+    const win = P(-w / 2 + 0.35, -0.1);
+    g.roundRect(win[0] - 9, win[1] - 9, 18, 18, 4).fill(th.colors.bg).stroke({ color: ink, width: 3 });
   }
 
   private drawSky(): void {
     const g = this.sky.clear();
-    const bands = 12;
-    for (let i = 0; i < bands; i++) g.rect(0, (this.height / bands) * i, this.width, this.height / bands + 1).fill(mix("#8ecae6", "#fbe7c6", i / (bands - 1)));
+    g.rect(0, 0, this.width, this.height).fill(this.theme.colors.bg);
     for (const [cx, cy, r] of [[0.15, 0.2, 40], [0.55, 0.12, 55], [0.85, 0.25, 35]] as const) {
       const x = cx * this.width;
       const y = cy * this.height;
-      g.circle(x, y, r).circle(x + r, y + 8, r * 0.75).circle(x - r, y + 10, r * 0.65).fill({ color: "#ffffff", alpha: 0.7 });
+      g.circle(x, y, r).circle(x + r, y + 8, r * 0.75).circle(x - r, y + 10, r * 0.65).fill({ color: this.theme.colors.onPrimary, alpha: 0.8 });
     }
   }
 
@@ -142,8 +178,8 @@ export class SiteView {
     this.rings = this.rings.filter((r) => (r.t += dt) < 0.45);
     for (const r of this.rings) {
       const k = r.t / 0.45;
-      g.circle(r.x, r.y, CHARGE.radius * PPM * (0.3 + k)).stroke({ color: "#ffb347", width: 10 * (1 - k), alpha: 1 - k });
-      g.circle(r.x, r.y, 30 * (1 - k)).fill({ color: "#fff3b0", alpha: 1 - k });
+      g.circle(r.x, r.y, CHARGE.radius * PPM * (0.3 + k)).stroke({ color: this.theme.materials.fire!, width: 10 * (1 - k), alpha: 1 - k });
+      g.circle(r.x, r.y, 30 * (1 - k)).fill({ color: this.theme.colors.onPrimary, alpha: 1 - k });
     }
     this.dust = this.dust.filter((p) => (p.life -= dt) > 0);
     for (const p of this.dust) {
@@ -151,16 +187,17 @@ export class SiteView {
       p.vy = p.vy * (1 - 2.5 * dt) - 20 * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      g.circle(p.x, p.y, p.r * (1.6 - p.life * 0.4)).fill({ color: "#a89f91", alpha: Math.min(0.55, p.life * 0.5) });
+      g.circle(p.x, p.y, p.r * (1.6 - p.life * 0.4)).fill({ color: this.theme.colors.textMuted, alpha: Math.min(0.55, p.life * 0.5) });
     }
   }
 }
 
-function drawCharge(g: Graphics, x: number, y: number, flash: boolean): void {
-  g.roundRect(x - 11, y - 14, 22, 28, 5).fill(flash ? "#ffe066" : "#d62828").stroke({ color: "#5a0f0f", width: 2 });
-  g.rect(x - 11, y - 4, 22, 5).fill("#f1faee");
-  g.moveTo(x, y - 14).quadraticCurveTo(x + 6, y - 24, x + 2, y - 30).stroke({ color: "#333333", width: 2 });
-  g.circle(x + 2, y - 31, 3).fill(flash ? "#ffffff" : "#ff9f1c");
+function drawCharge(g: Graphics, th: GameTheme, x: number, y: number, flash: boolean): void {
+  const ink = th.colors.ink;
+  g.roundRect(x - 12, y - 14, 24, 28, 7).fill(flash ? th.materials.gold! : th.colors.danger).stroke({ color: ink, width: 3 });
+  g.rect(x - 9, y - 4, 18, 6).fill(th.colors.onPrimary);
+  g.moveTo(x, y - 14).quadraticCurveTo(x + 6, y - 24, x + 2, y - 30).stroke({ color: ink, width: 3 });
+  g.circle(x + 2, y - 31, 4).fill(flash ? th.colors.onPrimary : th.materials.fire!).stroke({ color: ink, width: 2 });
 }
 
 function poly(body: Body): number[] {
@@ -171,11 +208,4 @@ function poly(body: Body): number[] {
     out.push(v.x * PPM, v.y * PPM);
   }
   return out;
-}
-
-function mix(a: string, b: string, t: number): string {
-  const pa = parseInt(a.slice(1), 16);
-  const pb = parseInt(b.slice(1), 16);
-  const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - t) + ((pb >> s) & 255) * t);
-  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
 }
