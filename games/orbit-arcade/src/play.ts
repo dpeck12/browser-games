@@ -87,8 +87,6 @@ export class PlayScene extends Scene {
   private readonly overlayDim = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: style(72) });
   private readonly overlayBody = new Text({ text: "", style: style(32, { fontWeight: "500", align: "center" }) });
-  /** Terms and privacy line, always on the overlay. No external link: nothing is collected or shared. */
-  private readonly legal = new Text({ text: import.meta.env.VITE_PORTAL === "gamepix" ? "Terms & Privacy: Ringhop saves your best score, stats and recent runs in this browser through GamePix. No personal information is collected." : "Terms & Privacy: Ringhop saves your best score, stats and recent runs. On CrazyGames these save to your account; elsewhere they stay in your browser. No personal information is collected.",style: style(20, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }) });
   private readonly playButton = new Button("Play", "#ffd166");
   private readonly retryButton = new Button("Retry", "#ffd166");
   private readonly menuButton = new Button("Menu", "#b9c3ff");
@@ -99,7 +97,7 @@ export class PlayScene extends Scene {
   private readonly missionPanel = new Container();
   private readonly missionBars = new Graphics();
   private readonly missionHead = new Text({ text: "", style: style(26, { fill: "#ffd166" }) });
-  private readonly missionRows: Text[] = [0, 1, 2].map(() => new Text({ text: "", style: style(21, { fontWeight: "600", wordWrap: true, wordWrapWidth: 300 }) }));
+  private readonly missionRows: Text[] = [0, 1, 2].map(() => new Text({ text: "", style: style(26, { fontWeight: "600", wordWrap: true, wordWrapWidth: 300 }) }));
   /** What the run that just ended did to the missions, until the next run starts. */
   private missionRes: MissionResult | null = null;
   private readonly hangar: Hangar;
@@ -505,8 +503,7 @@ export class PlayScene extends Scene {
     this.missionPanel.addChild(this.missionBars, this.missionHead, ...this.missionRows);
     this.missionPanel.visible = false;
     this.overlay.addChild(this.missionPanel);
-    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.legal);
-    this.legal.anchor.set(0.5);
+    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody);
     for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton, this.hangarButton]) this.overlay.addChild(b.root);
   }
 
@@ -540,18 +537,17 @@ export class PlayScene extends Scene {
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#05081a", alpha: 0.72 });
     this.overlayTitle.position.set(w / 2, h * 0.24);
     this.overlayBody.position.set(w / 2, h * 0.43);
-    this.legal.position.set(w / 2, h - 48);
     this.playButton.place(w / 2, h * 0.6);
     this.retryButton.place(w / 2 - 170, h * 0.6);
     this.menuButton.place(w / 2 + 170, h * 0.6);
     this.continueButton.place(w / 2, h * 0.62);
     this.skipButton.place(w / 2, h * 0.8);
-    // Below Play / Retry, and clear of the legal line at the bottom (h - 48).
+    // Below Play / Retry.
     this.hangarButton.place(w / 2, h * 0.6 + 104);
     // Missions: a column at the left, clear of the rings (the widest ring reaches w / 2 - 275 - 12).
     this.missionPanel.position.set(Math.max(16, Math.min(28, w / 2 - 330 - 316)), 120);
     this.missionHead.position.set(0, 0);
-    this.missionRows.forEach((t, i) => t.position.set(0, 48 + i * 84));
+    this.missionRows.forEach((t, i) => t.position.set(0, 44 + i * 120));
     this.hangar.layout(w, h);
     this.continueButton.setVideoIcon(this.portal.hasAds);
   }
@@ -580,9 +576,9 @@ export class PlayScene extends Scene {
       row.text = `${done ? "✓ " : ""}${m.text}`;
       row.style.fill = done ? "#7cf3ff" : "#ffffff";
       row.alpha = done ? 0.8 : 1;
-      const y = 48 + i * 84;
-      g.roundRect(0, y + 46, 300, 10, 5).fill({ color: "#2c3a7a", alpha: 0.9 });
-      if (got > 0) g.roundRect(0, y + 46, Math.max(10, (300 * got) / m.target), 10, 5).fill(done ? "#7cf3ff" : "#ffd166");
+      const y = 44 + i * 120;
+      g.roundRect(0, y + 100, 300, 10, 5).fill({ color: "#2c3a7a", alpha: 0.9 });
+      if (got > 0) g.roundRect(0, y + 100, Math.max(10, (300 * got) / m.target), 10, 5).fill(done ? "#7cf3ff" : "#ffd166");
       // Reward on the right of the bar's row.
       const label = `${Math.floor(got)} / ${m.target}   ◆ ${m.reward}`;
       row.text += `\n${label}`;

@@ -27,7 +27,7 @@ const WON_PAUSE_S = 0.7;
 /** Background loop: a short synthesised arpeggio, one note every MUSIC_STEP_MS. Plays only via audio.play, so mute and ad/portal rules apply. */
 const MUSIC_STEP_MS = 500;
 const MUSIC_NOTES = [220, 262, 330, 262, 196, 262, 330, 294];
-const HUD_H = 128;
+const HUD_H = 136;
 /** Win celebration: flash and pulse fade over this many seconds. */
 const WIN_FX_S = 0.5;
 /** Undo/restart captions go away once this many levels are solved, even if never used. */
@@ -84,20 +84,20 @@ export class PlayScene extends Scene {
   private readonly levelButtons: Button[] = LEVELS.map((_, i) => new Button(String(i + 1), 100, 92, "#2a4a6e", "none", 36));
   private readonly levelMarks = new Graphics();
   private readonly dailyButton = new Button("Daily", 200, 88, "#6b4fa0", "none", 34);
-  private readonly dailyText = new Text({ text: "", style: style(22, { fill: "#d9c8ff", fontWeight: "500" }) });
+  private readonly dailyText = new Text({ text: "", style: style(26, { fill: "#d9c8ff", fontWeight: "500" }) });
   private readonly starsText = new Text({ text: "", style: style(26, { fill: "#ffd166", fontWeight: "600" }) });
-  private readonly gateText = new Text({ text: "", style: style(24, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly gateText = new Text({ text: "", style: style(26, { fill: "#b8d8ee", fontWeight: "500" }) });
 
   private readonly levelText = new Text({ text: "", style: style(30) });
-  private readonly movesText = new Text({ text: "", style: style(24, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly movesText = new Text({ text: "", style: style(26, { fill: "#b8d8ee", fontWeight: "500" }) });
   private readonly tipText = new Text({ text: "", style: style(28, { fill: "#ffe7a0" }) });
   private readonly pauseButton = new Button("", 88, 88, "#2a4a6e", "pause");
   private readonly undoButton = new Button("", 88, 88, "#2a4a6e", "undo");
   private readonly restartButton = new Button("", 88, 88, "#2a4a6e", "restart");
   private readonly mute: MuteButton;
   private readonly hintButton = new Button("Hint", 140, 88, "#6b4fa0", "none", 30);
-  private readonly undoCaption = new Text({ text: "Undo", style: style(20, { fill: "#b8d8ee", fontWeight: "500" }) });
-  private readonly restartCaption = new Text({ text: "Restart", style: style(20, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly undoCaption = new Text({ text: "Undo", style: style(26, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly restartCaption = new Text({ text: "Restart", style: style(26, { fill: "#b8d8ee", fontWeight: "500" }) });
   /** Level 1: the goal as a picture (beam in, lantern lit). */
   private readonly goalCard = new HintCard(340, 88, "Light the\nlantern", 190, (g, _w, h) => {
     const red = COLOR_HEX[1]!;
@@ -658,15 +658,15 @@ export class PlayScene extends Scene {
     // Daily sits left of the mute button (mute is at w - 104); the title is centred, so the two do not overlap.
     this.dailyButton.place(w - 104 - 16 - 200, 12);
     this.dailyText.position.set(w - 104 - 16 - 100, 104);
-    this.starsText.position.set(w / 2, 92);
-    this.gateText.position.set(w / 2, 114);
+    this.starsText.position.set(w / 2, 84);
+    this.gateText.position.set(w / 2, 116);
     const cols = 10; // 40 levels fit as 10 x 4 under the 720 px stage height
     const bw = 100;
     const bh = 92;
     const gx = 16;
     const gy = 24;
     const x0 = w / 2 - (cols * bw + (cols - 1) * gx) / 2;
-    this.levelButtons.forEach((b, i) => b.place(x0 + (i % cols) * (bw + gx), 140 + Math.floor(i / cols) * (bh + gy)));
+    this.levelButtons.forEach((b, i) => b.place(x0 + (i % cols) * (bw + gx), 156 + Math.floor(i / cols) * (bh + gy)));
 
     this.levelText.position.set(24, 18);
     this.movesText.position.set(24, 56);
