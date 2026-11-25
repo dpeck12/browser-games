@@ -1,10 +1,11 @@
-import { FixedStep, Rng, Scene, type Game, type TapTarget } from "@bg/core";
+import { FixedStep, Rng, Scene, bodyStyle, displayStyle, drawPanel, themeCase, type Game, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
-import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
-import { MapView, PLAYER_COLOR, townRadius } from "./render";
+import { Container, Graphics, Text } from "pixi.js";
+import { MapView, OWNER_COLORS, marker, townRadius } from "./render";
 import { RIVALS, RivalController } from "./sim/ai";
 import { MAPS } from "./sim/maps";
 import { World } from "./sim/world";
+import { theme } from "./theme";
 
 /**
  * intro   map card; first tap → gameplayStart
@@ -17,16 +18,6 @@ type Mode = "intro" | "playing" | "over" | "paused" | "busy";
 /** Maps 1–3 vs the easy rival, 4–6 medium, 7–8 hard. */
 const rivalFor = (mapIndex: number) => (mapIndex < 3 ? 0 : mapIndex < 6 ? 1 : 2);
 const SEND_FRACTIONS = [0.25, 0.5, 1];
-
-const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
-const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
-  fill: "#ffffff",
-  fontFamily: FONT,
-  fontSize: size,
-  fontWeight: "800",
-  stroke: { color: "#0b2a3a", width: 6 },
-  ...extra,
-});
 
 export interface PlayOptions {
   startMap?: number;
@@ -51,15 +42,16 @@ export class PlayScene extends Scene {
   private pauseRect = { x: 0, y: 18, w: 54, h: 54 };
 
   private readonly hud = new Container();
-  private readonly title = new Text({ text: "", style: style(26) });
-  private readonly status = new Text({ text: "", style: style(22, { fontWeight: "600" }) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, 28) });
+  private readonly status = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption) });
   private readonly hudGfx = new Graphics();
-  private readonly hint = new Text({ text: "Drag from your town to a linked town to send troops", style: style(24, { fontWeight: "700" }) });
+  private readonly hint = new Text({ text: "Drag from your town to a linked town to send troops", style: bodyStyle(theme, theme.scale.caption, { fill: theme.colors.textMuted }) });
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly overlayTitle = new Text({ text: "", style: style(60) });
-  private readonly overlayBody = new Text({ text: "", style: style(28, { fontWeight: "600", align: "center" }) });
-  private readonly overlayPrompt = new Text({ text: "", style: style(32, { fill: "#ffd166" }) });
+  private readonly overlayPanel = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: displayStyle(theme, theme.scale.heading) });
+  private readonly overlayBody = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", wordWrap: true, wordWrapWidth: 780 }) });
+  private readonly overlayPrompt = new Text({ text: "", style: displayStyle(theme, theme.scale.button, { fill: theme.colors.accent }) });
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -79,7 +71,7 @@ export class PlayScene extends Scene {
     this.hint.anchor.set(0.5);
     this.hud.addChild(this.hudGfx, this.title, this.status, this.hint);
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.overlayPrompt);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayPrompt);
     this.root.addChild(this.view.root, this.hud, this.overlay);
   }
 
@@ -94,7 +86,7 @@ export class PlayScene extends Scene {
 
   markReady(): void {
     this.sdkReady = true;
-    if (this.mode === "intro") this.overlayPrompt.text = "Tap to begin";
+    if (this.mode === "intro") this.overlayPrompt.text = themeCase(theme, "Tap to begin");
   }
 
   override resize(): void {
@@ -103,10 +95,11 @@ export class PlayScene extends Scene {
     this.view.setViewWidth(w);
     this.pauseRect = { x: w - 74, y: 18, w: 54, h: 54 };
     this.hint.position.set(w / 2, h - 30);
-    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#06202e", alpha: 0.72 });
-    this.overlayTitle.position.set(w / 2, h * 0.3);
-    this.overlayBody.position.set(w / 2, h * 0.5);
-    this.overlayPrompt.position.set(w / 2, h * 0.72);
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: theme.colors.overlay, alpha: 0.75 });
+    drawPanel(this.overlayPanel.clear(), theme, (w - 880) / 2, h / 2 - 220, 880, 440);
+    this.overlayTitle.position.set(w / 2, h / 2 - 150);
+    this.overlayBody.position.set(w / 2, h / 2 - 10);
+    this.overlayPrompt.position.set(w / 2, h / 2 + 160);
   }
 
   update(dt: number): void {
@@ -150,7 +143,7 @@ export class PlayScene extends Scene {
     }
 
     const dragging = this.mode === "playing" && this.selected !== null && input.held;
-    this.view.draw(this.world, this.rivalDef.color, dt, this.selected, dragging ? p : null, hover);
+    this.view.draw(this.world, dt, this.selected, dragging ? p : null, hover);
     this.updateHud();
   }
 
@@ -243,9 +236,9 @@ export class PlayScene extends Scene {
   }
 
   private showOverlay(title: string, body: string, prompt: string): void {
-    this.overlayTitle.text = title;
+    this.overlayTitle.text = themeCase(theme, title);
     this.overlayBody.text = body;
-    this.overlayPrompt.text = prompt;
+    this.overlayPrompt.text = themeCase(theme, prompt);
     this.overlay.visible = true;
   }
 
@@ -256,15 +249,20 @@ export class PlayScene extends Scene {
     setText(this.status, `Send ${Math.round(SEND_FRACTIONS[this.sendIndex]! * 100)}% (1/2/3) · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
     const g = this.hudGfx.clear();
     const b = this.pauseRect;
-    g.roundRect(b.x, b.y, b.w, b.h, 12).fill({ color: "#000000", alpha: 0.3 }).rect(b.x + 17, b.y + 14, 7, 26).rect(b.x + 30, b.y + 14, 7, 26).fill("#ffffff");
+    drawPanel(g, theme, b.x, b.y, b.w, b.h);
+    g.rect(b.x + 17, b.y + 14, 7, 26).rect(b.x + 30, b.y + 14, 7, 26).fill(theme.colors.ink);
     // Strength bar: your share of all troops.
     const you = this.world.strength(0);
     const them = this.world.strength(1);
     const barW = Math.min(420, w * 0.32);
     const x = (w - barW) / 2;
     const share = you / Math.max(1, you + them);
-    g.roundRect(x, 26, barW, 16, 8).fill(this.rivalDef.color);
-    g.roundRect(x, 26, Math.max(8, barW * share), 16, 8).fill(PLAYER_COLOR);
+    g.roundRect(x, 24, barW, 20, 10).fill(OWNER_COLORS.rival);
+    g.roundRect(x, 24, Math.max(10, barW * share), 20, 10).fill(OWNER_COLORS.player);
+    g.roundRect(x, 24, barW, 20, 10).stroke({ color: theme.colors.ink, width: 3 });
+    // Same shape cues as on the map: triangle = you, diamond = rival.
+    marker(g, x - 22, 34, 10, "triangle");
+    marker(g, x + barW + 22, 34, 10, "diamond");
   }
 
   private townAt(p: { x: number; y: number }): number | null {
