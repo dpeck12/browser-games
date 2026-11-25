@@ -16,9 +16,10 @@ export interface Portal {
   /**
    * The player tapped Play on the title screen. Shows a pre-roll ad where the
    * portal requires one (GameDistribution) and does nothing elsewhere. Call it
-   * from the tap itself, then wait for another tap before play starts.
+   * from the tap itself. Resolves true if an ad really started (the player then
+   * needs a fresh tap before play), false if none ran (start straight away).
    */
-  playBreak(): Promise<void>;
+  playBreak(): Promise<boolean>;
   /**
    * Where saves should go, if the portal has its own save module (CrazyGames
    * requires it). `undefined` means use the default. Valid after `init()`.
@@ -30,9 +31,9 @@ export interface Portal {
   gameplayStop(): void;
   /**
    * Natural break before returning to gameplay. May or may not show an ad.
-   * Resolves when the game may continue.
+   * Resolves when the game may continue: true if an ad really started, else false.
    */
-  commercialBreak(): Promise<void>;
+  commercialBreak(): Promise<boolean>;
   /**
    * Opt-in ad for a reward. Resolves true only if the reward should be given.
    * Always tell the player beforehand that an ad will play.

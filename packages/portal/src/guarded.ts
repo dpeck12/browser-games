@@ -75,10 +75,10 @@ export class GuardedPortal implements Portal {
     }
   }
 
-  async playBreak(): Promise<void> {
+  async playBreak(): Promise<boolean> {
     const driver = this.driver;
-    if (!driver.playBreak) return;
-    await this.runAd((onStart) => driver.playBreak!(onStart), undefined);
+    if (!driver.playBreak) return false;
+    return this.runShown((onStart) => driver.playBreak!(onStart));
   }
 
   loadingFinished(): void {
@@ -99,12 +99,22 @@ export class GuardedPortal implements Portal {
     this.safe(() => this.driver.gameplayStop());
   }
 
-  async commercialBreak(): Promise<void> {
-    await this.runAd((onStart) => this.driver.commercialBreak(onStart), undefined);
+  async commercialBreak(): Promise<boolean> {
+    return this.runShown((onStart) => this.driver.commercialBreak(onStart));
   }
 
   async rewardedBreak(): Promise<boolean> {
     return (await this.runAd((onStart) => this.driver.rewardedBreak(onStart), false)) ?? false;
+  }
+
+  /** Runs a break and reports whether an ad really started (the SDK called onStart). */
+  private async runShown(show: (onStart: () => void) => Promise<void>): Promise<boolean> {
+    let shown = false;
+    await this.runAd((onStart) => show(() => {
+      shown = true;
+      onStart();
+    }), undefined);
+    return shown;
   }
 
   /**

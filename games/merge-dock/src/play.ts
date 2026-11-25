@@ -251,15 +251,8 @@ export class PlayScene extends Scene {
   private async play(): Promise<void> {
     this.mode = "busy";
     // GameDistribution's pre-roll; a no-op on other portals.
-    const gated = await this.adRan(() => this.portal.playBreak());
+    const gated = await this.portal.playBreak();
     this.toReady(gated);
-  }
-
-  /** Runs an ad call and reports whether it took long enough to have shown an ad. */
-  private async adRan(call: () => Promise<void>): Promise<boolean> {
-    const t0 = performance.now();
-    await call();
-    return performance.now() - t0 > 400;
   }
 
   /** Lay out the day. Starts at once, unless an ad just played: then wait for a tap. */
@@ -344,7 +337,7 @@ export class PlayScene extends Scene {
     this.mode = "busy";
     const won = this.state.status === "won";
     // Midgame ad only after a win; never after a loss.
-    const gated = won ? await this.adRan(() => this.portal.commercialBreak()) : false;
+    const gated = won ? await this.portal.commercialBreak() : false;
     if (won) this.dayIndex = this.dayIndex + 1 >= DAYS.length ? 0 : this.dayIndex + 1;
     this.toReady(gated);
   }

@@ -56,6 +56,21 @@ describe("GuardedPortal", () => {
     expect(p.isPlaying).toBe(false);
   });
 
+  it("reports whether an ad really started (commercialBreak and playBreak)", async () => {
+    const { driver } = fakeDriver();
+    const p = new GuardedPortal(driver, hooks());
+    expect(await p.commercialBreak()).toBe(true); // the fake driver calls onStart
+
+    driver.commercialBreak = async () => {}; // a break that shows no ad
+    expect(await p.commercialBreak()).toBe(false);
+
+    expect(await p.playBreak()).toBe(false); // driver has no playBreak
+    driver.playBreak = async (onStart) => onStart();
+    expect(await p.playBreak()).toBe(true);
+    driver.playBreak = async () => {};
+    expect(await p.playBreak()).toBe(false);
+  });
+
   it("does not start gameplay while an ad is running", async () => {
     const { driver, calls } = fakeDriver();
     const p = new GuardedPortal(driver, hooks());
@@ -132,7 +147,8 @@ describe("GuardedPortal with a silent SDK", () => {
         throw new Error("hook failed");
       },
     });
-    await expect(p.commercialBreak()).resolves.toBeUndefined();
-    await expect(p.commercialBreak()).resolves.toBeUndefined();
+    // The ad did start (the driver called onStart) even though the hooks threw.
+    await expect(p.commercialBreak()).resolves.toBe(true);
+    await expect(p.commercialBreak()).resolves.toBe(true);
   });
 });

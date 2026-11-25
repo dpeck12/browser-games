@@ -21,8 +21,6 @@ import { Button, style } from "./ui";
 type Mode = "title" | "ready" | "playing" | "crashed" | "offer" | "over" | "paused" | "resuming" | "busy";
 
 const CRASH_PAUSE_S = 0.7;
-/** playBreak() taking longer than this means an ad played, so the next tap must be a fresh one. */
-const AD_GATE_MS = 250;
 /** A run must last this long before "Continue?" is offered. */
 const CONTINUE_MIN_TIME = 15;
 
@@ -235,9 +233,7 @@ export class PlayScene extends Scene {
     this.setMode("busy");
     this.overlay.visible = false;
     // GameDistribution's mandatory pre-roll; nothing elsewhere. Then wait for a tap.
-    const t0 = performance.now();
-    await this.portal.playBreak();
-    const adShown = performance.now() - t0 > AD_GATE_MS;
+    const adShown = await this.portal.playBreak();
     this.toReady();
     if (!adShown) {
       // No pre-roll: the Play tap starts the run directly (ship orbiting, "Tap to hop out").
