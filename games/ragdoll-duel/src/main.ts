@@ -1,7 +1,8 @@
-import { Game } from "@bg/core";
+﻿import { Game, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { Rectangle } from "pixi.js";
 import { PlayScene, type PlayOptions } from "./play";
+import { theme } from "./theme";
 
 const parent = document.getElementById("app");
 if (!parent) throw new Error("#app element missing");
@@ -27,7 +28,7 @@ async function startGame(parent: HTMLElement): Promise<void> {
     options.autoplay = params.has("autoplay");
   }
 
-  const game = new Game({ id: "floppy-knights", parent, background: "#2b1d4a", fit: "expand", orientation: "landscape" });
+  const game = new Game({ id: "floppy-knights", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape" });
   const portal = createPortal({
     onAdStart: () => (game.paused = true),
     onAdEnd: () => (game.paused = false),
@@ -36,6 +37,7 @@ async function startGame(parent: HTMLElement): Promise<void> {
   // Load the portal SDK in parallel; enable play once it's ready (see Gust).
   const portalReady = portal.init();
   await game.start();
+  await loadThemeFonts(theme);
   const scene = new PlayScene(game, portal, options);
   await game.scenes.switchTo(scene);
   await portalReady;
@@ -46,7 +48,7 @@ async function startGame(parent: HTMLElement): Promise<void> {
 async function startThumbnail(parent: HTMLElement): Promise<void> {
   const { ThumbnailScene, THUMB_SIZE } = await import("./thumbnail");
   parent.style.cssText = `width:${THUMB_SIZE}px;height:${THUMB_SIZE}px`;
-  const thumb = new Game({ id: "floppy-knights-thumb", parent, designWidth: THUMB_SIZE, designHeight: THUMB_SIZE });
+  const thumb = new Game({ id: "floppy-knights-thumb", parent, background: theme.colors.bg, designWidth: THUMB_SIZE, designHeight: THUMB_SIZE });
   await thumb.start();
   await thumb.scenes.switchTo(new ThumbnailScene(thumb, Number(params.get("seed") ?? 3)));
   (window as unknown as { __thumbnail: () => Promise<string> }).__thumbnail = () =>
@@ -56,3 +58,4 @@ async function startThumbnail(parent: HTMLElement): Promise<void> {
       resolution: 1,
     });
 }
+

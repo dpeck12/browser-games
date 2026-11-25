@@ -1,10 +1,11 @@
-import { FixedStep, Rng, Scene, type Game, type TapTarget } from "@bg/core";
+import { Button, FixedStep, Rng, Scene, bodyStyle, displayStyle, drawPanel, themeCase, type Game, type TapTarget } from "@bg/core";
 import type { Opponent } from "@bg/ai";
 import type { Portal } from "@bg/portal";
-import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
-import { ArenaView } from "./render";
+import { Container, Graphics, Text } from "pixi.js";
+import { ArenaView, PLAYER_LOOK, rivalLook, type KnightLook } from "./render";
 import { ACTIONS, RIVALS, createRivalAI, observe } from "./sim/ai";
 import { Match, type Action } from "./sim/match";
+import { theme } from "./theme";
 
 /**
  * intro      rival card, tap to fight (first input → gameplayStart)
@@ -17,20 +18,16 @@ import { Match, type Action } from "./sim/match";
  */
 type Mode = "intro" | "banner" | "fighting" | "decided" | "matchOver" | "paused" | "busy";
 
-const PLAYER_COLOR = "#4a90d9";
 /** Hold longer than this (without a swing in progress) to brace. */
 const BRACE_HOLD_S = 0.2;
 const BANNER_S = 1.1;
 
-const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
-const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
-  fill: "#ffffff",
-  fontFamily: FONT,
-  fontSize: size,
-  fontWeight: "800",
-  stroke: { color: "#2b1d4a", width: 6 },
-  ...extra,
-});
+const C = theme.colors;
+const OUT = theme.shape.outline;
+/** Gap from a bar end to its name (the emblem sits in between). */
+const NAME_INSET = 24 + 34;
+/** Text drawn straight over the arena gets an ink outline so it stays readable on any backdrop. */
+const outlined = (width: number) => ({ stroke: { color: C.ink, width } });
 
 interface Progress {
   rival: number;
@@ -63,17 +60,19 @@ export class PlayScene extends Scene {
   private resumeTo: Mode = "fighting";
 
   private readonly hud = new Container();
-  private readonly nameLeft = new Text({ text: "You", style: style(28) });
-  private readonly nameRight = new Text({ text: "", style: style(28) });
+  private readonly nameLeft = new Text({ text: themeCase(theme, "You"), style: displayStyle(theme, 30, { fill: C.text }) });
+  private readonly nameRight = new Text({ text: "", style: displayStyle(theme, 30, { fill: C.text }) });
   private readonly bars = new Graphics();
   private readonly pauseButton = new Graphics();
-  private readonly banner = new Text({ text: "", style: style(84) });
-  private readonly hint = new Text({ text: "", style: style(30, { fontWeight: "700" }) });
+  private readonly banner = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: C.text, ...outlined(10) }) });
+  private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: C.text, ...outlined(OUT) }) });
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly overlayTitle = new Text({ text: "", style: style(64) });
-  private readonly overlayBody = new Text({ text: "", style: style(30, { fontWeight: "600", align: "center" }) });
-  private readonly overlayPrompt = new Text({ text: "", style: style(34, { fill: "#ffe066" }) });
+  private readonly overlayPanel = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: C.accent }) });
+  private readonly overlayBody = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: C.text, align: "center", wordWrap: true, wordWrapWidth: 700 }) });
+  /** Call to action. The whole screen is still the tap target (unchanged); the button shows what a tap does. */
+  private readonly overlayButton = new Button(theme, "Tap to fight", "primary", 440);
 
   private readonly onVisibility = () => {
     if (document.hidden && (this.mode === "fighting" || this.mode === "banner")) this.pause();
@@ -103,7 +102,7 @@ export class PlayScene extends Scene {
 
   markReady(): void {
     this.sdkReady = true;
-    if (this.mode === "intro") this.overlayPrompt.text = "Tap to fight";
+    if (this.mode === "intro") this.overlayButton.setText("Tap to fight");
   }
 
   update(dt: number): void {
@@ -131,7 +130,7 @@ export class PlayScene extends Scene {
           this.setMode("fighting");
           this.banner.visible = false;
         } else if (this.modeTime > BANNER_S * 0.55) {
-          this.banner.text = "Fight!";
+          this.banner.text = themeCase(theme, "Fight!");
         }
         break;
 
@@ -156,7 +155,7 @@ export class PlayScene extends Scene {
         break;
     }
 
-    this.view.draw(this.match, [PLAYER_COLOR, RIVALS[this.rivalIndex]!.color], dt);
+    this.view.draw(this.match, [PLAYER_LOOK, this.rivalLook()], dt);
     this.updateHud();
   }
 
@@ -199,8 +198,8 @@ export class PlayScene extends Scene {
     const r = this.match.result!;
     const youWon = r.winner === 0;
     const how = r.how === "ringout" ? "Ring out!" : r.how === "knockdown" ? "Knockout!" : "Time!";
-    this.banner.text = how;
-    this.banner.style.fill = youWon ? "#ffe066" : "#ff8f8f";
+    this.banner.text = themeCase(theme, how);
+    this.banner.style.fill = youWon ? C.accent : C.danger;
     this.banner.visible = true;
     this.hint.visible = false;
     this.setMode("decided");
@@ -208,7 +207,7 @@ export class PlayScene extends Scene {
 
   private afterRound(): void {
     this.banner.visible = false;
-    this.banner.style.fill = "#ffffff";
+    this.banner.style.fill = C.text;
     const winner = this.match.winner;
     if (winner === null) {
       this.match.nextRound();
@@ -243,7 +242,7 @@ export class PlayScene extends Scene {
   }
 
   private showBanner(text: string): void {
-    this.banner.text = text;
+    this.banner.text = themeCase(theme, text);
     this.banner.visible = true;
     this.fixed.reset();
     this.setMode("banner");
@@ -274,14 +273,15 @@ export class PlayScene extends Scene {
   // --- HUD ---------------------------------------------------------------------
 
   private buildHud(): void {
-    this.nameLeft.position.set(24, 16);
-    this.nameRight.anchor.set(1, 0);
+    this.nameLeft.position.set(NAME_INSET, 32);
     this.banner.anchor.set(0.5);
     this.banner.visible = false;
     this.hint.anchor.set(0.5);
+    this.nameLeft.anchor.set(0, 0.5);
+    this.nameRight.anchor.set(1, 0.5);
     this.hud.addChild(this.bars, this.nameLeft, this.nameRight, this.pauseButton, this.banner, this.hint);
-    for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.overlayPrompt);
+    for (const t of [this.overlayTitle, this.overlayBody]) t.anchor.set(0.5);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayButton.root);
   }
 
   override resize(): void {
@@ -291,24 +291,34 @@ export class PlayScene extends Scene {
     const b = (this.pauseRect = { x: w - 100, y: 8, w: 88, h: 88 });
     this.pauseButton
       .clear()
-      .roundRect(b.x, b.y, b.w, b.h, 18)
-      .fill({ color: "#000000", alpha: 0.3 })
-      .rect(b.x + 28, b.y + 22, 12, 44)
-      .rect(b.x + 48, b.y + 22, 12, 44)
-      .fill("#ffffff");
-    this.nameRight.position.set(b.x - 20, 16);
+      .roundRect(b.x, b.y, b.w, b.h, theme.shape.radius)
+      .fill({ color: C.surface, alpha: 0.9 })
+      .roundRect(b.x, b.y, b.w, b.h, theme.shape.radius)
+      .stroke({ color: C.ink, width: OUT })
+      .roundRect(b.x + 28, b.y + 22, 12, 44, 3)
+      .roundRect(b.x + 48, b.y + 22, 12, 44, 3)
+      .fill(C.text);
+    this.nameRight.position.set(b.x - NAME_INSET, 32);
     this.banner.position.set(w / 2, h * 0.32);
     this.hint.position.set(w / 2, h * 0.9);
-    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#140c24", alpha: 0.72 });
-    this.overlayTitle.position.set(w / 2, h * 0.3);
-    this.overlayBody.position.set(w / 2, h * 0.5);
-    this.overlayPrompt.position.set(w / 2, h * 0.74);
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: C.overlay, alpha: 0.75 });
+    const pw = 820;
+    const ph = 430;
+    this.overlayPanel.clear();
+    drawPanel(this.overlayPanel, theme, w / 2 - pw / 2, h / 2 - ph / 2 - 10, pw, ph);
+    this.overlayTitle.position.set(w / 2, h / 2 - 130);
+    this.overlayBody.position.set(w / 2, h / 2 - 15);
+    this.overlayButton.place(w / 2, h / 2 + 105);
+  }
+
+  private rivalLook(): KnightLook {
+    return rivalLook(this.rivalIndex);
   }
 
   private showOverlay(title: string, body: string, prompt: string): void {
-    this.overlayTitle.text = title;
+    this.overlayTitle.text = themeCase(theme, title);
     this.overlayBody.text = body;
-    this.overlayPrompt.text = prompt;
+    this.overlayButton.setText(prompt);
     this.overlay.visible = true;
   }
 
@@ -317,21 +327,28 @@ export class PlayScene extends Scene {
     const [you, them] = this.match.fighters;
     const barW = Math.min(360, w * 0.3);
     const g = this.bars.clear();
-    // Balance bars: drain on hits, refill over time.
-    const drawBar = (x: number, value: number, color: string, alignRight: boolean) => {
-      g.roundRect(x, 58, barW, 14, 7).fill({ color: "#000000", alpha: 0.35 });
-      const fillW = Math.max(6, barW * value);
-      g.roundRect(alignRight ? x + barW - fillW : x, 58, fillW, 14, 7).fill(value < 0.3 ? "#ff6b6b" : color);
+    // Balance bars: drain on hits, refill over time. You: left, round emblem, teal. Rival: right, diamond emblem, own colour.
+    const drawBar = (x: number, value: number, look: KnightLook, alignRight: boolean) => {
+      const y = 62;
+      const h = 20;
+      g.roundRect(x, y, barW, h, h / 2).fill({ color: C.ink, alpha: 0.55 });
+      const fillW = Math.max(h, barW * value);
+      g.roundRect(alignRight ? x + barW - fillW : x, y, fillW, h, h / 2).fill(value < 0.3 ? C.danger : look.color);
+      g.roundRect(x, y, barW, h, h / 2).stroke({ color: C.ink, width: OUT });
+      // Emblem beside the name, matching the one on the knight's tabard.
+      const ex = alignRight ? x + barW - 11 : x + 11;
+      const r = 11;
+      if (look.emblem === "circle") g.circle(ex, 32, r).fill(look.color).stroke({ color: C.ink, width: OUT * 0.6 });
+      else g.poly([ex, 32 - r - 3, ex + r + 3, 32, ex, 32 + r + 3, ex - r - 3, 32], true).fill(look.color).stroke({ color: C.ink, width: OUT * 0.6, join: "round" });
     };
-    drawBar(24, you.balance, PLAYER_COLOR, false);
-    drawBar(this.pauseRect.x - 20 - barW, them.balance, RIVALS[this.rivalIndex]!.color, true);
+    drawBar(24, you.balance, PLAYER_LOOK, false);
+    drawBar(this.pauseRect.x - 20 - barW, them.balance, this.rivalLook(), true);
     // Round pips.
     for (let i = 0; i < 2; i++) {
-      g.circle(w / 2 - 50 - i * 26, 40, 9).fill(i < this.match.score[0] ? "#ffe066" : "#00000055");
-      g.circle(w / 2 + 50 + i * 26, 40, 9).fill(i < this.match.score[1] ? "#ffe066" : "#00000055");
-    }
-    if (this.hint.visible) this.hint.alpha = this.mode === "fighting" ? Math.max(0, 1 - this.modeTime / 6) : 0.85;
-    if (this.overlay.visible) this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+      g.circle(w / 2 - 50 - i * 26, 40, 9).fill(i < this.match.score[0] ? C.accent : C.ink).stroke({ color: C.ink, width: 2 });
+      g.circle(w / 2 + 50 + i * 26, 40, 9).fill(i < this.match.score[1] ? C.accent : C.ink).stroke({ color: C.ink, width: 2 });
+    }    if (this.hint.visible) this.hint.alpha = this.mode === "fighting" ? Math.max(0, 1 - this.modeTime / 6) : 0.85;
+    if (this.overlay.visible) this.overlayButton.root.alpha = 0.8 + 0.2 * Math.sin(this.time * 4);
   }
 
   override tapTargets(): TapTarget[] {
@@ -348,3 +365,4 @@ export class PlayScene extends Scene {
 function clampRival(i: number): number {
   return Math.max(0, Math.min(RIVALS.length - 1, Math.floor(i)));
 }
+
