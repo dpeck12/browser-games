@@ -1,0 +1,63 @@
+/**
+ * Types for the display-test hook `window.__bg`. Kept free of imports and of
+ * `import.meta`, so the Node-side Playwright tests can import them.
+ * Implementation: test-hook.ts.
+ *
+ * Rectangles are in page CSS pixels, so tests can click their centre.
+ */
+
+/**
+ * Set `container.label = BUTTON_LABEL` on a button's root container so display
+ * tests can find it and measure its tap target. Harmless in production.
+ */
+export const BUTTON_LABEL = "button";
+
+export interface BgRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface BgInteractive extends BgRect {
+  /** Text drawn inside or on the element, e.g. "Play"; "" when it is an icon. */
+  label: string;
+  /** Hit area size in design pixels (what the game was laid out in). */
+  designWidth: number;
+  designHeight: number;
+}
+
+export interface BgText extends BgRect {
+  text: string;
+  /** Font size as drawn on screen, in CSS pixels. */
+  screenFontSize: number;
+}
+
+export interface BgApi {
+  gameId: string;
+  /** Class name of the active scene, e.g. "TitleScene". Minified in builds, so use sceneSerial to detect changes. */
+  scene: string | null;
+  /** Counts scene switches. Changes whenever the screen changes, even if class names are minified to the same thing. */
+  sceneSerial: number;
+  /** True while the "turn your device" notice is up. */
+  blocked: boolean;
+  view: {
+    designWidth: number;
+    designHeight: number;
+    viewWidth: number;
+    scale: number;
+    /** Where the design area sits on the page. */
+    area: BgRect;
+    canvas: BgRect;
+  };
+  /** Visible interactive elements: Pixi-interactive nodes and containers labelled BUTTON_LABEL. */
+  interactives(): BgInteractive[];
+  /** Visible text objects with their on-screen font size. */
+  texts(): BgText[];
+}
+
+declare global {
+  interface Window {
+    __bg?: BgApi;
+  }
+}

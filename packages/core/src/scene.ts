@@ -33,6 +33,11 @@ export class SceneManager {
     return this.current;
   }
 
+  /** How many scene switches have happened. Tests use it to tell a screen changed. */
+  get switchCount(): number {
+    return this.switchId;
+  }
+
   async switchTo(next: Scene): Promise<void> {
     const id = ++this.switchId;
     this.ready = false;

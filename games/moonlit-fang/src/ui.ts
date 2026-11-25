@@ -27,6 +27,8 @@ export class Button {
     this.label = new Text({ text, style: style(36, { fill: "#0b0f24" }) });
     this.label.anchor.set(0.5);
     this.root.addChild(this.bg, this.icon, this.label);
+    // Lets display tests find this button and measure its tap target.
+    this.root.label = "button";
   }
 
   setText(text: string): void {

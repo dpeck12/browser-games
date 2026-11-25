@@ -91,6 +91,8 @@ export class Button {
     this.label = new Text({ text, style: style(fontSize) });
     this.label.anchor.set(0.5);
     this.root.addChild(this.bg, this.glyph, this.label, this.video);
+    // Lets display tests find this button and measure its tap target.
+    this.root.label = "button";
     this.draw();
   }
 

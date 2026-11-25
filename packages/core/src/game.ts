@@ -3,6 +3,7 @@ import { Input } from "./input";
 import { DESIGN_HEIGHT, DESIGN_WIDTH, expandFit, fitScale } from "./scale";
 import { SceneManager } from "./scene";
 import { SafeStorage, type SaveBackend } from "./storage";
+import { installTestHook } from "./test-hook";
 
 export interface GameOptions {
   /** Short id used to namespace save data, e.g. "ragdoll-duel". */
@@ -38,6 +39,10 @@ export class Game {
   readonly scenes = new SceneManager(this.stage);
   /** Save data. Replace the backend with `useSaveBackend` before any scene reads it. */
   storage: SafeStorage;
+  /** Short id from the options, e.g. "ragdoll-duel". */
+  get id(): string {
+    return this.options.id;
+  }
   readonly designWidth: number;
   readonly designHeight: number;
   /** Visible width in design units. Equals designWidth unless fit is "expand". */
@@ -76,6 +81,7 @@ export class Game {
 
     this.app.renderer.on("resize", () => this.layout());
     this.layout();
+    installTestHook(this);
 
     this.app.ticker.add((ticker) => {
       const dt = Math.min(ticker.deltaMS / 1000, 0.1);
