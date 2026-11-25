@@ -43,7 +43,11 @@ try {
   const clickStart = async () => {
     const items = await page.evaluate(() => window.__bg.interactives().map((i) => ({ label: i.label, x: i.x, y: i.y, width: i.width, height: i.height })));
     const pick = items.find((i) => /play|start|begin|quick|new|go|tap/i.test(i.label)) ?? items.find((i) => i.label) ?? items[0];
-    if (pick) await page.mouse.click(pick.x + pick.width / 2, pick.y + pick.height / 2);
+    // Some buttons report a bounding box that includes the origin, so click the button's own label text when it can be found.
+    const texts = pick ? await page.evaluate(() => window.__bg.texts().map((t) => ({ text: t.text, x: t.x, y: t.y, width: t.width, height: t.height }))) : [];
+    const label = pick && texts.find((t) => t.text.trim().toLowerCase() === pick.label.trim().toLowerCase());
+    if (label) await page.mouse.click(label.x + label.width / 2, label.y + label.height / 2);
+    else if (pick) await page.mouse.click(pick.x + pick.width / 2, pick.y + pick.height / 2);
     else { const c = await centre(); await page.mouse.click(c.x, c.y); }
   };
 
