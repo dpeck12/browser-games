@@ -1,0 +1,365 @@
+import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text } from "pixi.js";
+import { toMetres, toPixels } from "@bg/physics";
+import { JAR_H, JAR_W, LINE_Y, LOSE_TIME, NAMES, RADII, STEP, TIDE_MAX, TIERS, canDrop, clampDropX, drop, floorY, newJar, step, DROP_Y, type Jar } from "./sim/jar";
+import { aimBot } from "./sim/bots";
+import { Button, style } from "./ui";
+
+/**
+ * title     rules and Play
+ * playing   drag to aim, let go to drop
+ * over      score screen
+ */
+type Mode = "title" | "playing" | "over";
+
+const COLOURS = [0xffd6a5, 0xffadad, 0xfdffb6, 0xcaffbf, 0x9bf6ff, 0xa0c4ff, 0xbdb2ff, 0xffc6ff, 0xff9f68, 0xfff275];
+const JAR_TOP = 56;
+const MAX_LABELS = 90;
+
+export class PlayScene extends Scene {
+  private mode: Mode = "title";
+  private time = 0;
+  private modeTime = 0;
+  private sdkReady = false;
+  private jar: Jar;
+  private best: number;
+  private newBest = false;
+  private aimX = JAR_W / 2;
+  private aiming = false;
+  private bot = false;
+  private tapConsumed = false;
+
+  private readonly mute: MuteButton;
+  private readonly shake = new Shake(10, 0, 2.5);
+  private readonly particles = new Particles(400);
+  private readonly world = new Container();
+  private readonly g = new Graphics();
+  private readonly labels: Text[] = [];
+  private readonly hud = new Container();
+  private readonly hudG = new Graphics();
+  private readonly scoreText = new Text({ text: "0", style: style(80, { stroke: { color: "#000000", width: 6 } }) });
+  private readonly bestText = new Text({ text: "", style: style(28, { fill: "#cfe8ff" }) });
+  private readonly nextText = new Text({ text: "next", style: style(26, { fill: "#cfe8ff" }) });
+  private readonly tideText = new Text({ text: "tide", style: style(26, { fill: "#cfe8ff" }) });
+  private readonly comboText = new Text({ text: "", style: style(40, { fill: "#fff275", stroke: { color: "#000000", width: 5 } }) });
+  private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
+  private readonly title = new Text({ text: "", style: style(76, { fill: "#9bf6ff", stroke: { color: "#0e2a3a", width: 8 } }) });
+  private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
+  private readonly playButton = new Button("Loading…", "#8ee36b", 340);
+  private readonly againButton = new Button("Play again", "#ffe36b", 300);
+  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
+  private readonly legal = new Text({
+    text: "Terms & Privacy: Tidal Merge saves your best score in this browser. No personal information is collected.",
+    style: style(18, { fill: "#9ab8d6", fontWeight: "500" }),
+  });
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    private readonly audio: GameAudio,
+  ) {
+    super(game);
+    this.mute = new MuteButton(audio, 88);
+    this.best = game.storage.get<number>("best", 0);
+    this.jar = newJar(this.seed());
+    this.build();
+  }
+
+  override enter(): void {
+    this.toTitle();
+  }
+
+  markReady(): void {
+    this.best = this.game.storage.get<number>("best", 0);
+    this.sdkReady = true;
+    this.playButton.setText("Play");
+  }
+
+  enableBot(): void {
+    this.bot = true;
+  }
+
+  override tapTargets(): TapTarget[] {
+    if (this.mode !== "playing") return [];
+    return [{ x: this.jarX(), y: JAR_TOP, w: toPixels(JAR_W), h: toPixels(JAR_H), label: "jar" }];
+  }
+
+  // --- frame ---------------------------------------------------------------
+
+  update(dt: number): void {
+    this.time += dt;
+    this.modeTime += dt;
+    const input = this.game.input;
+    const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+
+    this.tapConsumed = false;
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      this.tapConsumed = true;
+    }
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
+    const tap = input.pressed && !this.tapConsumed;
+
+    switch (this.mode) {
+      case "title":
+        if (tap && this.sdkReady && this.playButton.contains(p)) this.play();
+        break;
+
+      case "playing":
+        this.updatePlaying(dt, p, tap);
+        break;
+
+      case "over":
+        if (tap && this.modeTime > 0.7) {
+          if (this.againButton.contains(p)) this.play();
+          else if (this.menuButton.contains(p)) this.toTitle();
+        }
+        break;
+    }
+
+    this.shake.update(dt);
+    this.shake.apply(this.world);
+    this.particles.update(dt);
+    this.draw();
+  }
+
+  override resize(): void {
+    this.layout();
+  }
+
+  private updatePlaying(dt: number, p: { x: number; y: number }, tap: boolean): void {
+    const input = this.game.input;
+    const j = this.jar;
+    // Aim: the dropper follows the finger or mouse while it is down (or always, on desktop). Letting go drops.
+    if (tap && p.x > this.jarX() - 120 && p.x < this.jarX() + toPixels(JAR_W) + 120) this.aiming = true;
+    if (input.held || this.aiming) this.aimX = toMetres(p.x - this.jarX());
+    if (input.isDown("ArrowLeft") || input.isDown("KeyA")) this.aimX -= 6 * dt;
+    if (input.isDown("ArrowRight") || input.isDown("KeyD")) this.aimX += 6 * dt;
+    const released = (input.released && this.aiming) || input.wasPressed("Space") || input.wasPressed("Enter") || input.wasPressed("ArrowDown");
+    if (this.bot && canDrop(j)) this.aimX = aimBot(j) ?? this.aimX;
+    if (released || (this.bot && canDrop(j))) {
+      if (drop(j, this.aimX)) this.audio.play("click");
+      this.aiming = false;
+    }
+
+    this.acc += dt;
+    this.acc = Math.min(this.acc, STEP * 5);
+    while (this.acc >= STEP && !j.over) {
+      this.acc -= STEP;
+      step(j);
+    }
+    this.handleEvents();
+    if (j.over) this.endRun();
+  }
+
+  private acc = 0;
+
+  private handleEvents(): void {
+    const j = this.jar;
+    for (const m of j.merged) {
+      const x = this.jarX() + toPixels(m.x);
+      const y = JAR_TOP + toPixels(m.y);
+      this.particles.burst(x, y, { count: 10 + m.tier * 4, colors: [COLOURS[m.tier]!, 0xffffff], speed: [80, 300], size: [3, 8], life: [0.3, 0.8], gravity: 300 });
+    }
+    j.merged.length = 0;
+    for (const e of j.events) {
+      if (e === "merge") {
+        this.audio.play("coin");
+        this.shake.add(0.08 + j.combo * 0.05);
+      } else if (e === "big") {
+        this.audio.play("win");
+        this.shake.add(0.8);
+      } else if (e === "over") this.audio.play("lose");
+    }
+    j.events.length = 0;
+  }
+
+  // --- flow ----------------------------------------------------------------
+
+  private seed(): number {
+    return (Math.random() * 1e9) >>> 0;
+  }
+
+  private toTitle(): void {
+    this.mode = "title";
+    this.modeTime = 0;
+    this.portal.gameplayStop();
+    this.world.visible = false;
+    this.hud.visible = false;
+    this.overlay.visible = true;
+    this.title.text = "Tidal Merge";
+    this.body.text = [
+      "Drag to aim, let go to drop.",
+      "Two of the same merge into the next one up.",
+      "The tide rises with every drop and falls with every merge,",
+      "so keep merging. Don't let the pile cross the red line.",
+      "",
+      this.best > 0 ? `Best ${this.best}` : "",
+    ].join("\n");
+    this.showButtons([this.playButton]);
+    this.legal.visible = true;
+    this.layout();
+  }
+
+  private play(): void {
+    this.jar = newJar(this.seed());
+    this.acc = 0;
+    this.newBest = false;
+    this.aiming = false;
+    this.aimX = JAR_W / 2;
+    this.mode = "playing";
+    this.modeTime = 0;
+    this.overlay.visible = false;
+    this.world.visible = true;
+    this.hud.visible = true;
+    this.legal.visible = false;
+    this.portal.gameplayStart();
+  }
+
+  private endRun(): void {
+    this.portal.gameplayStop();
+    const j = this.jar;
+    if (j.score > this.best) {
+      this.best = j.score;
+      this.newBest = true;
+      this.game.storage.set("best", this.best);
+    }
+    this.mode = "over";
+    this.modeTime = 0;
+    this.overlay.visible = true;
+    this.hud.visible = false;
+    this.title.text = "The tide won";
+    this.body.text = [`Score ${j.score}   ·   Best ${this.best}`, `${j.drops} drops · ${j.merges} merges`, this.newBest ? "New best!" : ""].join("\n");
+    this.showButtons([this.againButton, this.menuButton]);
+    this.layout();
+  }
+
+  private showButtons(list: Button[]): void {
+    for (const b of [this.playButton, this.againButton, this.menuButton]) b.root.visible = list.includes(b);
+  }
+
+  // --- layout and drawing --------------------------------------------------
+
+  private jarX(): number {
+    return this.game.viewWidth / 2 - toPixels(JAR_W) / 2;
+  }
+
+  private build(): void {
+    for (let i = 0; i < MAX_LABELS; i++) {
+      const t = new Text({ text: "", style: style(30, { fill: "#1c2a35" }) });
+      t.anchor.set(0.5);
+      t.visible = false;
+      this.labels.push(t);
+    }
+    this.world.addChild(this.g, ...this.labels, this.particles.root);
+    this.scoreText.anchor.set(0.5, 0);
+    this.bestText.anchor.set(0.5, 0);
+    this.nextText.anchor.set(0.5, 0);
+    this.tideText.anchor.set(0.5, 0);
+    this.comboText.anchor.set(0.5);
+    this.hud.addChild(this.hudG, this.scoreText, this.bestText, this.nextText, this.tideText, this.comboText);
+    this.title.anchor.set(0.5);
+    this.body.anchor.set(0.5);
+    this.legal.anchor.set(0.5, 1);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal, this.playButton.root, this.againButton.root, this.menuButton.root);
+    // Mute is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
+  }
+
+  private layout(): void {
+    const vw = this.game.viewWidth;
+    const jx = this.jarX();
+    this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: "#06141c", alpha: 0.88 });
+    this.title.position.set(vw / 2, 120);
+    this.body.position.set(vw / 2, 330);
+    this.legal.position.set(vw / 2, 712);
+    this.playButton.place(vw / 2, 560);
+    this.againButton.place(vw / 2 - 170, 540);
+    this.menuButton.place(vw / 2 + 170, 540);
+    const left = jx / 2;
+    this.scoreText.position.set(left, 50);
+    this.bestText.position.set(left, 150);
+    this.nextText.position.set(left, 250);
+    this.tideText.position.set(left, 470);
+    this.comboText.position.set(left, 640);
+    this.mute.place(vw - 104, 12);
+  }
+
+  private draw(): void {
+    const j = this.jar;
+    const jx = this.jarX();
+    const g = this.g.clear();
+    if (this.world.visible) {
+      const W = toPixels(JAR_W);
+      const Hh = toPixels(JAR_H);
+      // Jar back wall and tide water.
+      g.roundRect(jx - 12, JAR_TOP - 8, W + 24, Hh + 20, 14).fill("#08202c");
+      g.rect(jx, JAR_TOP, W, Hh).fill("#12384d");
+      const waterTop = JAR_TOP + toPixels(floorY(j.tide));
+      // Lose line.
+      const lineY = JAR_TOP + toPixels(LINE_Y);
+      const danger = j.overTimer / LOSE_TIME;
+      for (let x = jx; x < jx + W; x += 24) g.rect(x, lineY - 2, 12, 4).fill({ color: "#ff5d5d", alpha: 0.5 + 0.5 * danger });
+      if (danger > 0) g.rect(jx, lineY - 10, W, 20).fill({ color: "#ff5d5d", alpha: 0.15 + 0.3 * danger });
+      // Pieces.
+      let label = 0;
+      for (const p of j.pieces.values()) {
+        const pos = p.body.getPosition();
+        const px = jx + toPixels(pos.x);
+        const py = JAR_TOP + toPixels(pos.y);
+        const r = toPixels(RADII[p.tier]!);
+        g.circle(px, py, r).fill(COLOURS[p.tier]!).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
+        g.circle(px - r * 0.3, py - r * 0.3, r * 0.22).fill({ color: "#ffffff", alpha: 0.4 });
+        const t = this.labels[label++];
+        if (t) {
+          t.visible = true;
+          t.text = String(p.tier + 1);
+          t.style.fontSize = Math.max(18, r * 0.8);
+          t.position.set(px, py + 2);
+        }
+      }
+      for (let k = label; k < this.labels.length; k++) this.labels[k]!.visible = false;
+      // Tide: water below the floor line, with a wavy top.
+      g.rect(jx, waterTop, W, JAR_TOP + Hh - waterTop + 2).fill({ color: "#2b7fb8", alpha: 0.95 });
+      for (let x = 0; x <= W; x += 10) g.circle(jx + x, waterTop + Math.sin(this.time * 3 + x / 22) * 3, 6).fill("#5fb4e6");
+      // Walls on top so pieces never overdraw the frame.
+      g.rect(jx - 12, JAR_TOP - 8, 12, Hh + 20).fill("#0b2a3a").rect(jx + W, JAR_TOP - 8, 12, Hh + 20).fill("#0b2a3a");
+      // Dropper and guide.
+      if (this.mode === "playing") {
+        const x = jx + toPixels(clampDropX(j, this.aimX));
+        const y = JAR_TOP + toPixels(DROP_Y);
+        const r = toPixels(RADII[j.current]!);
+        g.moveTo(x, y + r).lineTo(x, JAR_TOP + Hh).stroke({ color: "#ffffff", alpha: 0.18, width: 2 });
+        g.circle(x, y, r).fill({ color: COLOURS[j.current]!, alpha: canDrop(j) ? 1 : 0.35 }).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
+      }
+    } else for (const t of this.labels) t.visible = false;
+
+    const h = this.hudG.clear();
+    if (this.hud.visible) {
+      const left = jx / 2;
+      // Next piece.
+      const nr = Math.min(48, toPixels(RADII[j.next]!));
+      h.circle(left, 330 + 40, nr).fill(COLOURS[j.next]!).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
+      // Tide meter.
+      h.roundRect(left - 90, 510, 180, 22, 11).fill({ color: "#000000", alpha: 0.4 }).roundRect(left - 90, 510, 180 * Math.min(1, j.tide / TIDE_MAX), 22, 11).fill("#5fb4e6");
+      // Tier ladder on the right.
+      const rx = jx + toPixels(JAR_W) + 60;
+      for (let i = 0; i < TIERS; i++) {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const cx = rx + 50 + col * 100;
+        const cy = 150 + row * 90;
+        h.circle(cx, cy, 20).fill(COLOURS[i]!);
+      }
+      this.scoreText.text = String(j.score);
+      this.bestText.text = `Best ${this.best}`;
+      this.comboText.text = j.combo > 1 ? `combo x${j.combo}` : "";
+    }
+    void NAMES;
+  }
+}

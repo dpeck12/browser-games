@@ -79,7 +79,7 @@ export class PlayScene extends Scene {
   private readonly view = new ColonyView();
   /** Random source for ore events (live play only). */
   private readonly rng = new Rng(hashSeed(`colony-events-${Date.now()}`));
-  private readonly metalText = new Text({ text: "", style: style(22, { fill: "#c9f0ff", fontWeight: "600" }) });
+  private readonly metalText = new Text({ text: "", style: style(26, { fill: "#c9f0ff", fontWeight: "600" }) });
   private readonly eventText = new Text({ text: "", style: style(28, { stroke: { color: "#1b1026", width: 6 } }) });
   private readonly upgradesRect: Button = { x: 24, y: 612, w: 170, h: 88 };
   private readonly upgradesLabel = new Text({ text: "Upgrades", style: style(26) });
@@ -90,7 +90,7 @@ export class PlayScene extends Scene {
   private readonly upgMetal = new Text({ text: "", style: style(32, { fill: "#c9f0ff" }) });
   private readonly upgRows = UPGRADES.map(() => ({
     name: new Text({ text: "", style: style(30) }),
-    desc: new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) }),
+    desc: new Text({ text: "", style: style(26, { fill: "#d8c8ff", fontWeight: "500" }) }),
     cost: new Text({ text: "", style: style(30, { fill: "#c9f0ff" }) }),
   }));
   private readonly upgRects: Button[] = UPGRADES.map((_, i) => ({ x: 40, y: 130 + i * 98, w: 1200, h: 88 }));
@@ -100,17 +100,16 @@ export class PlayScene extends Scene {
   private upgTab = 0;
   private readonly tabRects: Button[] = [0, 1, 2].map((i) => ({ x: 40 + i * 270, y: 24, w: 250, h: 88 }));
   private readonly tabTexts = ["Upgrades", "Doctrine", "Achievements"].map((t) => new Text({ text: t, style: style(26) }));
-  private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: style(24, { fill: "#ffd36b" }) }));
-  private readonly doctrineRects: Button[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 160 + ti * 150, w: 380, h: 108 })));
-  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: style(26) }), desc: new Text({ text: "", style: style(19, { fontWeight: "500", fill: "#e8dcff", wordWrap: true, wordWrapWidth: 350 }) }) })));
-  private readonly doctrineNote = new Text({ text: "Pick one option per tier. They reset every launch, so each new rock is a fresh choice.", style: style(20, { fill: "#d8c8ff", fontWeight: "500" }) });
+  private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: style(26, { fill: "#ffd36b" }) }));
+  private readonly doctrineRects: Button[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 124 + ti * 160, w: 380, h: 152 })));
+  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: style(26) }), desc: new Text({ text: "", style: style(25, { fontWeight: "500", fill: "#e8dcff", wordWrap: true, wordWrapWidth: 350, lineHeight: 28 }) }) })));
   private readonly awardTitle = new Text({ text: "", style: style(30, { fill: "#ffd36b" }) });
-  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: style(21, { fontWeight: "600", lineHeight: 26 }) }));
+  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: style(26, { fontWeight: "600", lineHeight: 30 }) }));
   private readonly hud = new Container();
   private readonly oreText = new Text({ text: "", style: style(52) });
-  private readonly rateText = new Text({ text: "", style: style(24, { fill: "#d8c8ff", fontWeight: "500" }) });
+  private readonly rateText = new Text({ text: "", style: style(26, { fill: "#d8c8ff", fontWeight: "500" }) });
   private readonly rockBar = new Graphics();
-  private readonly rockText = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
+  private readonly rockText = new Text({ text: "", style: style(26, { fill: "#d8c8ff", fontWeight: "500" }) });
   private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#1b1026", width: 6 } }) });
   private readonly pauseButton = new Graphics();
   private readonly pauseRect: Button = { x: 1280 - 16 - BUTTON, y: 8, w: BUTTON, h: BUTTON };
@@ -120,7 +119,7 @@ export class PlayScene extends Scene {
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
   private readonly shopRects: Button[] = BUILDINGS.map((_, i) => ({ x: 790, y: 104 + i * 112, w: 460, h: 100 }));
   private readonly goalGfx = new Graphics();
-  private readonly goalTexts = [0, 1, 2].map((i) => new Text({ text: "", style: style(i === 0 ? 24 : 20) }));
+  private readonly goalTexts = [0, 1, 2].map((i) => new Text({ text: "", style: style(26) }));
   private readonly goalToast = new Text({ text: "", style: style(40, { fill: "#ffd36b", stroke: { color: "#1b1026", width: 6 } }) });
   private toastLife = 0;
   /** Index of the current goal as last seen, to celebrate when it moves forward. */
@@ -129,7 +128,7 @@ export class PlayScene extends Scene {
   private readonly shake = new Shake(14, 0.008, 1.8, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
   private readonly launchRect: Button = { x: 790, y: 560, w: 460, h: 110 };
   private readonly launchText = new Text({ text: "", style: style(30) });
-  private readonly launchSub = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
+  private readonly launchSub = new Text({ text: "", style: style(26, { fill: "#d8c8ff", fontWeight: "500" }) });
 
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
@@ -217,7 +216,7 @@ export class PlayScene extends Scene {
     if (this.mode === "upgrades") {
       this.tabRects.forEach((r, i) => out.push({ ...r, label: `tab ${i + 1}` }));
       if (this.upgTab === 0) this.upgRects.forEach((r, i) => out.push({ ...r, label: `upgrade ${i + 1}` }));
-      if (this.upgTab === 1) this.doctrineRects.flat().forEach((r, i) => out.push({ ...r, y: r.y + 28, h: r.h - 24, label: `doctrine ${i + 1}` }));
+      if (this.upgTab === 1) this.doctrineRects.flat().forEach((r, i) => out.push({ ...r, y: r.y + 36, h: r.h - 36, label: `doctrine ${i + 1}` }));
       out.push({ ...this.upgBack, label: "back" });
     }
     if (this.mode === "title" || this.mode === "welcome") out.push({ ...this.rectA, label: this.buttonAText.text });
@@ -512,12 +511,11 @@ export class PlayScene extends Scene {
       t.name.alpha = t.desc.alpha = t.cost.alpha = bought || ok ? 1 : 0.6;
     });
     // Doctrine: three tiers of three exclusive options.
-    this.doctrineNote.visible = this.upgTab === 1;
     DOCTRINES.forEach((tier, ti) => {
       const th = this.tierTexts[ti]!;
       th.visible = this.upgTab === 1;
       const picked = s.doctrine[ti] ?? -1;
-      setText(th, `${tier.name}  ·  ${picked >= 0 ? "chosen" : `${formatNumber(tier.cost)} metal, pick one`}`);
+      setText(th, `${tier.name}  ·  ${picked >= 0 ? "chosen" : `${formatNumber(tier.cost)} metal, pick one`}${ti === 0 ? "  ·  resets every launch" : ""}`);
       tier.options.forEach((o, oi) => {
         const t = this.doctrineTexts[ti]![oi]!;
         t.name.visible = t.desc.visible = this.upgTab === 1;
@@ -526,12 +524,12 @@ export class PlayScene extends Scene {
         const chosen = picked === oi;
         const closed = picked >= 0 && !chosen;
         const ok = canChooseDoctrine(s, ti, oi);
-        g.roundRect(r.x, r.y + 28, r.w, r.h - 28 + 4, 16).fill({ color: chosen ? 0x1f4a3a : ok ? 0x3b2a55 : 0x221a30, alpha: 0.95 });
-        if (ok) g.roundRect(r.x, r.y + 28, r.w, r.h - 28 + 4, 16).stroke({ color: 0xffd36b, width: 3 + pulse * 2 });
+        g.roundRect(r.x, r.y + 36, r.w, r.h - 36, 16).fill({ color: chosen ? 0x1f4a3a : ok ? 0x3b2a55 : 0x221a30, alpha: 0.95 });
+        if (ok) g.roundRect(r.x, r.y + 36, r.w, r.h - 36, 16).stroke({ color: 0xffd36b, width: 3 + pulse * 2 });
         setText(t.name, chosen ? `✓ ${o.name}` : o.name);
         setText(t.desc, o.desc);
-        t.name.position.y = r.y + 34;
-        t.desc.position.y = r.y + 70;
+        t.name.position.y = r.y + 42;
+        t.desc.position.y = r.y + 76;
         t.name.alpha = t.desc.alpha = closed ? 0.35 : ok || chosen ? 1 : 0.6;
       });
     });
@@ -672,14 +670,13 @@ export class PlayScene extends Scene {
     this.upgMetal.anchor.set(1, 0.5);
     this.upgMetal.position.set(1240, 68);
     this.awardTitle.position.set(40, 124);
-    this.doctrineNote.position.set(40, 124);
     this.tabTexts.forEach((t, i) => {
       t.anchor.set(0.5);
       t.position.set(this.tabRects[i]!.x + this.tabRects[i]!.w / 2, this.tabRects[i]!.y + this.tabRects[i]!.h / 2);
     });
     this.upgBackText.anchor.set(0.5);
     this.upgBackText.position.set(this.upgBack.x + this.upgBack.w / 2, this.upgBack.y + this.upgBack.h / 2);
-    this.upg.addChild(this.upgGfx, this.upgTitle, this.upgMetal, this.awardTitle, this.doctrineNote, ...this.tabTexts);
+    this.upg.addChild(this.upgGfx, this.upgTitle, this.upgMetal, this.awardTitle, ...this.tabTexts);
     this.upgRows.forEach((t, i) => {
       const r = this.upgRects[i]!;
       t.name.position.set(r.x + 22, r.y + 10);
@@ -694,7 +691,7 @@ export class PlayScene extends Scene {
       this.upg.addChild(t);
     });
     this.tierTexts.forEach((t, ti) => {
-      t.position.set(40, 124 + ti * 150 + 4 + 28);
+      t.position.set(40, 124 + ti * 160);
       t.visible = false;
       this.upg.addChild(t);
     });
@@ -713,7 +710,7 @@ export class PlayScene extends Scene {
     this.mute.place(this.pauseRect.x - BUTTON - 12, this.pauseRect.y);
     for (const rect of this.shopRects) {
       const name = new Text({ text: "", style: style(28) });
-      const info = new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) });
+      const info = new Text({ text: "", style: style(26, { fill: "#d8c8ff", fontWeight: "500" }) });
       const cost = new Text({ text: "", style: style(30, { fill: "#ffd36b" }) });
       name.position.set(rect.x + 22, rect.y + 16);
       info.position.set(rect.x + 22, rect.y + 56);

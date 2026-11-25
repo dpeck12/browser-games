@@ -105,11 +105,11 @@ export class PlayScene extends Scene {
   private readonly goldText = new Text({ text: "", style: style(30, { fill: "#ffd23f" }) });
   private readonly keepText = new Text({ text: "", style: style(26, { fill: "#b8d8c4" }) });
   private readonly keepBar = new Graphics();
-  private readonly nextText = new Text({ text: "", style: style(24, { fontWeight: "600", lineHeight: 34 }) });
+  private readonly nextText = new Text({ text: "", style: style(26, { fontWeight: "600", lineHeight: 34 }) });
   private readonly nextDots = new Graphics();
   /** One level/upgrade-cost label per slot, shown under each standing tower in the build phase. */
-  private readonly levelLabels: Text[] = Array.from({ length: TUNING.slots }, () => new Text({ text: "", style: style(20, { fill: "#ffd23f", stroke: { color: "#101820", width: 4 } }) }));
-  private readonly sideHint = new Text({ text: "", style: style(24, { fontWeight: "600", fill: "#b8d8c4", align: "center", wordWrap: true, wordWrapWidth: 250 }) });
+  private readonly levelLabels: Text[] = Array.from({ length: TUNING.slots }, () => new Text({ text: "", style: style(25, { fill: "#ffd23f", stroke: { color: "#101820", width: 4 }, align: "center", lineHeight: 28 }) }));
+  private readonly sideHint = new Text({ text: "", style: style(26, { fontWeight: "600", fill: "#b8d8c4", align: "center", wordWrap: true, wordWrapWidth: 270 }) });
   private readonly hint = new Text({ text: "", style: style(32, { stroke: { color: "#101820", width: 6 } }) });
   private readonly pauseButton = new Graphics();
   private pauseRect = { x: 0, y: 12, w: TAP, h: TAP };
@@ -132,7 +132,7 @@ export class PlayScene extends Scene {
   private readonly flash = new Graphics();
   private flashT = 0;
   private readonly floaters: Floater[] = Array.from({ length: FLOATERS }, () => ({
-    text: new Text({ text: "", style: style(22, { fill: "#ffd23f", stroke: { color: "#101820", width: 4 } }) }),
+    text: new Text({ text: "", style: style(26, { fill: "#ffd23f", stroke: { color: "#101820", width: 4 } }) }),
     age: 99,
     life: 0.8,
     x: 0,
@@ -171,8 +171,8 @@ export class PlayScene extends Scene {
 
     this.startBtn = this.makeButton("Start wave", 30, "#2f9e5a", () => this.beginWave());
     this.speedBtn = this.makeButton("1x", 30, "#34495e", () => (this.speed = this.speed === 1 ? 2 : 1));
-    this.rewardBtn = this.makeButton("", 24, "#8a5cd1", () => void this.claimReward());
-    this.buildBtns = TOWER_KINDS.map((kind) => this.makeButton("", 20, "#22313f", () => this.buildSelected(kind)));
+    this.rewardBtn = this.makeButton("", 26, "#8a5cd1", () => void this.claimReward());
+    this.buildBtns = TOWER_KINDS.map((kind) => this.makeButton("", 25, "#22313f", () => this.buildSelected(kind)));
     this.overlayBtnA = this.makeButton("", 34, "#2f9e5a", () => undefined);
     this.overlayBtnB = this.makeButton("", 28, "#34495e", () => undefined);
     this.overlayBtnC = this.makeButton("", 28, "#34495e", () => undefined);
@@ -802,12 +802,13 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     this.goldText.position.set(24, 62);
     this.keepText.position.set(24, 104);
     this.nextText.position.set(24, 172);
-    const right = w - 24 - 250;
-    this.sideHint.position.set(right + 125, 110);
+    // The right panel is 270 wide so two tower buttons (131 each) have room for a 25 px name beside the icon.
+    const right = w - 24 - 270;
+    this.sideHint.position.set(right + 135, 110);
     // Five towers in two columns of 121 px (each still TAP tall), so the panel keeps room for Reward and Start.
-    this.buildBtns.forEach((btn, i) => this.placeButton(btn, right + (i % 2) * 129, 160 + Math.floor(i / 2) * 96, 121, TAP));
-    this.placeButton(this.rewardBtn, right, h - 238, 250, TAP);
-    this.placeButton(this.startBtn, right, h - 138, 250, 108);
+    this.buildBtns.forEach((btn, i) => this.placeButton(btn, right + (i % 2) * 139, 160 + Math.floor(i / 2) * 96, 131, TAP));
+    this.placeButton(this.rewardBtn, right, h - 238, 270, TAP);
+    this.placeButton(this.startBtn, right, h - 138, 270, 108);
     this.placeButton(this.speedBtn, 24, h - 124, 110, TAP);
     this.hint.position.set(w / 2, h - 50);
 
@@ -865,7 +866,8 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     // Tower level and next upgrade cost, under each standing tower (build phase only).
     this.levelLabels.forEach((label, i) => {
       const text = building ? towerLevelLabel(s, i) : "";
-      setText(label, text);
+      // Two lines ("Lv 2" over "next 45g"): half as wide, so neighbouring towers' labels do not run together.
+      setText(label, text.replace(" · ", "\n"));
       label.visible = text !== "";
       if (label.visible) {
         const p = this.view.slotScreen(s, i);

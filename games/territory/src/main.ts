@@ -1,6 +1,7 @@
-import { Game } from "@bg/core";
+import { Game, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene, type PlayOptions } from "./play";
+import { theme } from "./theme";
 
 const parent = document.getElementById("app");
 if (!parent) throw new Error("#app element missing");
@@ -14,7 +15,7 @@ if (import.meta.env.DEV) {
   options.autoplay = params.has("autoplay");
 }
 
-const game = new Game({ id: "isle-rivals", parent, background: "#0e3a52", fit: "expand", orientation: "landscape", actionKeys: [] });
+const game = new Game({ id: "isle-rivals", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape", actionKeys: [] });
 const portal = createPortal({
   onAdStart: () => (game.paused = true),
   onAdEnd: () => (game.paused = false),
@@ -23,6 +24,7 @@ const portal = createPortal({
 // Load the portal SDK in parallel; enable play once it's ready (see Gust).
 const portalReady = portal.init();
 await game.start();
+await loadThemeFonts(theme);
 const scene = new PlayScene(game, portal, options);
 await game.scenes.switchTo(scene);
 await portalReady;

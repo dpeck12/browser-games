@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { heightAt, type Level } from "./levels";
 import type { WobbleSim } from "./sim";
+import { theme } from "./theme";
 
 /** Terrain strip depth, matches the 4 m physics strip. */
 const DEPTH = 4;
@@ -22,9 +23,9 @@ export class Renderer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     parent.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color("#9fd8ff");
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#5a7a3a", 1.6));
-    const sun = new THREE.DirectionalLight("#ffffff", 1.2);
+    this.scene.background = new THREE.Color(theme.colors.bg);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, theme.materials.sand!, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.9);
     sun.position.set(-10, 20, 30);
     this.scene.add(sun);
 
@@ -52,20 +53,20 @@ export class Renderer {
     shape.lineTo(-5, FLOOR_Y);
     const geo = new THREE.ExtrudeGeometry(shape, { depth: DEPTH, bevelEnabled: false });
     geo.translate(0, 0, -DEPTH / 2);
-    const mat = new THREE.MeshStandardMaterial({ color: "#6fb54a", roughness: 0.9 });
+    const mat = new THREE.MeshStandardMaterial({ color: theme.materials.sand!, roughness: 0.9 });
     this.terrain = new THREE.Mesh(geo, mat);
     this.scene.add(this.terrain);
 
     // Finish flag at the end of the course.
     const flag = new THREE.Mesh(
       new THREE.BoxGeometry(0.15, 5, 0.15),
-      new THREE.MeshStandardMaterial({ color: "#ffffff" }),
+      new THREE.MeshStandardMaterial({ color: theme.colors.ink }),
     );
     flag.position.set(level.length, heightAt(level, level.length) + 2.5, 0);
     this.terrain.add(flag);
     const banner = new THREE.Mesh(
       new THREE.BoxGeometry(1.4, 0.8, 0.1),
-      new THREE.MeshStandardMaterial({ color: "#ff5c8a" }),
+      new THREE.MeshStandardMaterial({ color: theme.colors.danger }),
     );
     banner.position.set(0.7, 1.9, 0);
     flag.add(banner);
@@ -115,11 +116,11 @@ export class Renderer {
   private buildBuggy(): void {
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(2.0, 0.6, 1.2),
-      new THREE.MeshStandardMaterial({ color: "#ffb020", roughness: 0.5 }),
+      new THREE.MeshStandardMaterial({ color: theme.colors.primary, roughness: 0.5 }),
     );
     const cabin = new THREE.Mesh(
       new THREE.BoxGeometry(1.0, 0.5, 1.0),
-      new THREE.MeshStandardMaterial({ color: "#2b8cff", roughness: 0.4 }),
+      new THREE.MeshStandardMaterial({ color: theme.colors.accent, roughness: 0.4 }),
     );
     cabin.position.set(-0.2, 0.5, 0);
     this.buggy.add(body, cabin);
@@ -127,7 +128,7 @@ export class Renderer {
     // Wheels sit at the four mount points used by the physics vehicle.
     const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.25, 16);
     wheelGeo.rotateX(Math.PI / 2); // axle along z, as in the physics
-    const wheelMat = new THREE.MeshStandardMaterial({ color: "#222222", roughness: 0.8 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: theme.colors.ink, roughness: 0.8 });
     for (let i = 0; i < 4; i++) {
       const wheel = new THREE.Mesh(wheelGeo, wheelMat);
       // Wheels move in world space (sync sets their position), so they sit outside the buggy group.

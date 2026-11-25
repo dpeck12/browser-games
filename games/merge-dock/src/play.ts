@@ -77,7 +77,7 @@ export class PlayScene extends Scene {
 
   private readonly hud = new Container();
   private readonly dayText = new Text({ text: "", style: style(30, { stroke: { color: "#3a2410", width: 5 } }) });
-  private readonly shipText = new Text({ text: "", style: style(24, { fill: "#fff6e0", stroke: { color: "#3a2410", width: 4 } }) });
+  private readonly shipText = new Text({ text: "", style: style(26, { fill: "#fff6e0", stroke: { color: "#3a2410", width: 4 } }) });
   private readonly coinText = new Text({ text: "", style: style(30, { fill: "#ffe066", stroke: { color: "#3a2410", width: 5 } }) });
   private readonly pauseButton = new Graphics();
   private readonly pauseRect = { x: W - 100, y: 8, w: 88, h: 88 };
@@ -97,7 +97,7 @@ export class PlayScene extends Scene {
   private readonly shopCoins = new Text({ text: "", style: style(34, { fill: "#ffe066", stroke: { color: "#3a2410", width: 5 } }) });
   private readonly shopRows = UPGRADES.map(() => ({
     name: new Text({ text: "", style: style(36, { stroke: { color: "#3a2410", width: 5 } }) }),
-    desc: new Text({ text: "", style: style(24, { fontWeight: "500", fill: "#fff6e0" }) }),
+    desc: new Text({ text: "", style: style(26, { fontWeight: "500", fill: "#fff6e0" }) }),
     pips: new Graphics(),
   }));
   private readonly buyButtons: Button[];

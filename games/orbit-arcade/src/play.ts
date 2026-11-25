@@ -93,8 +93,6 @@ export class PlayScene extends Scene {
   private readonly overlayDim = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: display(theme.scale.title) });
   private readonly overlayBody = new Text({ text: "", style: body(theme.scale.body, { align: "center" }) });
-  /** Terms and privacy line, always on the overlay. No external link: nothing is collected or shared. */
-  private readonly legal = new Text({ text: import.meta.env.VITE_PORTAL === "gamepix" ? "Terms & Privacy: Ringhop saves your best score, stats and recent runs in this browser through GamePix. No personal information is collected." : "Terms & Privacy: Ringhop saves your best score, stats and recent runs. On CrazyGames these save to your account; elsewhere they stay in your browser. No personal information is collected.",style: body(theme.scale.legal, { fill: colors.textMuted, align: "center", wordWrap: true, wordWrapWidth: 1100 }) });
   private readonly playButton = new Button(theme, "Play", "primary", 280);
   private readonly retryButton = new Button(theme, "Retry", "primary", 280);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 280);
@@ -512,8 +510,7 @@ export class PlayScene extends Scene {
     this.missionPanel.addChild(this.missionBars, this.missionHead, ...this.missionRows, ...this.missionLabels);
     this.missionPanel.visible = false;
     // The missions sit above the dimmer so their text stays readable.
-    this.overlay.addChild(this.overlayDim, this.missionPanel, this.overlayTitle, this.overlayBody, this.legal);
-    this.legal.anchor.set(0.5);
+    this.overlay.addChild(this.overlayDim, this.missionPanel, this.overlayTitle, this.overlayBody);
     for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton, this.hangarButton]) this.overlay.addChild(b.root);
   }
 
@@ -547,13 +544,12 @@ export class PlayScene extends Scene {
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: colors.overlay, alpha: 0.75 });
     this.overlayTitle.position.set(w / 2, h * 0.24);
     this.overlayBody.position.set(w / 2, h * 0.43);
-    this.legal.position.set(w / 2, h - 48);
     this.playButton.place(w / 2, h * 0.6);
     this.retryButton.place(w / 2 - 170, h * 0.6);
     this.menuButton.place(w / 2 + 170, h * 0.6);
     this.continueButton.place(w / 2, h * 0.62);
     this.skipButton.place(w / 2, h * 0.8);
-    // Below Play / Retry, and clear of the legal line at the bottom (h - 48).
+    // Below Play / Retry.
     this.hangarButton.place(w / 2, h * 0.6 + 104);
     // Missions: a column at the left, clear of the rings (the widest ring reaches w / 2 - 275 - 12).
     this.missionPanel.position.set(Math.max(32, Math.min(44, w / 2 - 330 - 300)), 124);
