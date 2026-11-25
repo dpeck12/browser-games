@@ -13,7 +13,7 @@ import {
 } from "./battle";
 
 /** Order the bot buys towers in, for slots 1..5 (slot 0 starts with a cannon). */
-export const BOT_BUILD_ORDER: readonly TowerKind[] = ["frost", "cannon", "bolt", "cannon", "bolt"];
+export const BOT_BUILD_ORDER: readonly TowerKind[] = ["frost", "cannon", "mortar", "mortar", "pulse"];
 
 /**
  * The ring turn this step that points the most towers at the most enemies.
@@ -47,10 +47,10 @@ export function botTurn(s: BattleState, dt: number): number {
 }
 
 /** Buy towers in BOT_BUILD_ORDER while the next one is affordable, then spend the rest on upgrades. */
-export function botBuild(s: BattleState): void {
+export function botBuild(s: BattleState, order: readonly TowerKind[] = BOT_BUILD_ORDER): void {
   for (let i = 1; i < TUNING.slots; i++) {
     if (s.towers[i] !== null) continue;
-    const kind = BOT_BUILD_ORDER[i - 1]!;
+    const kind = order[i - 1]!;
     if (!build(s, i, kind)) break;
   }
   // Upgrade the lowest-level tower first, as long as it is affordable.

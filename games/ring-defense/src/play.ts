@@ -2,7 +2,8 @@ import { FixedStep, HitStop, MuteButton, Particles, Scene, Shake, type Game, typ
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
-import { MAP, MAPS, QUICK_WAVES, mapOf, otherMapsOpen, recordKey } from "./map";
+import { MAP, MAPS, QUICK_WAVES, mapOf, otherMapsOpen, pickSeed, recordKey } from "./map";
+import { hashSeed } from "@bg/core";
 import { loadProgress, recordEnd, restoreRun, saveProgress, snapshotRun, type Progress } from "./progress";
 import { ENEMY_COLOR, FieldView, drawTower } from "./render";
 import { botBuild, botTurn } from "./sim/bot";
@@ -55,7 +56,7 @@ const TAP = 88;
 
 /** Floating "+6" gold texts: a small pool, so a late wave can't allocate or flood the screen. */
 const FLOATERS = 14;
-const COLOR_HEX: Record<EnemyKind, number> = { grunt: 0xff4d5e, runner: 0xffd23f, brute: 0xc77dff };
+const COLOR_HEX: Record<EnemyKind, number> = { grunt: 0xff4d5e, runner: 0xffd23f, brute: 0xc77dff, armored: 0x9aa7b8, splitter: 0x5ee6a8 };
 
 interface Floater {
   text: Text;
@@ -120,6 +121,8 @@ export class PlayScene extends Scene {
   /** The map being played: Crossroads (full or quick), Switchback or Endless. */
   private map: MapDef = MAP;
   private quick = false;
+  /** The run's map variant seed: 0 is the authored map (a first run), anything else shuffles lanes and some wave pairs. */
+  private seed = 0;
 
   // Juice. `world` is shaken; the HUD and overlays are not.
   private readonly world = new Container();
@@ -169,7 +172,7 @@ export class PlayScene extends Scene {
     this.startBtn = this.makeButton("Start wave", 30, "#2f9e5a", () => this.beginWave());
     this.speedBtn = this.makeButton("1x", 30, "#34495e", () => (this.speed = this.speed === 1 ? 2 : 1));
     this.rewardBtn = this.makeButton("", 24, "#8a5cd1", () => void this.claimReward());
-    this.buildBtns = TOWER_KINDS.map((kind) => this.makeButton("", 26, "#22313f", () => this.buildSelected(kind)));
+    this.buildBtns = TOWER_KINDS.map((kind) => this.makeButton("", 20, "#22313f", () => this.buildSelected(kind)));
     this.overlayBtnA = this.makeButton("", 34, "#2f9e5a", () => undefined);
     this.overlayBtnB = this.makeButton("", 28, "#34495e", () => undefined);
     this.overlayBtnC = this.makeButton("", 28, "#34495e", () => undefined);
@@ -395,7 +398,8 @@ export class PlayScene extends Scene {
     const choice = mapOf(this.progress.mapChoice, false);
     const runHere = run !== null && (run.mapId ?? "crossroads") === choice.id;
     this.quick = runHere && run.quick === true;
-    this.map = runHere ? mapOf(run.mapId, this.quick) : choice;
+    this.seed = runHere ? run.seed ?? 0 : 0;
+    this.map = runHere ? mapOf(run.mapId, this.quick, this.seed) : choice;
     this.view.setMap(this.map);
     this.state = runHere ? restoreRun(run) : initialState();
     const total = totalWaves(this.map);
@@ -478,7 +482,10 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
 
   private newRun(quick = this.quick): void {
     this.quick = quick && this.progress.mapChoice === "crossroads";
-    this.map = mapOf(this.progress.mapChoice, this.quick);
+    // A player's first run is the authored map (the tutorial's wave 1 and 2 are fixed anyway); after that each run gets its own variant.
+    const first = this.progress.wins + this.progress.losses === 0;
+    this.seed = first ? 0 : pickSeed(this.progress.mapChoice, (hashSeed(`ring-keep-${Date.now()}-${this.progress.wins + this.progress.losses}`) % 100_000) / 100_000);
+    this.map = mapOf(this.progress.mapChoice, this.quick, this.seed);
     this.view.setMap(this.map);
     this.state = initialState();
     this.selected = -1;
@@ -614,7 +621,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
 
   private saveRun(): void {
     if (this.state.phase !== "build") return;
-    this.progress.run = snapshotRun(this.state, this.quick, this.map.id);
+    this.progress.run = snapshotRun(this.state, this.quick, this.map.id, this.seed);
     saveProgress(this.game.storage, this.progress);
   }
 
@@ -797,7 +804,8 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     this.nextText.position.set(24, 172);
     const right = w - 24 - 250;
     this.sideHint.position.set(right + 125, 110);
-    this.buildBtns.forEach((btn, i) => this.placeButton(btn, right, 160 + i * 96, 250, TAP));
+    // Five towers in two columns of 121 px (each still TAP tall), so the panel keeps room for Reward and Start.
+    this.buildBtns.forEach((btn, i) => this.placeButton(btn, right + (i % 2) * 129, 160 + Math.floor(i / 2) * 96, 121, TAP));
     this.placeButton(this.rewardBtn, right, h - 238, 250, TAP);
     this.placeButton(this.startBtn, right, h - 138, 250, 108);
     this.placeButton(this.speedBtn, 24, h - 124, 110, TAP);
@@ -872,9 +880,10 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       const kind = TOWER_KINDS[i]!;
       btn.root.visible = showBuild;
       btn.enabled = showBuild && canBuild(s, this.selected, kind);
-      setText(btn.label, `      ${cap(kind)}  ${TUNING.towers[kind].cost}g`);
+      setText(btn.label, `${cap(kind)}\n${TUNING.towers[kind].cost}g`);
       this.paintButton(btn);
-      if (showBuild) drawTower(btn.bg, kind, btn.x + 40, btn.y + btn.h / 2, 18);
+      btn.label.position.x = btn.x + 34 + (btn.w - 34) / 2;
+      if (showBuild) drawTower(btn.bg, kind, btn.x + 22, btn.y + btn.h / 2, 13);
     });
     setText(
       this.sideHint,

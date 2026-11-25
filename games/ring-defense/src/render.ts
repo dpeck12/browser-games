@@ -16,11 +16,15 @@ export const ENEMY_COLOR: Record<EnemyKind, string> = {
   grunt: "#ff4d5e",
   runner: "#ffd23f",
   brute: "#c77dff",
+  armored: "#9aa7b8",
+  splitter: "#5ee6a8",
 };
 export const TOWER_COLOR: Record<TowerKind, string> = {
   cannon: "#ff9f43",
   frost: "#4cc9f0",
   bolt: "#9dff8a",
+  mortar: "#ff6b6b",
+  pulse: "#f5a6ff",
 };
 
 export interface DrawOptions {
@@ -174,6 +178,9 @@ export class FieldView {
       const r = def.radius * 1.25;
       u.circle(x, y, r).fill(until > o.time ? "#ffffff" : ENEMY_COLOR[e.kind]).stroke({ color: "#101820", width: 3 });
       if (e.kind === "brute") u.circle(x, y, r * 0.55).stroke({ color: "#101820", width: 3 });
+      // Armored: a thick plate ring. Splitter: a seam across it, so the two read without colour.
+      if (e.kind === "armored") u.circle(x, y, r + 3).stroke({ color: "#e8edf3", width: 4 });
+      if (e.kind === "splitter") u.moveTo(x - r * 0.8, y).lineTo(x + r * 0.8, y).stroke({ color: "#101820", width: 3 });
       if (e.slow > 0) u.circle(x, y, r + 4).stroke({ color: TOWER_COLOR.frost, width: 3 });
       if (e.hp < e.maxHp) {
         u.rect(x - 14, y - r - 10, 28, 5).fill("#101820");
@@ -192,15 +199,23 @@ export class FieldView {
       } else if (fx.kind === "leak") {
         f.circle(0, 0, TUNING.keepRadius * k + 10 * (1 - t)).stroke({ color: "#ff4d5e", width: 6, alpha: t });
       } else {
-        const width = fx.kind === "cannon" ? 7 : fx.kind === "bolt" ? 4 : 3;
+        if (fx.kind === "pulse") {
+          // An expanding ring from the tower: it hits everything in the arc, so draw the reach.
+          f.circle(fx.x1 * k, fx.y1 * k, TUNING.towers.pulse.range * k * (1 - t * 0.55)).stroke({ color: TOWER_COLOR.pulse, width: 4, alpha: 0.7 * t });
+          continue;
+        }
+        const width = fx.kind === "cannon" ? 7 : fx.kind === "mortar" ? 9 : fx.kind === "bolt" ? 4 : 3;
         f.moveTo(fx.x1 * k, fx.y1 * k).lineTo(fx.x2 * k, fx.y2 * k).stroke({ color: TOWER_COLOR[fx.kind], width, alpha: t });
-        if (fx.kind === "cannon") f.circle(fx.x2 * k, fx.y2 * k, TUNING.towers.cannon.splash * k * (1.2 - t * 0.4)).fill({ color: TOWER_COLOR.cannon, alpha: 0.35 * t });
+        if (fx.kind === "cannon" || fx.kind === "mortar") {
+          const splash = TUNING.towers[fx.kind].splash;
+          f.circle(fx.x2 * k, fx.y2 * k, splash * k * (1.2 - t * 0.4)).fill({ color: TOWER_COLOR[fx.kind], alpha: 0.35 * t });
+        }
       }
     }
   }
 }
 
-/** Tower icon: cannon = square, frost = diamond, bolt = triangle. Also used on build buttons. */
+/** Tower icon: cannon = square, frost = diamond, bolt = triangle, mortar = round with a barrel, pulse = hexagon. Also used on build buttons. */
 export function drawTower(g: Graphics, kind: TowerKind, x: number, y: number, size: number, facing = -Math.PI / 2): void {
   const c = TOWER_COLOR[kind];
   const ox = Math.cos(facing);
@@ -211,6 +226,16 @@ export function drawTower(g: Graphics, kind: TowerKind, x: number, y: number, si
   } else if (kind === "frost") {
     g.poly([x, y - size, x + size, y, x, y + size, x - size, y]).fill(c).stroke({ color: "#101820", width: 3 });
     g.circle(x + ox * size * 0.4, y + oy * size * 0.4, size * 0.25).fill("#e8fbff");
+  } else if (kind === "mortar") {
+    // A wide barrel on a round base.
+    g.circle(x, y, size * 0.85).fill(c).stroke({ color: "#101820", width: 3 });
+    g.moveTo(x, y).lineTo(x + ox * size * 1.25, y + oy * size * 1.25).stroke({ color: "#2a1414", width: size * 0.6, cap: "round" });
+  } else if (kind === "pulse") {
+    // A hexagon with a ring: it radiates rather than aims.
+    const hex: number[] = [];
+    for (let i = 0; i < 6; i++) hex.push(x + Math.cos((i * Math.PI) / 3) * size, y + Math.sin((i * Math.PI) / 3) * size);
+    g.poly(hex).fill(c).stroke({ color: "#101820", width: 3 });
+    g.circle(x, y, size * 0.45).stroke({ color: "#ffffff", width: 3 });
   } else {
     const p = (a: number, r: number): [number, number] => [x + Math.cos(facing + a) * r, y + Math.sin(facing + a) * r];
     g.poly([...p(0, size * 1.1), ...p(2.3, size), ...p(-2.3, size)]).fill(c).stroke({ color: "#101820", width: 3 });

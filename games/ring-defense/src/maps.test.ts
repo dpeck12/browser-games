@@ -88,13 +88,13 @@ describe("Endless mode", () => {
     }
   });
 
-  it("grows: later waves are bigger, have more groups, and bring in runners and brutes", () => {
-    const threat = (i: number) => endlessWave(i).reduce((n, g) => n + g.count * { grunt: 2, runner: 1.5, brute: 6 }[g.kind], 0);
+  it("grows: later waves are bigger, have more groups, and bring in every enemy type", () => {
+    const threat = (i: number) => endlessWave(i).reduce((n, g) => n + g.count * { grunt: 2, runner: 1.5, brute: 6, armored: 4, splitter: 3 }[g.kind], 0);
     const avg = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => threat(from + k)).reduce((a, b) => a + b, 0) / (to - from);
     expect(avg(20, 30)).toBeGreaterThan(avg(0, 10) * 2);
     expect(Math.max(...Array.from({ length: 12 }, (_, i) => endlessWave(i + 8).length))).toBeGreaterThan(endlessWave(0).length);
     const kinds = new Set(Array.from({ length: 12 }, (_, i) => endlessWave(i + 6).flatMap((g) => g.kind)).flat());
-    expect(kinds).toEqual(new Set(["grunt", "runner", "brute"]));
+    expect(kinds).toEqual(new Set(["grunt", "runner", "brute", "armored", "splitter"]));
     expect(endlessWave(0).every((g) => g.kind === "grunt")).toBe(true);
   });
 

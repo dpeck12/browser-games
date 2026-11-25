@@ -6,8 +6,8 @@
  * centre of the keep at (0, 0), +y down (screen space).
  */
 
-export type TowerKind = "cannon" | "frost" | "bolt";
-export type EnemyKind = "grunt" | "runner" | "brute";
+export type TowerKind = "cannon" | "frost" | "bolt" | "mortar" | "pulse";
+export type EnemyKind = "grunt" | "runner" | "brute" | "armored" | "splitter";
 export type Phase = "build" | "wave" | "won" | "lost";
 
 /** Tuning. Everything that affects balance or feel lives here. */
@@ -31,12 +31,16 @@ export const TUNING = {
   laneJitter: 0.07,
   slowFactor: 0.45,
   /** Enemy hit points grow by this fraction per wave (wave 1 = base). */
-  hpPerWave: 0.3,
+  hpPerWave: 0.26,
   effectLife: 0.22,
   towers: {
     cannon: { cost: 50, damage: 30, reload: 1.1, range: 230, arc: 0.6, splash: 40, slow: 0, chain: 0 },
     frost: { cost: 40, damage: 6, reload: 0.35, range: 210, arc: 0.75, splash: 0, slow: 1.3, chain: 0 },
     bolt: { cost: 70, damage: 16, reload: 0.75, range: 250, arc: 0.5, splash: 0, slow: 0, chain: 3 },
+    /** Mortar: long range, a narrow arc and a big blast on a slow reload. Strong against clumps and armour. */
+    mortar: { cost: 80, damage: 55, reload: 2.4, range: 340, arc: 0.4, splash: 70, slow: 0, chain: 0 },
+    /** Pulse: hits every enemy in its arc and short range at once. Strong against swarms, weak against armour. */
+    pulse: { cost: 60, damage: 11, reload: 0.9, range: 165, arc: 1.0, splash: 0, slow: 0, chain: 0 },
   },
   /** Bolt jumps to the next enemy within this distance. */
   chainRange: 80,
@@ -46,10 +50,16 @@ export const TUNING = {
     grunt: { hp: 32, speed: 36, armor: 0, damage: 1, bounty: 6, radius: 11 },
     runner: { hp: 15, speed: 68, armor: 0, damage: 1, bounty: 4, radius: 8 },
     brute: { hp: 120, speed: 22, armor: 5, damage: 3, bounty: 15, radius: 16 },
+    /** Armored: high armour shrugs off weak hits (bolt and pulse barely scratch it). */
+    armored: { hp: 50, speed: 28, armor: 6, damage: 2, bounty: 12, radius: 13 },
+    /** Splitter: breaks into two runners when it dies, so it must be killed away from the keep. */
+    splitter: { hp: 40, speed: 30, armor: 0, damage: 1, bounty: 8, radius: 13 },
   },
+  /** What a splitter leaves behind: this many runners, each with this fraction of a runner's hit points. */
+  split: { count: 2, hpFraction: 0.5 },
 } as const;
 
-export const TOWER_KINDS: readonly TowerKind[] = ["cannon", "frost", "bolt"];
+export const TOWER_KINDS: readonly TowerKind[] = ["cannon", "frost", "bolt", "mortar", "pulse"];
 
 /** A run of enemies down one lane in a wave. */
 export interface Group {
@@ -317,8 +327,9 @@ export function stepBattle(map: MapDef, s: BattleState, turn: number, dt: number
     s.cooldowns[i] = TUNING.towers[kind].reload;
   }
 
-  // Remove the dead and the leaked.
+  // Remove the dead and the leaked. A splitter that is shot down (not one that leaks) leaves runners.
   const alive: Enemy[] = [];
+  const born: Enemy[] = [];
   for (const e of s.enemies) {
     if (e.hp > 0) alive.push(e);
     else if (e.r >= 0) {
@@ -326,9 +337,17 @@ export function stepBattle(map: MapDef, s: BattleState, turn: number, dt: number
       s.gold += bounty;
       const p = enemyPos(e);
       s.effects.push({ kind: "pop", x1: p.x, y1: p.y, x2: p.x, y2: p.y, age: 0, enemy: e.kind, gold: bounty });
+      if (e.kind === "splitter") {
+        const hp = Math.max(1, Math.round(TUNING.enemies.runner.hp * (1 + (map.hpPerWave ?? TUNING.hpPerWave) * s.wave) * TUNING.split.hpFraction));
+        for (let k = 0; k < TUNING.split.count; k++) {
+          // Small fixed spread either side of the parent, so the pair does not stack on one point.
+          const spread = (k - (TUNING.split.count - 1) / 2) * 0.06;
+          born.push({ id: s.nextId++, kind: "runner", angle: e.angle + spread, r: e.r, hp, maxHp: hp, slow: 0 });
+        }
+      }
     }
   }
-  s.enemies = alive;
+  s.enemies = alive.concat(born);
 
   if (s.keep <= 0) {
     s.keep = 0;
@@ -371,12 +390,15 @@ function fire(s: BattleState, slot: number, kind: TowerKind, target: Enemy): voi
   const from = slotPos(s, slot);
   const tp = enemyPos(target);
   s.effects.push({ kind, x1: from.x, y1: from.y, x2: tp.x, y2: tp.y, age: 0 });
-  if (kind === "cannon") {
+  if (kind === "cannon" || kind === "mortar") {
     for (const e of s.enemies) {
       if (e.hp <= 0) continue;
       const p = enemyPos(e);
       if (e === target || Math.hypot(p.x - tp.x, p.y - tp.y) <= def.splash) hit(e, damage);
     }
+  } else if (kind === "pulse") {
+    // Everything in the arc and range takes the hit.
+    for (const e of s.enemies) if (e.hp > 0 && inArc(s, slot, e)) hit(e, damage);
   } else if (kind === "frost") {
     hit(target, damage);
     target.slow = def.slow;

@@ -25,23 +25,24 @@ export const MAP: MapDef = {
     [g("grunt", 6, 2, 0.5, 1.5), g("runner", 6, 0, 5, 0.8)],
     // 4: first brute.
     [g("brute", 2, 1, 0.5, 5), g("grunt", 8, 3, 3, 1.2)],
-    // 5: three sides at once.
-    [g("runner", 8, 2, 0.5, 0.7), g("grunt", 8, 4, 2, 1.1), g("grunt", 6, 0, 8, 1)],
-    // 6: brutes behind a grunt screen.
-    [g("grunt", 10, 5, 0.5, 0.9), g("brute", 3, 5, 6, 3), g("runner", 8, 3, 9, 0.6)],
+    // 5: three sides at once, and the first armored enemies.
+    [g("runner", 8, 2, 0.5, 0.7), g("grunt", 8, 4, 2, 1.1), g("armored", 2, 0, 8, 2.5)],
+    // 6: brutes behind a grunt screen, and the first splitters.
+    [g("grunt", 10, 5, 0.5, 0.9), g("brute", 3, 5, 6, 3), g("splitter", 3, 3, 9, 1.6)],
     // 7: pincer.
     [g("runner", 10, 0, 0.5, 0.5), g("runner", 10, 1, 0.5, 0.5), g("brute", 3, 2, 8, 3)],
     // 8: everything, four lanes.
-    [g("grunt", 12, 3, 0.5, 0.8), g("brute", 4, 4, 3, 2.5), g("runner", 12, 5, 7, 0.45), g("grunt", 8, 1, 12, 0.8)],
+    [g("grunt", 12, 3, 0.5, 0.8), g("brute", 4, 4, 3, 2.5), g("runner", 12, 5, 7, 0.45), g("armored", 3, 1, 12, 1.8)],
     // 9: brute march.
-    [g("brute", 6, 0, 0.5, 2), g("brute", 4, 2, 6, 2.5), g("runner", 14, 1, 10, 0.4)],
+    [g("brute", 6, 0, 0.5, 2), g("brute", 4, 2, 6, 2.5), g("splitter", 4, 1, 10, 1.1)],
     // 10: the siege.
     [
       g("grunt", 14, 2, 0.5, 0.6),
       g("runner", 14, 4, 4, 0.4),
       g("brute", 5, 0, 6, 2),
       g("brute", 4, 3, 12, 2.2),
-      g("grunt", 12, 5, 16, 0.6),
+      g("armored", 3, 5, 16, 1.6),
+      g("splitter", 3, 1, 18, 1.4),
     ],
   ],
 };
@@ -77,13 +78,13 @@ export const MAP_SWITCHBACK: MapDef = {
     // 4: a brute from one side while grunts come from the other.
     [g("brute", 2, 2, 0.5, 5), g("grunt", 8, 0, 4, 1.2)],
     // 5: a runner stream and two grunt lines.
-    [g("runner", 10, 4, 0.5, 0.7), g("grunt", 8, 1, 2, 1.1), g("grunt", 8, 3, 6, 1.1)],
+    [g("runner", 10, 4, 0.5, 0.7), g("grunt", 8, 1, 2, 1.1), g("armored", 3, 3, 6, 2.2)],
     // 6: brutes from opposite sides.
-    [g("brute", 3, 0, 0.5, 3), g("brute", 3, 2, 2, 3), g("runner", 8, 4, 8, 0.6)],
+    [g("brute", 3, 0, 0.5, 3), g("brute", 3, 2, 2, 3), g("splitter", 4, 4, 8, 1.4)],
     // 7: two runner streams from opposite sides.
-    [g("runner", 12, 1, 0.5, 0.55), g("runner", 12, 3, 0.5, 0.55), g("grunt", 6, 4, 9, 1)],
+    [g("runner", 12, 1, 0.5, 0.55), g("runner", 12, 3, 0.5, 0.55), g("armored", 3, 4, 9, 2)],
     // 8: three lanes in turn, a brute between.
-    [g("grunt", 10, 0, 0.5, 0.8), g("grunt", 10, 2, 5, 0.8), g("brute", 3, 1, 4, 3), g("runner", 8, 4, 11, 0.5)],
+    [g("grunt", 10, 0, 0.5, 0.8), g("grunt", 10, 2, 5, 0.8), g("brute", 3, 1, 4, 3), g("splitter", 4, 4, 11, 1.2)],
     // 9: brute march from both sides.
     [g("brute", 4, 0, 0.5, 2.4), g("brute", 4, 2, 1, 2.4), g("runner", 8, 3, 9, 0.5)],
     // 10: everything.
@@ -118,7 +119,7 @@ function lcg(seed: number): () => number {
 }
 
 /** Rough threat each enemy adds, so a wave's "budget" can be split into counts. */
-const POINTS: Record<Group["kind"], number> = { grunt: 2, runner: 1.5, brute: 6 };
+const POINTS: Record<Group["kind"], number> = { grunt: 2, runner: 1.5, brute: 6, armored: 4, splitter: 3 };
 
 /**
  * Wave `i` (0-based) of the endless mode, made from its index alone. The budget grows every wave, new
@@ -126,8 +127,8 @@ const POINTS: Record<Group["kind"], number> = { grunt: 2, runner: 1.5, brute: 6 
  * a little more than the one before and the mix keeps changing. The first waves match the early
  * waves of the other maps: one group, slow grunts.
  */
-export function endlessWave(i: number): Group[] {
-  const rand = lcg(0x9e3779b1 ^ Math.imul(i + 1, 0x85ebca6b));
+export function endlessWave(i: number, seed = 0): Group[] {
+  const rand = lcg(0x9e3779b1 ^ Math.imul(i + 1, 0x85ebca6b) ^ Math.imul(seed, 0x27d4eb2f));
   const pick = <T,>(items: readonly T[]): T => items[Math.floor(rand() * items.length)]!;
   const budget = 14 + i * 10;
   const groups = Math.min(5, 1 + Math.floor((i + 1) / 2.5));
@@ -137,15 +138,16 @@ export function endlessWave(i: number): Group[] {
     // Enemy mix: runners from wave 2, brutes from wave 4, brutes more common as it goes on.
     const kinds: Group["kind"][] = ["grunt"];
     if (i >= 1) kinds.push("runner", "grunt");
-    if (i >= 3) kinds.push("brute");
-    if (i >= 8) kinds.push("brute", "runner");
+    if (i >= 3) kinds.push("brute", "splitter");
+    if (i >= 5) kinds.push("armored");
+    if (i >= 8) kinds.push("brute", "runner", "armored", "splitter");
     const kind = pick(kinds);
     // Prefer a lane no group in this wave uses yet.
     let lane = Math.floor(rand() * ENDLESS_LANES.length);
     for (let t = 0; t < 4 && used.includes(lane); t++) lane = Math.floor(rand() * ENDLESS_LANES.length);
     used.push(lane);
     const count = Math.max(2, Math.round(budget / groups / POINTS[kind]));
-    const gap = kind === "grunt" ? Math.max(0.45, 1.5 - i * 0.04) : kind === "runner" ? Math.max(0.3, 0.8 - i * 0.02) : Math.max(1.4, 3 - i * 0.06);
+    const gap = kind === "grunt" ? Math.max(0.45, 1.5 - i * 0.04) : kind === "runner" ? Math.max(0.3, 0.8 - i * 0.02) : kind === "splitter" ? Math.max(0.8, 1.6 - i * 0.03) : Math.max(1.4, 3 - i * 0.06);
     const at = k === 0 ? 0.5 : 2 + rand() * 12;
     out.push(g(kind, count, lane, Math.round(at * 10) / 10, Math.round(gap * 100) / 100));
   }
@@ -163,6 +165,50 @@ export const MAP_ENDLESS: MapDef = {
   hpPerWave: 0.14,
 };
 
+/**
+ * A run's own version of a map, so repeat runs are not identical. Seed 0 is the authored map. Any other
+ * seed keeps wave 1 and 2 and the last wave where they are, then: shuffles which lane each group uses
+ * (lane 0 stays put, so wave 1 still comes at the starting cannon), and swaps some neighbouring pairs of
+ * middle waves. Waves keep their contents, so the difficulty curve and the enemies' introduction stay
+ * close to the authored order; only where things come from, and sometimes in which order, changes.
+ * An endless map instead draws its waves from the seed.
+ */
+export function variantOf(map: MapDef, seed: number): MapDef {
+  if (seed === 0) return map;
+  if (map.generate) return { ...map, generate: (i) => endlessWave(i, seed) };
+  const rand = lcg(seed ^ 0x51ed270b);
+  const n = map.lanes.length;
+  // Lane permutation: 0 stays, the rest are shuffled (Fisher-Yates).
+  const perm = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 1; i--) {
+    const j = 1 + Math.floor(rand() * i);
+    [perm[i], perm[j]] = [perm[j]!, perm[i]!];
+  }
+  const waves = map.waves.map((w) => w.map((grp) => ({ ...grp, lane: perm[grp.lane] ?? grp.lane })));
+  // Swap neighbouring middle waves (2,3), (4,5), ... never touching waves 0 and 1 or the last.
+  for (let i = 2; i + 1 < waves.length - 1; i += 2) {
+    if (rand() < 0.5) [waves[i], waves[i + 1]] = [waves[i + 1]!, waves[i]!];
+  }
+  return { ...map, waves };
+}
+
+/**
+ * Variant seeds that the look-ahead bot beats with at least 5 keep left (`maps.test.ts` re-proves every
+ * one), so a random run is never an unwinnable shuffle. Seed 0 (the authored map) is always allowed.
+ * The endless map needs no list: it has no last wave to be unfair about.
+ */
+export const SAFE_SEEDS: Record<string, readonly number[]> = {
+  crossroads: [1, 6, 7, 9, 10, 11, 13, 14, 15],
+  switchback: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16],
+};
+
+/** A variant seed for a new run on `mapId`, from a number in [0, 1). */
+export function pickSeed(mapId: string, random: number): number {
+  const list = SAFE_SEEDS[mapId];
+  if (!list) return 1 + Math.floor(random * 1_000_000);
+  return list[Math.min(list.length - 1, Math.floor(random * list.length))]!;
+}
+
 /** Every playable map, in menu order. */
 export const MAPS: readonly MapDef[] = [MAP, MAP_SWITCHBACK, MAP_ENDLESS];
 
@@ -170,10 +216,9 @@ export const MAPS: readonly MapDef[] = [MAP, MAP_SWITCHBACK, MAP_ENDLESS];
  * The map for a run: `quick` only applies to Crossroads (its 5-wave start). An unknown id falls
  * back to Crossroads, so a save from a future version cannot crash the game.
  */
-export function mapOf(id: string | undefined, quick = false): MapDef {
-  if (id === "switchback") return MAP_SWITCHBACK;
-  if (id === "endless") return MAP_ENDLESS;
-  return mapFor(quick);
+export function mapOf(id: string | undefined, quick = false, seed = 0): MapDef {
+  const base = id === "switchback" ? MAP_SWITCHBACK : id === "endless" ? MAP_ENDLESS : mapFor(quick);
+  return variantOf(base, seed);
 }
 
 /** Key for records: the map id, with "-quick" for the short Crossroads run. */

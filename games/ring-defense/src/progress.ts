@@ -16,6 +16,8 @@ export interface SavedRun {
   quick?: boolean;
   /** Which map. Missing means Crossroads (older saves). */
   mapId?: string;
+  /** The run's map variant (see variantOf in map.ts). Missing or 0 means the authored map. */
+  seed?: number;
 }
 
 export interface RunLog {
@@ -67,10 +69,11 @@ export function saveProgress(storage: SafeStorage, p: Progress): void {
   storage.set(KEY, p);
 }
 
-export function snapshotRun(s: BattleState, quick = false, mapId = "crossroads"): SavedRun {
+export function snapshotRun(s: BattleState, quick = false, mapId = "crossroads", seed = 0): SavedRun {
   return {
     quick,
     mapId,
+    seed,
     wave: s.wave,
     gold: s.gold,
     keep: s.keep,
