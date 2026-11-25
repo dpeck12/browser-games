@@ -1,0 +1,477 @@
+import { MuteButton, Particles, Scene, Shake, ease, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import type { Portal } from "@bg/portal";
+import { Container, Graphics, Text } from "pixi.js";
+import { SHAPES, SIZE, TRAY, fits, newGame, place, shapeSize, untilTurn, type GameState, type Grid, type PlaceResult, type Shape } from "./sim/board";
+import { Button, style } from "./ui";
+
+/**
+ * title     rules and Play
+ * playing   drag a piece from the tray onto the board
+ * anim      a placement is resolving (clears, the turn); input is ignored
+ * over      score screen
+ */
+type Mode = "title" | "playing" | "anim" | "over";
+
+const CELL = 80;
+const BOARD_Y = 40;
+const SLOT_W = 250;
+const SLOT_H = 150;
+const TRAY_CELL = 32;
+/** The dragged piece floats this far above the finger so it stays visible. */
+const LIFT = 130;
+const COLOURS = [0x6bd4ff, 0xffb86b, 0x8ee36b, 0xd38bff, 0xff7b6b, 0xffe36b, 0x8b9bff];
+
+interface Step {
+  at: number;
+  run: () => void;
+}
+
+export class PlayScene extends Scene {
+  private mode: Mode = "title";
+  private time = 0;
+  private modeTime = 0;
+  private sdkReady = false;
+  private state: GameState;
+  private best: number;
+  private newBest = false;
+  /** The grid as drawn. Lags the sim while a placement animates. */
+  private shownGrid: Grid;
+  private flashRows: number[] = [];
+  private flashUntil = 0;
+  private drag: { index: number } | null = null;
+  private steps: Step[] = [];
+  private turnAngle = 0;
+  private tapConsumed = false;
+  private seenHint = false;
+
+  private readonly mute: MuteButton;
+  private readonly shake = new Shake(14, 0, 2.2);
+  private readonly particles = new Particles(400);
+  private readonly world = new Container();
+  private readonly spin = new Container();
+  private readonly gridG = new Graphics();
+  private readonly overG = new Graphics();
+  private readonly trayG = new Graphics();
+  private readonly hud = new Container();
+  private readonly overlay = new Container();
+  private readonly overlayDim = new Graphics();
+  private readonly scoreText = new Text({ text: "0", style: style(84, { stroke: { color: "#000000", width: 6 } }) });
+  private readonly scoreLabel = new Text({ text: "score", style: style(26, { fill: "#cfd8ff" }) });
+  private readonly bestText = new Text({ text: "", style: style(28, { fill: "#cfd8ff" }) });
+  private readonly turnText = new Text({ text: "", style: style(28, { fill: "#ffe36b", align: "center", lineHeight: 36 }) });
+  private readonly notice = new Text({ text: "", style: style(28, { fill: "#ffe36b", align: "center" }) });
+  private readonly title = new Text({ text: "", style: style(76, { fill: "#6bd4ff", stroke: { color: "#101a33", width: 8 } }) });
+  private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
+  private readonly playButton = new Button("Loading…", "#8ee36b", 340);
+  private readonly againButton = new Button("Play again", "#ffe36b", 300);
+  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
+  private readonly hudMenu = new Button("Menu", "#b9c3ff", 230);
+  private readonly legal = new Text({
+    text: "Terms & Privacy: Block Spin saves your best score in this browser. No personal information is collected.",
+    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+  });
+
+  constructor(
+    game: Game,
+    private readonly portal: Portal,
+    private readonly audio: GameAudio,
+  ) {
+    super(game);
+    this.mute = new MuteButton(audio, 88);
+    this.best = game.storage.get<number>("best", 0);
+    this.seenHint = game.storage.get<boolean>("seenHint", false);
+    this.state = newGame(this.seed());
+    this.shownGrid = this.state.grid;
+    this.build();
+  }
+
+  override enter(): void {
+    this.toTitle();
+  }
+
+  markReady(): void {
+    this.best = this.game.storage.get<number>("best", 0);
+    this.sdkReady = true;
+    this.playButton.setText("Play");
+  }
+
+  override tapTargets(): TapTarget[] {
+    if (this.mode !== "playing") return [];
+    const out: TapTarget[] = [];
+    this.state.tray.forEach((p, i) => {
+      if (!p.used) out.push({ ...this.slotRect(i), label: "piece" });
+    });
+    return out;
+  }
+
+  /** Dev only: place the next unused piece at the first spot it fits. */
+  devAuto(): void {
+    if (this.mode !== "playing") return;
+    for (let i = 0; i < TRAY; i++) {
+      const p = this.state.tray[i]!;
+      if (p.used) continue;
+      for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) if (fits(this.state.grid, p.shape, x, y)) return this.drop(i, x, y);
+    }
+  }
+
+  // --- frame ---------------------------------------------------------------
+
+  update(dt: number): void {
+    this.time += dt;
+    this.modeTime += dt;
+    const input = this.game.input;
+    const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+
+    this.tapConsumed = false;
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      this.tapConsumed = true;
+    }
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
+    const tap = input.pressed && !this.tapConsumed;
+
+    switch (this.mode) {
+      case "title":
+        if (tap && this.sdkReady && this.playButton.contains(p)) this.play();
+        break;
+
+      case "playing":
+        if (tap && this.hudMenu.contains(p)) {
+          this.toTitle();
+          break;
+        }
+        if (tap && !this.drag) {
+          const i = this.slotAt(p);
+          if (i >= 0) this.drag = { index: i };
+        }
+        if (this.drag && (input.released || !input.held)) {
+          const d = this.drag;
+          this.drag = null;
+          const a = this.anchorFor(d.index, p);
+          if (a && fits(this.state.grid, this.state.tray[d.index]!.shape, a.x, a.y)) this.drop(d.index, a.x, a.y);
+        }
+        break;
+
+      case "anim":
+        this.runSteps();
+        break;
+
+      case "over":
+        if (tap && this.modeTime > 0.6) {
+          if (this.againButton.contains(p)) this.play();
+          else if (this.menuButton.contains(p)) this.toTitle();
+        }
+        break;
+    }
+
+    this.shake.update(dt);
+    this.shake.apply(this.world);
+    this.particles.update(dt);
+    this.draw(p);
+  }
+
+  override resize(): void {
+    this.layout();
+  }
+
+  // --- flow ----------------------------------------------------------------
+
+  private seed(): number {
+    return (Math.random() * 1e9) >>> 0;
+  }
+
+  private toTitle(): void {
+    this.mode = "title";
+    this.modeTime = 0;
+    this.portal.gameplayStop();
+    this.drag = null;
+    this.steps = [];
+    this.hud.visible = false;
+    this.world.visible = false;
+    this.overlay.visible = true;
+    this.title.text = "Block Spin";
+    this.body.text = [
+      "Drag pieces onto the board. Only full ROWS clear.",
+      "After every third piece the whole board turns a quarter turn,",
+      "so a column you build becomes a row. Plan the turn.",
+      "",
+      this.best > 0 ? `Best ${this.best}` : "",
+    ].join("\n");
+    this.showButtons([this.playButton]);
+    this.legal.visible = true;
+    this.layout();
+  }
+
+  private play(): void {
+    this.state = newGame(this.seed());
+    this.shownGrid = this.state.grid;
+    this.newBest = false;
+    this.flashRows = [];
+    this.steps = [];
+    this.turnAngle = 0;
+    this.drag = null;
+    this.mode = "playing";
+    this.modeTime = 0;
+    this.overlay.visible = false;
+    this.hud.visible = true;
+    this.world.visible = true;
+    this.legal.visible = false;
+    this.notice.text = this.seenHint ? "" : "Only full rows clear. The board turns after every 3 pieces.";
+    this.portal.gameplayStart();
+    this.layout();
+  }
+
+  /** Place a piece. The sim resolves everything now; the picture catches up step by step. */
+  private drop(index: number, ax: number, ay: number): void {
+    const res = place(this.state, index, ax, ay);
+    if (!res) return;
+    if (!this.seenHint && this.state.placed >= 3) {
+      this.seenHint = true;
+      this.game.storage.set("seenHint", true);
+      this.notice.text = "";
+    }
+    this.audio.play("click");
+    this.mode = "anim";
+    this.queueSteps(res);
+  }
+
+  private queueSteps(r: PlaceResult): void {
+    const steps: Step[] = [];
+    let t = 0;
+    const at = (delay: number, run: () => void) => steps.push({ at: (t += delay), run });
+    at(0, () => {
+      this.shownGrid = r.afterPlace;
+    });
+    if (r.rows1.length > 0) {
+      at(0.02, () => this.flash(r.rows1));
+      at(0.32, () => {
+        this.burstRows(r.rows1, r.afterPlace);
+        this.shownGrid = r.afterClear1;
+        this.flashRows = [];
+      });
+    }
+    if (r.turned) {
+      at(0.2, () => this.audio.play("whoosh"));
+      for (let k = 1; k <= 12; k++) at(0.04, () => (this.turnAngle = (Math.PI / 2) * ease.inOutQuad(k / 12)));
+      at(0.04, () => {
+        this.turnAngle = 0;
+        this.shownGrid = r.afterTurn;
+        this.shake.add(0.35);
+      });
+      if (r.rows2.length > 0) {
+        at(0.1, () => this.flash(r.rows2));
+        at(0.35, () => {
+          this.burstRows(r.rows2, r.afterTurn);
+          this.shownGrid = this.state.grid;
+          this.flashRows = [];
+          this.say("Turn clear!");
+        });
+      }
+    }
+    at(0.1, () => this.finishPlacement());
+    this.steps = steps.map((s) => ({ ...s, at: this.time + s.at }));
+  }
+
+  private runSteps(): void {
+    while (this.steps.length > 0 && this.steps[0]!.at <= this.time) this.steps.shift()!.run();
+  }
+
+  private finishPlacement(): void {
+    this.shownGrid = this.state.grid;
+    this.flashRows = [];
+    this.turnAngle = 0;
+    if (this.state.over) this.gameOver();
+    else {
+      this.mode = "playing";
+      this.modeTime = 0;
+    }
+  }
+
+  private flash(rows: number[]): void {
+    this.flashRows = rows;
+    this.audio.play("coin");
+  }
+
+  private burstRows(rows: number[], grid: Grid): void {
+    for (const y of rows) {
+      for (let x = 0; x < SIZE; x++) {
+        const c = this.cellCentre(x, y);
+        const colour = COLOURS[((grid[y]![x] ?? 1) - 1) % COLOURS.length]!;
+        this.particles.burst(c.x, c.y, { count: 6, colors: [colour, 0xffffff], speed: [100, 340], size: [3, 7], life: [0.3, 0.7], gravity: 500 });
+      }
+    }
+    this.shake.add(0.15 + 0.12 * rows.length);
+  }
+
+  private gameOver(): void {
+    this.portal.gameplayStop();
+    if (this.state.score > this.best) {
+      this.best = this.state.score;
+      this.newBest = true;
+      this.game.storage.set("best", this.best);
+      this.audio.play("win");
+    } else this.audio.play("lose");
+    this.mode = "over";
+    this.modeTime = 0;
+    this.title.text = "No room left";
+    this.body.text = [`Score ${this.state.score}   ·   Best ${this.best}`, `${this.state.placed} pieces · ${this.state.turns} ${this.state.turns === 1 ? "turn" : "turns"}`, this.newBest ? "New best!" : ""].join("\n");
+    this.overlay.visible = true;
+    this.hud.visible = false;
+    this.showButtons([this.againButton, this.menuButton]);
+    this.layout();
+  }
+
+  private say(text: string): void {
+    this.notice.text = text;
+    const keep = text;
+    setTimeout(() => {
+      if (this.notice.text === keep) this.notice.text = "";
+    }, 1500);
+  }
+
+  private showButtons(list: Button[]): void {
+    for (const b of [this.playButton, this.againButton, this.menuButton]) b.root.visible = list.includes(b);
+  }
+
+  // --- layout and drawing --------------------------------------------------
+
+  private boardX(): number {
+    return this.game.viewWidth / 2 - (SIZE * CELL) / 2;
+  }
+
+  private cellCentre(x: number, y: number): { x: number; y: number } {
+    return { x: this.boardX() + x * CELL + CELL / 2, y: BOARD_Y + y * CELL + CELL / 2 };
+  }
+
+  private slotRect(i: number): { x: number; y: number; w: number; h: number } {
+    const right = this.boardX() + SIZE * CELL;
+    const cx = right + (this.game.viewWidth - right) / 2;
+    return { x: cx - SLOT_W / 2, y: 120 + i * (SLOT_H + 14), w: SLOT_W, h: SLOT_H };
+  }
+
+  private slotAt(p: { x: number; y: number }): number {
+    for (let i = 0; i < TRAY; i++) {
+      if (this.state.tray[i]!.used) continue;
+      const r = this.slotRect(i);
+      if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return i;
+    }
+    return -1;
+  }
+
+  /** Where the dragged piece's top-left cell lands for a pointer position, or null if off the board. */
+  private anchorFor(index: number, p: { x: number; y: number }): { x: number; y: number } | null {
+    const { w, h } = shapeSize(this.state.tray[index]!.shape);
+    const left = p.x - (w * CELL) / 2;
+    const top = p.y - LIFT - (h * CELL) / 2;
+    const ax = Math.round((left - this.boardX()) / CELL);
+    const ay = Math.round((top - BOARD_Y) / CELL);
+    return ax > -w && ay > -h && ax < SIZE && ay < SIZE ? { x: ax, y: ay } : null;
+  }
+
+  private build(): void {
+    this.spin.addChild(this.gridG);
+    this.world.addChild(this.spin, this.overG, this.particles.root);
+    this.scoreText.anchor.set(0.5, 0);
+    this.scoreLabel.anchor.set(0.5, 0);
+    this.bestText.anchor.set(0.5, 0);
+    this.turnText.anchor.set(0.5, 0);
+    this.notice.anchor.set(0.5, 0.5);
+    this.hud.addChild(this.scoreText, this.scoreLabel, this.bestText, this.turnText, this.notice, this.hudMenu.root, this.trayG);
+    this.title.anchor.set(0.5);
+    this.body.anchor.set(0.5);
+    this.legal.anchor.set(0.5, 1);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal, this.playButton.root, this.againButton.root, this.menuButton.root);
+    // Mute is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
+  }
+
+  private layout(): void {
+    const vw = this.game.viewWidth;
+    const bx = this.boardX();
+    this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: "#080d1c", alpha: 0.8 });
+    this.title.position.set(vw / 2, 130);
+    this.body.position.set(vw / 2, 330);
+    this.legal.position.set(vw / 2, 712);
+    this.playButton.place(vw / 2, 540);
+    this.againButton.place(vw / 2 - 170, 520);
+    this.menuButton.place(vw / 2 + 170, 520);
+    const left = bx / 2;
+    this.scoreText.position.set(left, 60);
+    this.scoreLabel.position.set(left, 160);
+    this.bestText.position.set(left, 200);
+    this.turnText.position.set(left, 300);
+    this.notice.position.set(vw / 2, BOARD_Y + SIZE * CELL + 22);
+    this.hudMenu.place(left, 620);
+    this.mute.place(vw - 104, 12);
+    this.spin.pivot.set(bx + (SIZE * CELL) / 2, BOARD_Y + (SIZE * CELL) / 2);
+    this.spin.position.copyFrom(this.spin.pivot);
+  }
+
+  private drawShape(g: Graphics, shape: Shape, left: number, top: number, cell: number, colour: number, alpha = 1): void {
+    for (const [dx, dy] of shape.cells) {
+      g.roundRect(left + dx * cell + 2, top + dy * cell + 2, cell - 4, cell - 4, Math.max(3, cell * 0.14)).fill({ color: colour, alpha });
+    }
+  }
+
+  private draw(pointer: { x: number; y: number }): void {
+    const bx = this.boardX();
+    const g = this.gridG.clear();
+    g.roundRect(bx - 10, BOARD_Y - 10, SIZE * CELL + 20, SIZE * CELL + 20, 18).fill("#0a1124");
+    for (let y = 0; y < SIZE; y++) {
+      for (let x = 0; x < SIZE; x++) {
+        const v = this.shownGrid[y]![x]!;
+        const l = bx + x * CELL;
+        const t = BOARD_Y + y * CELL;
+        g.roundRect(l + 2, t + 2, CELL - 4, CELL - 4, 8).fill(v === 0 ? ((x + y) % 2 === 0 ? "#18233f" : "#1c2848") : COLOURS[(v - 1) % COLOURS.length]!);
+        if (v !== 0) g.roundRect(l + 8, t + 8, CELL - 16, 12, 5).fill({ color: "#ffffff", alpha: 0.22 });
+      }
+    }
+    for (const y of this.flashRows) {
+      const k = Math.sin(((this.time * 18) % (Math.PI * 2)) / 2) ** 2;
+      g.roundRect(bx, BOARD_Y + y * CELL, SIZE * CELL, CELL, 8).fill({ color: "#ffffff", alpha: 0.45 + 0.4 * k });
+    }
+    this.spin.rotation = this.turnAngle;
+
+    // Tray and drag overlay.
+    const o = this.overG.clear();
+    const tr = this.trayG.clear();
+    this.state.tray.forEach((piece, i) => {
+      const r = this.slotRect(i);
+      tr.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: "#000000", alpha: piece.used ? 0.12 : 0.3 });
+      if (piece.used) return;
+      const dragging = this.drag?.index === i;
+      const { w, h } = shapeSize(piece.shape);
+      const colour = COLOURS[this.colourIndex(piece.shape)]!;
+      this.drawShape(tr, piece.shape, r.x + r.w / 2 - (w * TRAY_CELL) / 2, r.y + r.h / 2 - (h * TRAY_CELL) / 2, TRAY_CELL, colour, dragging ? 0.25 : 1);
+    });
+    if (this.drag) {
+      const piece = this.state.tray[this.drag.index]!;
+      const { w, h } = shapeSize(piece.shape);
+      const colour = COLOURS[this.colourIndex(piece.shape)]!;
+      const a = this.anchorFor(this.drag.index, pointer);
+      if (a && fits(this.state.grid, piece.shape, a.x, a.y)) {
+        // Ghost where it would land.
+        this.drawShape(o, piece.shape, bx + a.x * CELL, BOARD_Y + a.y * CELL, CELL, 0xffffff, 0.3);
+      }
+      this.drawShape(o, piece.shape, pointer.x - (w * CELL) / 2, pointer.y - LIFT - (h * CELL) / 2, CELL, colour, 0.92);
+    }
+
+    this.scoreText.text = String(this.state.score);
+    this.bestText.text = `Best ${this.best}`;
+    const left = untilTurn(this.state);
+    this.turnText.text = `Board turns after\n${left} more ${left === 1 ? "piece" : "pieces"}\n${"●".repeat(left)}${"○".repeat(TRAY - left)}`;
+  }
+
+  private colourIndex(shape: Shape): number {
+    // Same colour the shape gets on the board.
+    return this.shapeIndex(shape) % COLOURS.length;
+  }
+
+  private shapeIndex(shape: Shape): number {
+    return SHAPES.indexOf(shape);
+  }
+}
+
