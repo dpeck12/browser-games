@@ -1,4 +1,5 @@
-import { BUILDINGS, UPGRADES, advance, buy, buyUpgrade, canLaunch, costOf, launchMultiplier, ratePerSecond, tap, tapValue, type ColonyState } from "./economy";
+import { Rng } from "@bg/core";
+import { BUILDINGS, DOCTRINES, UPGRADES, advance, buy, buyUpgrade, buildingOutput, canLaunch, chooseDoctrine, collectVein, colonyLaunchMultiplier, costOf, ratePerSecond, stepEvent, tap, tapValue, type ColonyState } from "./economy";
 
 /**
  * Simulated player for pacing tests: taps at a steady pace and always buys
@@ -14,6 +15,16 @@ export interface SimOptions {
   maxSeconds: number;
   /** Also buy upgrades with metal as soon as they are affordable (cheapest first). Off by default, so the base pacing tests are unchanged. */
   upgrades: boolean;
+  /**
+   * Doctrine to take in each tier (option index, or -1 for none), bought as soon as the metal covers it.
+   * Metal goes to doctrine first, then to the flat upgrades.
+   */
+  doctrine: number[];
+  /**
+   * Models ore events: when set, events run with this seed and the player taps each vein with this
+   * probability (0 = never notices, 1 = always). Left undefined, events are off, so the base pacing tests are unchanged.
+   */
+  events: { attention: number; seed?: number };
 }
 
 export interface SimResult {
@@ -37,11 +48,11 @@ export interface SimResult {
 export function bestValue(s: ColonyState, income: number): number {
   let best = 0;
   let bestScore = Infinity;
-  const gainMul = launchMultiplier(s.launches);
+  const gainMul = colonyLaunchMultiplier(s);
   for (let i = 0; i < BUILDINGS.length; i++) {
     const cost = costOf(s, i);
     const wait = Math.max(0, cost - s.ore) / Math.max(income, 1e-9);
-    const score = wait + cost / (BUILDINGS[i]!.rate * gainMul);
+    const score = wait + cost / (buildingOutput(s, i) * gainMul);
     if (score < bestScore) {
       bestScore = score;
       best = i;
@@ -51,7 +62,8 @@ export function bestValue(s: ColonyState, income: number): number {
 }
 
 export function simulate(s: ColonyState, opts: Partial<SimOptions> = {}): SimResult {
-  const { tapsPerSecond = 3, step = 0.1, maxSeconds = 3 * 3600, upgrades = false } = opts;
+  const { tapsPerSecond = 3, step = 0.1, maxSeconds = 3 * 3600, upgrades = false, doctrine = [], events } = opts;
+  const rng = new Rng(events?.seed ?? 7);
   const upgradeTimes = UPGRADES.map(() => Infinity);
   const purchases: { t: number; index: number }[] = [];
   let t = 0;
@@ -67,6 +79,11 @@ export function simulate(s: ColonyState, opts: Partial<SimOptions> = {}): SimRes
     }
     advance(s, step);
     t += step;
+    if (events) {
+      const started = stepEvent(s, step, rng);
+      if (started?.kind === "vein" && rng.next() < events.attention) collectVein(s);
+    }
+    for (let tier = 0; tier < DOCTRINES.length; tier++) if ((doctrine[tier] ?? -1) >= 0) chooseDoctrine(s, tier, doctrine[tier]!);
     if (upgrades) for (let u = 0; u < UPGRADES.length; u++) if (buyUpgrade(s, u)) upgradeTimes[u] = t;
     for (;;) {
       const i = bestValue(s, ratePerSecond(s) + tapsPerSecond * tapValue(s));

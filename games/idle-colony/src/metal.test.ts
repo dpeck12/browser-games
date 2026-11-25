@@ -255,7 +255,7 @@ describe("achievements", () => {
   });
 });
 
-describe("save version 3", () => {
+describe("save version 3 fields", () => {
   it("round-trips metal, upgrades, veins and achievements, and keys upgrades by id", () => {
     const s = withBuildings({ drone: 3, smelter: 2 });
     s.metal = 12.5;
@@ -264,7 +264,7 @@ describe("save version 3", () => {
     s.veins = 4;
     s.achievements = ["first-drone", "vein"];
     const save = toSave(s, 1234);
-    expect(save.v).toBe(3);
+    expect(save.v).toBe(4); // v4 added the doctrine (doctrine.test.ts); the v3 fields round-trip unchanged
     expect(save.upgrades.bits).toBe(1);
     const back = fromSave(JSON.parse(JSON.stringify(save))).state;
     expect([back.metal, back.metalTotal, back.upgrades, back.veins, back.achievements]).toEqual([12.5, 80, s.upgrades, 4, ["first-drone", "vein"]]);

@@ -9,11 +9,14 @@ import { ColonyView, drawRocket, ROCK, style } from "./render";
 import {
   advance,
   BUILDINGS,
+  DOCTRINES,
   UPGRADES,
   buy,
   buyUpgrade,
   canAfford,
   canAffordUpgrade,
+  canChooseDoctrine,
+  chooseDoctrine,
   canLaunch,
   collectVein,
   costOf,
@@ -90,11 +93,19 @@ export class PlayScene extends Scene {
     desc: new Text({ text: "", style: style(22, { fill: "#d8c8ff", fontWeight: "500" }) }),
     cost: new Text({ text: "", style: style(30, { fill: "#c9f0ff" }) }),
   }));
-  private readonly upgRects: Button[] = UPGRADES.map((_, i) => ({ x: 40, y: 124 + i * 98, w: 740, h: 88 }));
+  private readonly upgRects: Button[] = UPGRADES.map((_, i) => ({ x: 40, y: 130 + i * 98, w: 1200, h: 88 }));
   private readonly upgBack: Button = { x: 40, y: 624, w: 260, h: 88 };
   private readonly upgBackText = new Text({ text: "Back", style: style(32) });
+  /** 0 = flat upgrades, 1 = doctrine (choices that reset each launch), 2 = achievements. */
+  private upgTab = 0;
+  private readonly tabRects: Button[] = [0, 1, 2].map((i) => ({ x: 40 + i * 270, y: 24, w: 250, h: 88 }));
+  private readonly tabTexts = ["Upgrades", "Doctrine", "Achievements"].map((t) => new Text({ text: t, style: style(26) }));
+  private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: style(24, { fill: "#ffd36b" }) }));
+  private readonly doctrineRects: Button[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 160 + ti * 150, w: 380, h: 108 })));
+  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: style(26) }), desc: new Text({ text: "", style: style(19, { fontWeight: "500", fill: "#e8dcff", wordWrap: true, wordWrapWidth: 350 }) }) })));
+  private readonly doctrineNote = new Text({ text: "Pick one option per tier. They reset every launch, so each new rock is a fresh choice.", style: style(20, { fill: "#d8c8ff", fontWeight: "500" }) });
   private readonly awardTitle = new Text({ text: "", style: style(30, { fill: "#ffd36b" }) });
-  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: style(19, { fontWeight: "600", lineHeight: 22 }) }));
+  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: style(21, { fontWeight: "600", lineHeight: 26 }) }));
   private readonly hud = new Container();
   private readonly oreText = new Text({ text: "", style: style(52) });
   private readonly rateText = new Text({ text: "", style: style(24, { fill: "#d8c8ff", fontWeight: "500" }) });
@@ -204,7 +215,9 @@ export class PlayScene extends Scene {
       out.push({ ...this.upgradesRect, label: "upgrades" });
     }
     if (this.mode === "upgrades") {
-      this.upgRects.forEach((r, i) => out.push({ ...r, label: `upgrade ${i + 1}` }));
+      this.tabRects.forEach((r, i) => out.push({ ...r, label: `tab ${i + 1}` }));
+      if (this.upgTab === 0) this.upgRects.forEach((r, i) => out.push({ ...r, label: `upgrade ${i + 1}` }));
+      if (this.upgTab === 1) this.doctrineRects.flat().forEach((r, i) => out.push({ ...r, y: r.y + 28, h: r.h - 24, label: `doctrine ${i + 1}` }));
       out.push({ ...this.upgBack, label: "back" });
     }
     if (this.mode === "title" || this.mode === "welcome") out.push({ ...this.rectA, label: this.buttonAText.text });
@@ -430,6 +443,7 @@ export class PlayScene extends Scene {
   private openUpgrades(): void {
     this.mode = "upgrades";
     this.upg.visible = true;
+    this.upgTab = 0;
   }
 
   private closeUpgrades(): void {
@@ -438,6 +452,26 @@ export class PlayScene extends Scene {
   }
 
   private handleUpgradesClick(p: { x: number; y: number }): void {
+    for (let i = 0; i < this.tabRects.length; i++) {
+      if (inside(p, this.tabRects[i]!)) {
+        this.upgTab = i;
+        return;
+      }
+    }
+    if (this.upgTab === 1) {
+      for (let t = 0; t < DOCTRINES.length; t++) {
+        for (let o = 0; o < DOCTRINES[t]!.options.length; o++) {
+          if (!inside(p, this.doctrineRects[t]![o]!)) continue;
+          if (chooseDoctrine(this.state, t, o)) {
+            this.sfx("buy", "click", 0.6);
+            this.save();
+          } else this.sfx("nobuy", "lose", 0.5);
+          return;
+        }
+      }
+      return;
+    }
+    if (this.upgTab !== 0) return;
     for (let i = 0; i < this.upgRects.length; i++) {
       if (!inside(p, this.upgRects[i]!)) continue;
       if (buyUpgrade(this.state, i)) {
@@ -451,34 +485,70 @@ export class PlayScene extends Scene {
   private drawUpgrades(): void {
     const s = this.state;
     const g = this.upgGfx.clear();
-    g.rect(0, 0, 1280, 720).fill({ color: 0x0c0614, alpha: 0.92 });
+    g.rect(0, 0, 1280, 720).fill({ color: 0x0c0614, alpha: 0.94 });
     setText(this.upgMetal, `Metal ${formatNumber(s.metal)}  ·  +${formatNumber(metalPerSecond(s))}/s`);
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
+    // Tabs.
+    this.tabRects.forEach((r, i) => {
+      const on = i === this.upgTab;
+      g.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: on ? 0x6b4fa0 : 0x221a30, alpha: 0.95 });
+      if (on) g.roundRect(r.x, r.y, r.w, r.h, 18).stroke({ color: 0xffd36b, width: 3 });
+      this.tabTexts[i]!.alpha = on ? 1 : 0.6;
+    });
+    // Flat upgrades.
     UPGRADES.forEach((u, i) => {
       const r = this.upgRects[i]!;
+      const t = this.upgRows[i]!;
+      const show = this.upgTab === 0;
+      t.name.visible = t.desc.visible = t.cost.visible = show;
+      if (!show) return;
       const bought = upgradeBought(s, i);
       const ok = canAffordUpgrade(s, i);
       g.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: bought ? 0x1f4a3a : ok ? 0x3b2a55 : 0x221a30, alpha: 0.95 });
       if (ok) g.roundRect(r.x, r.y, r.w, r.h, 18).stroke({ color: 0xffd36b, width: 3 + pulse * 2 });
-      const t = this.upgRows[i]!;
       setText(t.name, u.name);
       setText(t.desc, u.desc);
       setText(t.cost, bought ? "Bought" : `${formatNumber(u.cost)} metal`);
       t.name.alpha = t.desc.alpha = t.cost.alpha = bought || ok ? 1 : 0.6;
     });
-    const b = this.upgBack;
-    g.roundRect(b.x, b.y, b.w, b.h, 20).fill({ color: 0xc9a7ff, alpha: 0.9 });
-    // Achievements, on the right.
+    // Doctrine: three tiers of three exclusive options.
+    this.doctrineNote.visible = this.upgTab === 1;
+    DOCTRINES.forEach((tier, ti) => {
+      const th = this.tierTexts[ti]!;
+      th.visible = this.upgTab === 1;
+      const picked = s.doctrine[ti] ?? -1;
+      setText(th, `${tier.name}  ·  ${picked >= 0 ? "chosen" : `${formatNumber(tier.cost)} metal, pick one`}`);
+      tier.options.forEach((o, oi) => {
+        const t = this.doctrineTexts[ti]![oi]!;
+        t.name.visible = t.desc.visible = this.upgTab === 1;
+        if (this.upgTab !== 1) return;
+        const r = this.doctrineRects[ti]![oi]!;
+        const chosen = picked === oi;
+        const closed = picked >= 0 && !chosen;
+        const ok = canChooseDoctrine(s, ti, oi);
+        g.roundRect(r.x, r.y + 28, r.w, r.h - 28 + 4, 16).fill({ color: chosen ? 0x1f4a3a : ok ? 0x3b2a55 : 0x221a30, alpha: 0.95 });
+        if (ok) g.roundRect(r.x, r.y + 28, r.w, r.h - 28 + 4, 16).stroke({ color: 0xffd36b, width: 3 + pulse * 2 });
+        setText(t.name, chosen ? `✓ ${o.name}` : o.name);
+        setText(t.desc, o.desc);
+        t.name.position.y = r.y + 34;
+        t.desc.position.y = r.y + 70;
+        t.name.alpha = t.desc.alpha = closed ? 0.35 : ok || chosen ? 1 : 0.6;
+      });
+    });
+    // Achievements.
     const earned = s.achievements.length;
+    this.awardTitle.visible = this.upgTab === 2;
     setText(this.awardTitle, `Achievements ${earned}/${ACHIEVEMENTS.length}`);
-    g.roundRect(810, 112, 440, 600, 18).fill({ color: 0x221a30, alpha: 0.9 });
     ACHIEVEMENTS.forEach((a, i) => {
       const done = s.achievements.includes(a.id);
       const t = this.awardTexts[i]!;
+      t.visible = this.upgTab === 2;
       setText(t, `${done ? "✓" : "·"} ${a.name}\n   ${a.desc}`);
       t.alpha = done ? 1 : 0.5;
       t.style.fill = done ? "#9dffb8" : "#ffffff";
     });
+    const b = this.upgBack;
+    g.roundRect(b.x, b.y, b.w, b.h, 20).fill({ color: 0xc9a7ff, alpha: 0.9 });
   }
 
   private onBought(i: number): void {
@@ -598,13 +668,18 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesLabel);
 
     // Upgrades and achievements screen (hidden until opened; above the HUD, below the mute button).
-    this.upgTitle.position.set(40, 28);
-    this.upgMetal.anchor.set(1, 0);
-    this.upgMetal.position.set(790, 40);
-    this.awardTitle.position.set(830, 122);
+    this.upgTitle.visible = false;
+    this.upgMetal.anchor.set(1, 0.5);
+    this.upgMetal.position.set(1240, 68);
+    this.awardTitle.position.set(40, 124);
+    this.doctrineNote.position.set(40, 124);
+    this.tabTexts.forEach((t, i) => {
+      t.anchor.set(0.5);
+      t.position.set(this.tabRects[i]!.x + this.tabRects[i]!.w / 2, this.tabRects[i]!.y + this.tabRects[i]!.h / 2);
+    });
     this.upgBackText.anchor.set(0.5);
     this.upgBackText.position.set(this.upgBack.x + this.upgBack.w / 2, this.upgBack.y + this.upgBack.h / 2);
-    this.upg.addChild(this.upgGfx, this.upgTitle, this.upgMetal, this.awardTitle);
+    this.upg.addChild(this.upgGfx, this.upgTitle, this.upgMetal, this.awardTitle, this.doctrineNote, ...this.tabTexts);
     this.upgRows.forEach((t, i) => {
       const r = this.upgRects[i]!;
       t.name.position.set(r.x + 22, r.y + 10);
@@ -614,9 +689,23 @@ export class PlayScene extends Scene {
       this.upg.addChild(t.name, t.desc, t.cost);
     });
     this.awardTexts.forEach((t, i) => {
-      t.position.set(830, 160 + i * 45);
+      // Two columns of six.
+      t.position.set(40 + Math.floor(i / 6) * 610, 168 + (i % 6) * 74);
       this.upg.addChild(t);
     });
+    this.tierTexts.forEach((t, ti) => {
+      t.position.set(40, 124 + ti * 150 + 4 + 28);
+      t.visible = false;
+      this.upg.addChild(t);
+    });
+    this.doctrineTexts.forEach((row, ti) =>
+      row.forEach((t, oi) => {
+        const r = this.doctrineRects[ti]![oi]!;
+        t.name.position.set(r.x + 16, r.y + 10);
+        t.desc.position.set(r.x + 16, r.y + 50);
+        this.upg.addChild(t.name, t.desc);
+      }),
+    );
     this.upg.addChild(this.upgBackText);
     this.upg.visible = false;
     this.hud.addChild(this.upg);
@@ -702,7 +791,7 @@ export class PlayScene extends Scene {
     const evLabel = !ev ? "" : ev.kind === "vein" ? "Ore vein! Tap the glow" : ev.kind === "meteors" ? `Meteor shower! Taps pay more · ${Math.ceil(ev.left)}s` : `Power surge! Ore x2 · ${Math.ceil(ev.left)}s`;
     setText(this.eventText, this.mode === "playing" ? evLabel : "");
     this.eventText.style.fill = ev?.kind === "vein" ? "#ffd36b" : ev?.kind === "meteors" ? "#ffb27a" : "#7fe3ff";
-    const upgAffordable = UPGRADES.some((_, i) => canAffordUpgrade(s, i));
+    const upgAffordable = UPGRADES.some((_, i) => canAffordUpgrade(s, i)) || DOCTRINES.some((t, ti) => t.options.some((_, oi) => canChooseDoctrine(s, ti, oi)));
     setText(this.upgradesLabel, upgAffordable ? "Upgrades!" : "Upgrades");
     this.upgradesLabel.visible = this.mode === "playing" || this.mode === "ready";
     if (this.mode === "upgrades") this.drawUpgrades();

@@ -1,6 +1,6 @@
 import type { SafeStorage } from "@bg/core";
 import { ACHIEVEMENTS } from "./achievements";
-import { BUILDINGS, UPGRADES, newColony, type ColonyState } from "./sim/economy";
+import { BUILDINGS, DOCTRINES, UPGRADES, newColony, type ColonyState } from "./sim/economy";
 
 /**
  * Saves. One key, one JSON object with a version number. Every older version
@@ -9,15 +9,16 @@ import { BUILDINGS, UPGRADES, newColony, type ColonyState } from "./sim/economy"
  *   v1  milestone 1: { v: 1, ore, counts: { [id]: n }, lastSeen }
  *   v2  adds the rock (mined), launches and lifetime stats
  *   v3  adds metal, upgrades, veins tapped and achievements
+ *   v4  adds the doctrine chosen in each tier for the current rock
  *
  * Building counts are keyed by id, so reordering or adding buildings never
  * shifts a saved count onto the wrong building.
  */
 export const SAVE_KEY = "colony";
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
-export interface SaveV3 {
-  v: 3;
+export interface SaveV4 {
+  v: 4;
   ore: number;
   mined: number;
   counts: Record<string, number>;
@@ -33,6 +34,8 @@ export interface SaveV3 {
   veins: number;
   /** Ids of earned achievements. */
   achievements: string[];
+  /** Option chosen in each doctrine tier for the current rock, or -1. */
+  doctrine: number[];
 }
 
 export interface Loaded {
@@ -41,7 +44,7 @@ export interface Loaded {
   lastSeen: number | null;
 }
 
-export function toSave(s: ColonyState, nowMs: number): SaveV3 {
+export function toSave(s: ColonyState, nowMs: number): SaveV4 {
   const counts: Record<string, number> = {};
   BUILDINGS.forEach((b, i) => (counts[b.id] = s.counts[i] ?? 0));
   return {
@@ -58,6 +61,7 @@ export function toSave(s: ColonyState, nowMs: number): SaveV3 {
     upgrades: Object.fromEntries(UPGRADES.map((u, i) => [u.id, s.upgrades[i] ?? 0])),
     veins: s.veins,
     achievements: [...s.achievements],
+    doctrine: [...s.doctrine],
   };
 }
 
@@ -82,6 +86,9 @@ export function fromSave(raw: unknown): Loaded {
   state.veins = Math.floor(num(r.veins));
   const known = new Set(ACHIEVEMENTS.map((a) => a.id));
   state.achievements = Array.isArray(r.achievements) ? [...new Set(r.achievements.filter((id): id is string => typeof id === "string" && known.has(id)))] : [];
+  // v4: the doctrine for this rock. Older saves had none; an out-of-range choice is dropped.
+  const d = Array.isArray(r.doctrine) ? r.doctrine : [];
+  state.doctrine = DOCTRINES.map((tier, t) => (Number.isInteger(d[t]) && (d[t] as number) >= 0 && (d[t] as number) < tier.options.length ? (d[t] as number) : -1));
   const lastSeen = typeof r.lastSeen === "number" && Number.isFinite(r.lastSeen) ? r.lastSeen : null;
   return { state, lastSeen };
 }

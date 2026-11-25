@@ -51,8 +51,8 @@ export const TUNING = {
     /** Relative chance of each. */
     weights: { vein: 5, meteors: 3, surge: 2 },
     /** A vein pays this many seconds of production (at least `veinMinTaps` taps' worth). */
-    veinSeconds: 90,
-    veinMinTaps: 25,
+    veinSeconds: 30,
+    veinMinTaps: 15,
     /** Meteor shower: taps pay this many times as much. Surge: buildings produce this many times as much. */
     meteorTapMult: 4,
     surgeMult: 2,
@@ -80,6 +80,99 @@ export const UPGRADES: readonly UpgradeDef[] = [
   { id: "seals", name: "Pressure seals", desc: "Habitats make 25% more", cost: 7_200, target: { building: "habitat" }, mult: 1.25 },
   { id: "diamond", name: "Diamond bits", desc: "Deep Drills make 25% more", cost: 24_000, target: { building: "drill" }, mult: 1.25 },
 ];
+
+/**
+ * Doctrines: three tiers of mutually exclusive choices, bought with metal. Pick one option in a tier and
+ * the others in it are closed for this rock. They are cleared at every launch, so each new rock is a
+ * fresh decision. Which option is best depends on how the player plays (tapping a lot, or leaving
+ * the colony to run, or chasing events), which doctrine tests check with differently-playing bots.
+ */
+export interface DoctrineEffects {
+  /** Multiplies the value of a tap. */
+  tapMult: number;
+  /** Multiplies all building output. */
+  rateMult: number;
+  /** Multiplies the output of single buildings, by id. */
+  buildingMult: Record<string, number>;
+  /** Multiplies the ore price of single buildings, by id (the key "all" applies to every building). */
+  costMult: Record<string, number>;
+  metalMult: number;
+  /** Multiplies the time between ore events (below 1 means more events). */
+  eventGapMult: number;
+  veinMult: number;
+  /** Multiplies the size of the rock. */
+  rockMult: number;
+  /** Scales how much each flat upgrade adds (2 = a +25% upgrade gives +50%). */
+  upgradePower: number;
+  /** Extra permanent bonus per launch (added to TUNING.launchBonus). */
+  launchBonusAdd: number;
+}
+
+export interface DoctrineOption {
+  id: string;
+  name: string;
+  desc: string;
+  effects: Partial<DoctrineEffects>;
+}
+
+export interface DoctrineTier {
+  name: string;
+  /** Metal to pick any option in this tier. */
+  cost: number;
+  options: DoctrineOption[];
+}
+
+export const DOCTRINES: readonly DoctrineTier[] = [
+  {
+    name: "Method",
+    cost: 400,
+    options: [
+      { id: "hands", name: "Hand mining", desc: "Taps pay 2x", effects: { tapMult: 2 } },
+      { id: "auto", name: "Automation", desc: "All buildings make 20% more", effects: { rateMult: 1.2 } },
+      { id: "prospect", name: "Prospecting", desc: "Events come twice as often; veins pay triple", effects: { eventGapMult: 0.5, veinMult: 3 } },
+    ],
+  },
+  {
+    name: "Expansion",
+    cost: 2_500,
+    options: [
+      { id: "crews", name: "Cheap crews", desc: "Every building costs 45% less", effects: { costMult: { all: 0.55 } } },
+      { id: "industry", name: "Heavy industry", desc: "Habitats and Deep Drills make 25% more", effects: { buildingMult: { habitat: 1.25, drill: 1.25 } } },
+      { id: "alloys", name: "Alloys", desc: "Metal x3, and upgrades work 50% better", effects: { metalMult: 3, upgradePower: 1.5 } },
+    ],
+  },
+  {
+    name: "Endgame",
+    cost: 12_000,
+    options: [
+      { id: "overclock", name: "Overclock", desc: "All buildings make 40% more, but cost 25% more", effects: { rateMult: 1.4, costMult: { all: 1.25 } } },
+      { id: "survey", name: "Deep survey", desc: "The rock holds 20% less ore", effects: { rockMult: 0.8 } },
+      { id: "relay", name: "Orbital relay", desc: "Each launch gives double the permanent bonus", effects: { launchBonusAdd: 1 } },
+    ],
+  },
+];
+
+const NEUTRAL: DoctrineEffects = { tapMult: 1, rateMult: 1, buildingMult: {}, costMult: {}, metalMult: 1, eventGapMult: 1, veinMult: 1, rockMult: 1, upgradePower: 1, launchBonusAdd: 0 };
+
+/** The combined effect of the options chosen in `s.doctrine` (-1 = no choice in that tier). */
+export function doctrineEffects(s: { doctrine: number[] }): DoctrineEffects {
+  const out: DoctrineEffects = { ...NEUTRAL, buildingMult: {}, costMult: {} };
+  DOCTRINES.forEach((tier, t) => {
+    const e = tier.options[s.doctrine[t] ?? -1]?.effects;
+    if (!e) return;
+    out.tapMult *= e.tapMult ?? 1;
+    out.rateMult *= e.rateMult ?? 1;
+    out.metalMult *= e.metalMult ?? 1;
+    out.eventGapMult *= e.eventGapMult ?? 1;
+    out.veinMult *= e.veinMult ?? 1;
+    out.rockMult *= e.rockMult ?? 1;
+    out.upgradePower *= e.upgradePower ?? 1;
+    out.launchBonusAdd += e.launchBonusAdd ?? 0;
+    for (const [k, v] of Object.entries(e.buildingMult ?? {})) out.buildingMult[k] = (out.buildingMult[k] ?? 1) * v;
+    for (const [k, v] of Object.entries(e.costMult ?? {})) out.costMult[k] = (out.costMult[k] ?? 1) * v;
+  });
+  return out;
+}
 
 export type EventKind = "vein" | "meteors" | "surge";
 
@@ -118,6 +211,8 @@ export interface ColonyState {
   nextEvent: number;
   /** Ids of achievements earned (see achievements.ts). */
   achievements: string[];
+  /** Chosen option per doctrine tier, or -1. Cleared at every launch. */
+  doctrine: number[];
 }
 
 export function newColony(): ColonyState {
@@ -135,19 +230,32 @@ export function newColony(): ColonyState {
     event: null,
     nextEvent: TUNING.events.firstGap,
     achievements: [],
+    doctrine: DOCTRINES.map(() => -1),
   };
 }
 
 export function rockCapacity(s: ColonyState): number {
-  return TUNING.rockSize * TUNING.rockGrowth ** s.launches;
+  return TUNING.rockSize * TUNING.rockGrowth ** s.launches * doctrineEffects(s).rockMult;
 }
 
 export function rockLeft(s: ColonyState): number {
   return Math.max(0, rockCapacity(s) - s.mined);
 }
 
-export function launchMultiplier(launches: number): number {
-  return 1 + TUNING.launchBonus * launches;
+export function launchMultiplier(launches: number, bonusAdd = 0): number {
+  return 1 + (TUNING.launchBonus + bonusAdd) * launches;
+}
+
+/** The permanent launch multiplier of a colony, counting an Orbital relay if it was chosen. */
+export function colonyLaunchMultiplier(s: ColonyState): number {
+  return launchMultiplier(s.launches, doctrineEffects(s).launchBonusAdd);
+}
+
+/** Ore per second one building of this kind makes (before the launch bonus), counting upgrades and doctrine. */
+export function buildingOutput(s: ColonyState, index: number): number {
+  const b = BUILDINGS[index]!;
+  const d = doctrineEffects(s);
+  return b.rate * upgradeMultiplier(s, b.id) * (d.buildingMult[b.id] ?? 1) * d.rateMult;
 }
 
 /** Product of the multipliers of the bought upgrades that apply to `building` (or to taps if undefined). */
@@ -155,7 +263,7 @@ export function upgradeMultiplier(s: ColonyState, building?: string): number {
   let m = 1;
   UPGRADES.forEach((u, i) => {
     if (!(s.upgrades[i]! > 0)) return;
-    if (building !== undefined ? "building" in u.target && u.target.building === building : "tap" in u.target) m *= u.mult;
+    if (building !== undefined ? "building" in u.target && u.target.building === building : "tap" in u.target) m *= 1 + (u.mult - 1) * doctrineEffects(s).upgradePower;
   });
   return m;
 }
@@ -163,23 +271,20 @@ export function upgradeMultiplier(s: ColonyState, building?: string): number {
 /** Ore per second from buildings (a surge event doubles it while it lasts). */
 export function ratePerSecond(s: ColonyState): number {
   let r = 0;
-  for (let i = 0; i < BUILDINGS.length; i++) {
-    const b = BUILDINGS[i]!;
-    r += (s.counts[i] ?? 0) * b.rate * upgradeMultiplier(s, b.id);
-  }
+  for (let i = 0; i < BUILDINGS.length; i++) r += (s.counts[i] ?? 0) * buildingOutput(s, i);
   const surge = s.event?.kind === "surge" ? TUNING.events.surgeMult : 1;
-  return r * launchMultiplier(s.launches) * surge;
+  return r * colonyLaunchMultiplier(s) * surge;
 }
 
 /** Metal per second: smelters, habitats and drills each make a little. */
 export function metalPerSecond(s: ColonyState): number {
   let r = 0;
   for (let i = 0; i < BUILDINGS.length; i++) r += (s.counts[i] ?? 0) * (TUNING.metalPerSecond[BUILDINGS[i]!.id] ?? 0);
-  return r;
+  return r * doctrineEffects(s).metalMult;
 }
 
 export function tapValue(s: ColonyState): number {
-  const base = (TUNING.tapBase * launchMultiplier(s.launches) + ratePerSecond(s) * TUNING.tapRateSeconds) * upgradeMultiplier(s);
+  const base = (TUNING.tapBase * colonyLaunchMultiplier(s) + ratePerSecond(s) * TUNING.tapRateSeconds) * upgradeMultiplier(s) * doctrineEffects(s).tapMult;
   return base * (s.event?.kind === "meteors" ? TUNING.events.meteorTapMult : 1);
 }
 
@@ -191,6 +296,20 @@ export function canAffordUpgrade(s: ColonyState, index: number): boolean {
   return !upgradeBought(s, index) && s.metal >= UPGRADES[index]!.cost;
 }
 
+/** True if the tier is still open (nothing picked in it yet) and the metal covers it. */
+export function canChooseDoctrine(s: ColonyState, tier: number, option: number): boolean {
+  const t = DOCTRINES[tier];
+  return !!t && !!t.options[option] && (s.doctrine[tier] ?? -1) < 0 && s.metal >= t.cost;
+}
+
+/** Picks an option in a tier, paying its metal. The other options in that tier are closed until the next launch. */
+export function chooseDoctrine(s: ColonyState, tier: number, option: number): boolean {
+  if (!canChooseDoctrine(s, tier, option)) return false;
+  s.metal -= DOCTRINES[tier]!.cost;
+  s.doctrine[tier] = option;
+  return true;
+}
+
 /** Buys an upgrade with metal. Returns true on success. */
 export function buyUpgrade(s: ColonyState, index: number): boolean {
   if (!canAffordUpgrade(s, index)) return false;
@@ -199,13 +318,15 @@ export function buyUpgrade(s: ColonyState, index: number): boolean {
   return true;
 }
 
-export function buildingCost(index: number, owned: number): number {
+export function buildingCost(index: number, owned: number, costMult = 1): number {
   const b = BUILDINGS[index]!;
-  return Math.ceil(b.baseCost * b.growth ** owned);
+  return Math.ceil(b.baseCost * b.growth ** owned * costMult);
 }
 
 export function costOf(s: ColonyState, index: number): number {
-  return buildingCost(index, s.counts[index] ?? 0);
+  const d = doctrineEffects(s);
+  const id = BUILDINGS[index]!.id;
+  return buildingCost(index, s.counts[index] ?? 0, (d.costMult[id] ?? 1) * (d.costMult.all ?? 1));
 }
 
 export function canAfford(s: ColonyState, index: number): boolean {
@@ -257,11 +378,12 @@ export interface RandomSource {
  */
 export function stepEvent(s: ColonyState, dt: number, rng: RandomSource): ColonyEvent | null {
   const ev = TUNING.events;
+  const gapMult = doctrineEffects(s).eventGapMult;
   if (s.event) {
     s.event.left -= dt;
     if (s.event.left <= 0) {
       s.event = null;
-      s.nextEvent = ev.gap[0] + rng.next() * (ev.gap[1] - ev.gap[0]);
+      s.nextEvent = (ev.gap[0] + rng.next() * (ev.gap[1] - ev.gap[0])) * gapMult;
     }
     return null;
   }
@@ -277,7 +399,7 @@ export function stepEvent(s: ColonyState, dt: number, rng: RandomSource): Colony
 /** Ore a vein would pay right now. */
 export function veinValue(s: ColonyState): number {
   const base = Math.max(ratePerSecond(s) * TUNING.events.veinSeconds, tapValue(s) * TUNING.events.veinMinTaps);
-  return base;
+  return base * doctrineEffects(s).veinMult;
 }
 
 /** Taps a vein: pays ore, ends the event. Returns the ore gained (0 if there is no vein). */
@@ -286,7 +408,7 @@ export function collectVein(s: ColonyState): number {
   const got = mine(s, veinValue(s));
   s.event = null;
   s.veins++;
-  s.nextEvent = TUNING.events.gap[0];
+  s.nextEvent = TUNING.events.gap[0] * doctrineEffects(s).eventGapMult;
   return got;
 }
 
@@ -301,8 +423,9 @@ export function launch(s: ColonyState): boolean {
   s.ore = 0;
   s.mined = 0;
   s.counts = BUILDINGS.map(() => 0);
-  // Metal and upgrades are permanent, like the launch bonus. A running event ends with the rock.
+  // Metal and upgrades are permanent, like the launch bonus. Doctrines are not: each rock gets a fresh choice. A running event ends with the rock.
   s.event = null;
+  s.doctrine = DOCTRINES.map(() => -1);
   return true;
 }
 
