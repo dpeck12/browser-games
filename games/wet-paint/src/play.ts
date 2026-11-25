@@ -1,10 +1,10 @@
-import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, Scene, bodyStyle, darken, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { CAMPAIGN, generateLevel, type Level } from "./levels";
 import { move, neighbours, newState, openMoves, parseLevel, pos, undo, type WetState } from "./sim/grid";
 import { solve } from "./sim/solver";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
 
 /**
  * title     title screen with Play
@@ -20,12 +20,15 @@ export type Autopilot = (s: WetState) => number | null;
 
 const FIELD_TOP = 150;
 const FIELD_H = 480;
-const FLOOR = "#f4ead7";
-const WALL = "#2b2140";
-const WET = "#5ab8ff";
-const WET_EDGE = "#2f7fd1";
-const CURRENT = "#ffe36b";
-const OPEN = "#c8f7c5";
+// Tiles: dry floor is the lightest theme colour, wet tiles are the water blue (a hue change, not just a shade,
+// so the two stay apart at a glance), walls are ink. Wet tiles also get a darker inner ring so they read as paint.
+const colors = theme.colors;
+const FLOOR = colors.onPrimary;
+const WALL = colors.ink;
+const WET = theme.materials.water!;
+const WET_EDGE = darken(theme.materials.water!, 0.35);
+const CURRENT = colors.accent;
+const OPEN = colors.positive;
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -40,21 +43,22 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly title = new Text({ text: "", style: style(64, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(28, { fontWeight: "500", align: "center", lineHeight: 40 }) });
-  private readonly levelText = new Text({ text: "", style: style(32, { stroke: { color: "#1b1040", width: 5 } }) });
-  private readonly paintText = new Text({ text: "", style: style(24, { fill: "#cfd8ff" }) });
-  private readonly playButton = new Button("Loading…", "#8ee36b", 320);
-  private readonly nextButton = new Button("Next", "#8ee36b", 300);
+  private readonly title = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: colors.accent }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: colors.text, align: "center", lineHeight: 42 }) });
+  private readonly levelText = new Text({ text: "", style: displayStyle(theme, theme.scale.body, { fill: colors.text }) });
+  private readonly paintText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: colors.textMuted }) });
+  private readonly overlayPanel = new Graphics();
+  private readonly playButton = new Button(theme, "Loading…", "primary", 320);
+  private readonly nextButton = new Button(theme, "Next", "primary", 300);
   /** Undo during play (HUD, always visible in a level). */
-  private readonly undoButton = new Button("Undo", "#b9c3ff", 220);
+  private readonly undoButton = new Button(theme, "Undo", "secondary", 220);
   /** Undo on the stuck screen (overlay). */
-  private readonly stuckUndoButton = new Button("Undo", "#b9c3ff", 260);
-  private readonly retryButton = new Button("Retry", "#ffe36b", 260);
-  private readonly menuButton = new Button("Menu", "#b9c3ff", 260);
+  private readonly stuckUndoButton = new Button(theme, "Undo", "secondary", 260);
+  private readonly retryButton = new Button(theme, "Retry", "primary", 260);
+  private readonly menuButton = new Button(theme, "Menu", "secondary", 260);
   private readonly legal = new Text({
     text: "Terms & Privacy: Wet Paint saves your progress in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1200 }),
+    style: bodyStyle(theme, theme.scale.legal, { fill: colors.bg, align: "center", wordWrap: true, wordWrapWidth: 1200 }),
   });
 
   /** Tile the pointer was last over while held, so each tile entered gives at most one step. */
@@ -219,6 +223,7 @@ export class PlayScene extends Scene {
     this.mode = "won";
     this.modeTime = 0;
     this.showOverlay("Every tile dry", `${"★".repeat(stars)}${"☆".repeat(3 - stars)}   ${this.state.undos} undo${this.state.undos === 1 ? "" : "s"}`);
+    this.menuButton.place(810, 470);
     this.showButtons([this.nextButton, this.menuButton]);
   }
 
@@ -228,6 +233,7 @@ export class PlayScene extends Scene {
     this.mode = "stuck";
     this.modeTime = 0;
     this.showOverlay("Stuck!", "No dry tile next to you.\nUndo a step, or retry the level.");
+    this.menuButton.place(940, 470);
     this.showButtons([this.stuckUndoButton, this.retryButton, this.menuButton]);
   }
 
@@ -272,7 +278,7 @@ export class PlayScene extends Scene {
     this.mode = "paused";
     this.portal.gameplayStop();
     this.overlay.visible = true;
-    this.showOverlay("Paused", "Tap to resume");
+    this.showOverlay("Paused", "Tap to resume", false);
     this.showButtons([]);
   }
 
@@ -284,28 +290,34 @@ export class PlayScene extends Scene {
   }
 
   private buildHud(): void {
-    this.levelText.position.set(28, 22);
-    this.paintText.position.set(28, 70);
+    this.levelText.position.set(28, 20);
+    this.paintText.position.set(28, 66);
     this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 704);
-    this.undoButton.place(150, 650);
+    this.legal.position.set(640, 706);
+    this.undoButton.place(150, 640);
     this.hud.addChild(this.levelText, this.paintText, this.undoButton.root);
 
-    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: colors.overlay, alpha: 0.75 });
     this.title.anchor.set(0.5);
-    this.title.position.set(640, 170);
     this.body.anchor.set(0.5);
-    this.body.position.set(640, 300);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.title, this.body, this.legal);
     for (const b of [this.playButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 470);
     this.nextButton.place(470, 470);
-    this.menuButton.place(810, 470);
-    this.retryButton.place(470, 470);
-    this.stuckUndoButton.place(640, 470);
+    // Stuck screen shows three buttons (Undo, Retry, Menu); Menu is moved to the right end there.
+    this.stuckUndoButton.place(340, 470);
+    this.retryButton.place(640, 470);
   }
 
-  private showOverlay(title: string, body: string): void {
+  /** Panel sized to its content: `wide` for screens with buttons, compact for the pause card. */
+  private showOverlay(title: string, body: string, wide = true): void {
+    const w = wide ? 960 : 640;
+    const h = wide ? 470 : 300;
+    const top = wide ? 110 : 150;
+    this.overlayPanel.clear();
+    drawPanel(this.overlayPanel, theme, 640 - w / 2, top, w, h);
+    this.title.position.set(640, top + 80);
+    this.body.position.set(640, top + (wide ? 225 : 190));
     this.title.text = title;
     this.body.text = body;
     this.overlay.visible = true;
@@ -353,15 +365,18 @@ export class PlayScene extends Scene {
       const x = x0 + c * size;
       const y = y0 + r * size;
       const pad = 3;
+      const tw = size - pad * 2;
+      const rad = objectRadius(theme, tw, tw);
       if (!b.floor[i]) {
-        g.roundRect(x + pad, y + pad, size - pad * 2, size - pad * 2, 8).fill(WALL);
+        g.roundRect(x + pad, y + pad, tw, tw, rad).fill(WALL);
         continue;
       }
-      const fill = this.state.painted[i] ? WET : FLOOR;
-      g.roundRect(x + pad, y + pad, size - pad * 2, size - pad * 2, 8).fill(fill);
-      if (this.state.painted[i]) g.roundRect(x + pad, y + pad, size - pad * 2, size - pad * 2, 8).stroke({ color: WET_EDGE, width: 3 });
-      if (open.has(i)) g.roundRect(x + pad + 6, y + pad + 6, size - pad * 2 - 12, size - pad * 2 - 12, 6).stroke({ color: OPEN, width: 4, alpha: 0.9 });
-      if (i === cur) g.circle(x + size / 2, y + size / 2, size * 0.22).fill(CURRENT);
+      const wet = this.state.painted[i];
+      g.roundRect(x + pad, y + pad, tw, tw, rad).fill(wet ? WET : FLOOR);
+      if (wet) g.roundRect(x + pad + 8, y + pad + 8, tw - 16, tw - 16, Math.max(4, rad - 6)).stroke({ color: WET_EDGE, width: 3 });
+      g.roundRect(x + pad, y + pad, tw, tw, rad).stroke({ color: colors.ink, width: theme.shape.outline, alignment: 1 });
+      if (open.has(i)) g.roundRect(x + pad + 10, y + pad + 10, tw - 20, tw - 20, Math.max(4, rad - 8)).stroke({ color: OPEN, width: 4 });
+      if (i === cur) g.circle(x + size / 2, y + size / 2, size * 0.22).fill(CURRENT).stroke({ color: colors.ink, width: 3 });
     }
   }
 }
