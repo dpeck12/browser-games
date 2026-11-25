@@ -64,11 +64,11 @@ export class PlayScene extends Scene {
   private earned = 0;
   private resumeTo: Mode = "driving";
   private buttons: Button[] = [];
-  private pauseRect = { x: 0, y: 18, w: 54, h: 54 };
+  private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
 
   private readonly hud = new Container();
   private readonly distText = new Text({ text: "", style: style(30) });
-  private readonly scrapText = new Text({ text: "", style: style(26, { fill: "#ffd166" }) });
+  private readonly scrapText = new Text({ text: "", style: style(28, { fill: "#ffd166" }) });
   private readonly hudGfx = new Graphics();
   private readonly hint = new Text({ text: "", style: style(28, { fontWeight: "700" }) });
   private readonly panel = new Container();
@@ -106,7 +106,7 @@ export class PlayScene extends Scene {
 
   override resize(): void {
     this.view.setViewWidth(this.game.viewWidth);
-    this.pauseRect = { x: this.game.viewWidth - 74, y: 18, w: 54, h: 54 };
+    this.pauseRect = { x: this.game.viewWidth - 100, y: 8, w: 88, h: 88 };
     this.hint.position.set(this.game.viewWidth / 2, this.game.designHeight * 0.88);
     if (this.mode === "garage") this.showGarage();
     if (this.mode === "results") this.showResults();
@@ -352,7 +352,7 @@ export class PlayScene extends Scene {
     setText(this.scrapText, `⚙ ${this.progress.scrap}`);
     const g = this.hudGfx.clear();
     const b = this.pauseRect;
-    g.roundRect(b.x, b.y, b.w, b.h, 12).fill({ color: "#000000", alpha: 0.3 }).rect(b.x + 17, b.y + 14, 7, 26).rect(b.x + 30, b.y + 14, 7, 26).fill("#ffffff");
+    g.roundRect(b.x, b.y, b.w, b.h, 18).fill({ color: "#000000", alpha: 0.3 }).rect(b.x + 28, b.y + 22, 12, 44).rect(b.x + 48, b.y + 22, 12, 44).fill("#ffffff");
     if (this.run.car.loadout.extra === "booster") {
       g.roundRect(24, 96, 160, 12, 6).fill({ color: "#000000", alpha: 0.3 });
       g.roundRect(24, 96, Math.max(4, 160 * (this.run.car.boosterFuel / 3)), 12, 6).fill("#ffb02e");

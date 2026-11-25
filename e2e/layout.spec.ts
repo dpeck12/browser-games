@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { BgApi, BgInteractive, BgText } from "../packages/core/src/test-hook-types";
 import { selectDevices, type Device } from "./devices";
 import { discoverGames, ROOT } from "./games";
-import { openGame } from "./helpers";
+import { openGame, PHONE_INSETS } from "./helpers";
 import { KNOWN, type Rule } from "./known-issues";
 
 /**
@@ -28,8 +28,8 @@ import { KNOWN, type Rule } from "./known-issues";
 const MIN_TAP_DESIGN = 88;
 /** Smallest readable canvas text on screen, per docs/crazygames-checklist.md. */
 const MIN_TEXT = 14;
-/** Typical landscape insets of a notched phone: left and right (notch side), bottom (home bar). */
-const INSETS = { left: 47, right: 47, bottom: 21, top: 0 };
+/** Insets the phone runs pretend to have (the game is told the same values through CSS, see helpers.ts). */
+const INSETS = PHONE_INSETS;
 const START_LABEL = /^(play|start|tap to (play|start)|new game|begin|go)\b/i;
 const NO_CORE = new Set(["wobble-wheels"]);
 

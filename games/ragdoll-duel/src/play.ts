@@ -59,12 +59,12 @@ export class PlayScene extends Scene {
   private sdkReady = false;
   private pressOnButton = false;
   private queuedSwing = false;
-  private pauseRect = { x: 0, y: 18, w: 54, h: 54 };
+  private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
   private resumeTo: Mode = "fighting";
 
   private readonly hud = new Container();
-  private readonly nameLeft = new Text({ text: "You", style: style(26) });
-  private readonly nameRight = new Text({ text: "", style: style(26) });
+  private readonly nameLeft = new Text({ text: "You", style: style(28) });
+  private readonly nameRight = new Text({ text: "", style: style(28) });
   private readonly bars = new Graphics();
   private readonly pauseButton = new Graphics();
   private readonly banner = new Text({ text: "", style: style(84) });
@@ -288,13 +288,13 @@ export class PlayScene extends Scene {
     const w = this.game.viewWidth;
     const h = this.game.designHeight;
     this.view.setViewWidth(w);
-    const b = (this.pauseRect = { x: w - 74, y: 18, w: 54, h: 54 });
+    const b = (this.pauseRect = { x: w - 100, y: 8, w: 88, h: 88 });
     this.pauseButton
       .clear()
-      .roundRect(b.x, b.y, b.w, b.h, 12)
+      .roundRect(b.x, b.y, b.w, b.h, 18)
       .fill({ color: "#000000", alpha: 0.3 })
-      .rect(b.x + 17, b.y + 14, 7, 26)
-      .rect(b.x + 30, b.y + 14, 7, 26)
+      .rect(b.x + 28, b.y + 22, 12, 44)
+      .rect(b.x + 48, b.y + 22, 12, 44)
       .fill("#ffffff");
     this.nameRight.position.set(b.x - 20, 16);
     this.banner.position.set(w / 2, h * 0.32);

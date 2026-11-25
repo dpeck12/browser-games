@@ -10,6 +10,16 @@ const IGNORED_ERRORS: RegExp[] = [
   /AudioContext was not allowed to start/i,
 ];
 
+/**
+ * Typical landscape insets of a notched phone: left and right (notch side), bottom (home bar), in CSS px.
+ * Headless Chromium reports no insets, so phone runs set them through the custom properties that
+ * `@bg/core` reads next to `env(safe-area-inset-*)` (see packages/core/src/safe-area.ts). The game then
+ * lays itself out exactly as it would on a notched phone.
+ */
+export const PHONE_INSETS = { left: 47, right: 47, bottom: 21, top: 0 };
+/** The same phone held upright. */
+export const PHONE_INSETS_PORTRAIT = { left: 0, right: 0, bottom: 34, top: 47 };
+
 export interface OpenedGame {
   context: BrowserContext;
   page: Page;
@@ -50,6 +60,28 @@ export async function openGame(
     hasTouch: device.touch,
     isMobile: device.spec.group === "phone" || device.spec.group === "tablet",
   });
+  if (device.spec.group === "phone") {
+    // Insets follow the orientation, like a real notched phone: sides and a home bar in landscape, a notch at the top and a home bar in portrait.
+    const css = `@media (orientation: landscape) { :root { --bg-safe-left: ${PHONE_INSETS.left}px; --bg-safe-right: ${PHONE_INSETS.right}px; --bg-safe-bottom: ${PHONE_INSETS.bottom}px; } }
+@media (orientation: portrait) { :root { --bg-safe-top: ${PHONE_INSETS_PORTRAIT.top}px; --bg-safe-bottom: ${PHONE_INSETS_PORTRAIT.bottom}px; } }`;
+    await context.addInitScript((text) => {
+      // The init script can run before the page has a root element, so wait for it.
+      const apply = (): boolean => {
+        const root = document.documentElement;
+        if (!root) return false;
+        const style = document.createElement("style");
+        style.textContent = text;
+        root.appendChild(style);
+        return true;
+      };
+      if (!apply()) {
+        const watch = new MutationObserver(() => {
+          if (apply()) watch.disconnect();
+        });
+        watch.observe(document, { childList: true });
+      }
+    }, css);
+  }
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
@@ -105,11 +137,17 @@ export async function canvasInfo(page: Runner): Promise<CanvasInfo> {
     )[0];
     const r = biggest?.getBoundingClientRect();
     const el = document.scrollingElement ?? document.documentElement;
+    // The game sizes itself to the viewport minus the safe-area insets (packages/core/src/safe-area.ts), so that is
+    // the area the canvas is expected to fill. The insets reach the page through the same custom properties.
+    const root = getComputedStyle(document.documentElement);
+    // Games that do not use @bg/core (no test hook) have no inset handling, so they fill the whole viewport.
+    const usesCore = Boolean((window as unknown as { __bg?: unknown }).__bg);
+    const inset = (side: string): number => (usesCore ? Number.parseFloat(root.getPropertyValue(`--bg-safe-${side}`)) || 0 : 0);
     return {
       count: canvases.length,
       visibleCount: visible.length,
       box: r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null,
-      viewport: { width: window.innerWidth, height: window.innerHeight },
+      viewport: { width: window.innerWidth - inset("left") - inset("right"), height: window.innerHeight - inset("top") - inset("bottom") },
       scrollOverflowX: el.scrollWidth - window.innerWidth,
       scrollOverflowY: el.scrollHeight - window.innerHeight,
     };

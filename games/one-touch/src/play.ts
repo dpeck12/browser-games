@@ -52,7 +52,7 @@ export class PlayScene extends Scene {
   private readonly progressBar = new Graphics();
   private readonly pauseButton = new Graphics();
   private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#0f2f52", width: 6 } }) });
-  private pauseRect = { x: 0, y: 18, w: 54, h: 54 };
+  private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: style(64) });
@@ -291,13 +291,13 @@ export class PlayScene extends Scene {
     const h = this.game.designHeight;
     this.view.setViewWidth(w);
 
-    const b = (this.pauseRect = { x: w - 74, y: 18, w: 54, h: 54 });
+    const b = (this.pauseRect = { x: w - 100, y: 8, w: 88, h: 88 });
     this.pauseButton
       .clear()
-      .roundRect(b.x, b.y, b.w, b.h, 12)
+      .roundRect(b.x, b.y, b.w, b.h, 18)
       .fill({ color: "#000000", alpha: 0.25 })
-      .rect(b.x + 17, b.y + 14, 7, 26)
-      .rect(b.x + 30, b.y + 14, 7, 26)
+      .rect(b.x + 28, b.y + 22, 12, 44)
+      .rect(b.x + 48, b.y + 22, 12, 44)
       .fill("#ffffff");
     this.percentText.position.set(b.x - 20, 24);
     this.hint.position.set(w / 2, h * 0.82);

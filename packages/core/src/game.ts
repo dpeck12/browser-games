@@ -4,6 +4,7 @@ import { DESIGN_HEIGHT, DESIGN_WIDTH, expandFit, fitScale } from "./scale";
 import { SceneManager } from "./scene";
 import { SafeStorage, type SaveBackend } from "./storage";
 import { installTestHook } from "./test-hook";
+import { readInsets, requestFullViewport } from "./safe-area";
 
 export interface GameOptions {
   /** Short id used to namespace save data, e.g. "ragdoll-duel". */
@@ -54,6 +55,9 @@ export class Game {
   blocked = false;
   private readonly mask = new Graphics();
   private rotateNotice: HTMLElement | null = null;
+  /** The element the canvas fills: the parent minus the safe-area insets, so no button can sit under a notch. */
+  private host: HTMLElement | null = null;
+  private readonly onWindowResize = (): void => this.applyInsets();
 
   constructor(private readonly options: GameOptions) {
     this.storage = new SafeStorage(options.id);
@@ -64,14 +68,25 @@ export class Game {
 
   async start(): Promise<void> {
     const { parent } = this.options;
+    requestFullViewport();
+    // The canvas lives in a host element inset by the safe area. Our resize listener is added before Pixi's
+    // (in app.init), so the host is already the right size when Pixi reads it.
+    if (getComputedStyle(parent).position === "static") parent.style.position = "relative";
+    const host = document.createElement("div");
+    host.style.cssText = "position:absolute;overflow:hidden";
+    parent.appendChild(host);
+    this.host = host;
+    this.applyInsets();
+    window.addEventListener("resize", this.onWindowResize);
+    window.addEventListener("orientationchange", this.onWindowResize);
     await this.app.init({
-      resizeTo: parent,
+      resizeTo: host,
       background: this.options.background ?? "#101820",
       antialias: true,
       autoDensity: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
     });
-    parent.appendChild(this.app.canvas);
+    host.appendChild(this.app.canvas);
     this.app.stage.addChild(this.stage);
     // Clip to the visible area so nothing draws into any letterbox bars.
     this.stage.addChild(this.mask);
@@ -108,6 +123,18 @@ export class Game {
       x: (x - this.stage.position.x) / this.stage.scale.x,
       y: (y - this.stage.position.y) / this.stage.scale.y,
     };
+  }
+
+  /** Sizes the host to the parent minus the safe-area insets. The area outside it shows the page, in the game's background colour. */
+  private applyInsets(): void {
+    const host = this.host;
+    if (!host) return;
+    const { top, right, bottom, left } = readInsets();
+    host.style.left = `${left}px`;
+    host.style.right = `${right}px`;
+    host.style.top = `${top}px`;
+    host.style.bottom = `${bottom}px`;
+    this.options.parent.style.background = this.options.background ?? "#101820";
   }
 
   private layout(): void {

@@ -61,7 +61,7 @@ export class PlayScene extends Scene {
   private readonly hint = new Text({ text: "", style: style(26, { fontWeight: "700" }) });
   private readonly detonateText = new Text({ text: "Detonate!", style: style(28) });
   private readonly panel = new Container();
-  private pauseRect: Rect = { x: 0, y: 18, w: 54, h: 54 };
+  private pauseRect: Rect = { x: 0, y: 8, w: 88, h: 88 };
   private trayRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private detonateRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private buttons: Array<Rect & { onTap: () => void; label: string }> = [];
@@ -104,10 +104,10 @@ export class PlayScene extends Scene {
     const w = this.game.viewWidth;
     const h = this.game.designHeight;
     this.view.setViewWidth(w);
-    this.pauseRect = { x: w - 74, y: 18, w: 54, h: 54 };
-    this.trayRect = { x: 24, y: h - 92, w: 240, h: 72 };
-    this.detonateRect = { x: w - 244, y: h - 92, w: 220, h: 72 };
-    this.detonateText.position.set(this.detonateRect.x + 110, this.detonateRect.y + 36);
+    this.pauseRect = { x: w - 100, y: 8, w: 88, h: 88 };
+    this.trayRect = { x: 24, y: h - 108, w: 240, h: 88 };
+    this.detonateRect = { x: w - 244, y: h - 108, w: 220, h: 88 };
+    this.detonateText.position.set(this.detonateRect.x + 110, this.detonateRect.y + 44);
     this.hint.position.set(w / 2, 120);
     if (this.mode === "results") this.showResults();
     if (this.mode === "paused") this.showPaused();
@@ -293,7 +293,7 @@ export class PlayScene extends Scene {
   private drawHud(): void {
     const g = this.ui.clear();
     const b = this.pauseRect;
-    g.roundRect(b.x, b.y, b.w, b.h, 12).fill({ color: "#000000", alpha: 0.3 }).rect(b.x + 17, b.y + 14, 7, 26).rect(b.x + 30, b.y + 14, 7, 26).fill("#ffffff");
+    g.roundRect(b.x, b.y, b.w, b.h, 18).fill({ color: "#000000", alpha: 0.3 }).rect(b.x + 28, b.y + 22, 12, 44).rect(b.x + 48, b.y + 22, 12, 44).fill("#ffffff");
     const planning = this.mode === "plan";
     this.detonateText.visible = planning;
     this.hint.visible = planning && this.charges.length === 0 && !this.dragging;
