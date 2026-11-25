@@ -1,30 +1,59 @@
-import { Rng } from "@bg/core";
+import { Rng, darken, displayStyle } from "@bg/core";
 import { toPixels } from "@bg/physics";
 import { Container, Graphics, Text } from "pixi.js";
 import type { Body, CircleShape, PolygonShape } from "planck";
 import { GROUND_Y, PLATFORM_LEFT, PLATFORM_RIGHT, type Fighter, type PartData } from "./sim/fighter";
 import type { HitEvent, Match } from "./sim/match";
+import { theme } from "./theme";
 
 /** Width of the arena in design pixels (25.6 m). The view centres it when wider. */
 export const ARENA_WIDTH = 1280;
 const ARENA_ZOOM = 1.3;
+const OUTLINE = theme.shape.outline;
 
+const { colors: TC, materials: TM } = theme;
+
+/** Every scene colour comes from the theme: dusk sky from bg toward accent, silhouettes darkened, bridge from the wood material. */
 const COLORS = {
-  skyTop: "#2b1d4a",
-  skyBottom: "#e07a5f",
-  hills: "#3d2c5e",
-  castle: "#2a1f45",
-  platform: "#8a5a3c",
-  platformTop: "#c48a5a",
-  platformEdge: "#5b3a26",
-  metal: "#cfd6de",
-  metalDark: "#8b96a3",
-  visor: "#1b1f27",
-  limb: "#4a4f5a",
-  pillow: "#fff4e6",
-  pillowStripe: "#f2b8c6",
-  feather: "#ffffff",
+  skyTop: TC.bg,
+  skyBottom: mix(TC.bg, TC.accent, 0.42),
+  sun: mix(TM.gold!, TC.accent, 0.35),
+  hills: darken(TC.surface, 0.12),
+  castle: darken(TC.bg, 0.35),
+  platform: darken(TM.wood!, 0.45),
+  platformTop: TM.wood!,
+  platformEdge: darken(TM.wood!, 0.7),
+  metal: TM.metal!,
+  metalDark: darken(TM.metal!, 0.4),
+  visor: TC.ink,
+  pillow: TC.text,
+  pillowStripe: TC.accent,
+  feather: TC.text,
+  outline: TC.ink,
 };
+
+/**
+ * How a knight is told apart: tabard colour plus a shape cue (emblem on the tabard and plume shape),
+ * so ownership never relies on colour alone.
+ */
+export interface KnightLook {
+  color: string;
+  emblem: "circle" | "diamond";
+  plume: "ball" | "spike";
+}
+
+/** You: teal (the theme's primary) with a round emblem and a round plume. */
+export const PLAYER_LOOK: KnightLook = { color: TC.primary, emblem: "circle", plume: "ball" };
+
+/**
+ * Rivals: warm gold, violet crystal and accent pink (hues far from the teal player and from the danger red used for low balance),
+ * all with a diamond emblem and a spiked plume.
+ */
+const RIVAL_COLORS = [TM.gold!, TM.crystal!, TC.accent];
+export function rivalLook(index: number): KnightLook {
+  return { color: RIVAL_COLORS[index % RIVAL_COLORS.length]!, emblem: "diamond", plume: "spike" };
+}
+
 
 interface Feather {
   x: number;
@@ -75,7 +104,7 @@ export class ArenaView {
     this.drawBackdrop();
   }
 
-  draw(match: Match, colors: [string, string], dt: number): void {
+  draw(match: Match, looks: [KnightLook, KnightLook], dt: number): void {
     for (const e of match.events) this.spawnHit(e);
     this.shake = Math.max(0, this.shake - dt * 30);
     const sx = this.shake ? (this.rng.next() - 0.5) * this.shake : 0;
@@ -86,7 +115,7 @@ export class ArenaView {
     this.arena.position.set(this.viewWidth / 2 - (ARENA_WIDTH / 2) * ARENA_ZOOM + sx, this.height * 0.85 - groundPx + sy);
 
     const g = this.knights.clear();
-    match.fighters.forEach((f, i) => this.drawKnight(g, f, colors[i]!));
+    match.fighters.forEach((f, i) => this.drawKnight(g, f, looks[i]!));
     this.updateEffects(dt);
   }
 
@@ -105,7 +134,7 @@ export class ArenaView {
       g.rect(0, (this.height / bands) * i, w, this.height / bands + 1).fill(mix(COLORS.skyTop, COLORS.skyBottom, i / (bands - 1)));
     }
     // Sun.
-    g.circle(w * 0.5, this.height * 0.62, 120).fill({ color: "#ffd29d", alpha: 0.5 });
+    g.circle(w * 0.5, this.height * 0.62, 120).fill({ color: COLORS.sun, alpha: 0.6 });
     // Rolling hills.
     const hillY = toPixels(GROUND_Y) - 40;
     g.moveTo(0, this.height);
@@ -138,7 +167,7 @@ export class ArenaView {
 
   // --- knights ---------------------------------------------------------------
 
-  private drawKnight(g: Graphics, f: Fighter, color: string): void {
+  private drawKnight(g: Graphics, f: Fighter, look: KnightLook): void {
     const order: Array<keyof Fighter["bodies"]> = ["backArm", "thighB", "shinB", "thighF", "shinF", "torso", "head", "upperArm", "forearm"];
     for (const name of order) {
       const body = f.bodies[name];
@@ -146,29 +175,30 @@ export class ArenaView {
         const data = fx.getUserData() as PartData;
         const shape = fx.getShape();
         if (shape.getType() === "circle") {
-          this.drawHead(g, body, (shape as CircleShape).getRadius(), f.dir);
+          this.drawHead(g, body, (shape as CircleShape).getRadius(), f.dir, look);
         } else {
           const pts = polygonPoints(body, shape as PolygonShape);
           if (data.kind === "weapon") {
-            g.poly(pts, true).fill(COLORS.pillow).stroke({ color: COLORS.pillowStripe, width: 3 });
+            g.poly(pts, true).fill(COLORS.pillow).stroke({ color: COLORS.pillowStripe, width: 3, join: "round" });
           } else if (data.kind === "torso") {
-            g.poly(pts, true).fill(color).stroke({ color: "#00000055", width: 2 });
+            g.poly(pts, true).fill(look.color).stroke({ color: COLORS.outline, width: OUTLINE, join: "round" });
+            this.drawEmblem(g, pts, look);
           } else {
             const back = name === "backArm" || name === "thighB" || name === "shinB";
-            g.poly(pts, true).fill(back ? COLORS.metalDark : COLORS.metal).stroke({ color: "#00000044", width: 1.5 });
+            g.poly(pts, true).fill(back ? COLORS.metalDark : COLORS.metal).stroke({ color: COLORS.outline, width: OUTLINE * 0.5, join: "round" });
           }
         }
       }
     }
   }
 
-  private drawHead(g: Graphics, body: Body, r: number, dir: number): void {
+  private drawHead(g: Graphics, body: Body, r: number, dir: number, look: KnightLook): void {
     const p = body.getPosition();
     const a = body.getAngle();
     const cx = toPixels(p.x);
     const cy = toPixels(p.y);
     const R = toPixels(r);
-    g.circle(cx, cy, R).fill(COLORS.metal).stroke({ color: "#00000055", width: 2 });
+    g.circle(cx, cy, R).fill(COLORS.metal).stroke({ color: COLORS.outline, width: OUTLINE });
     // Visor slit facing forward.
     const vx = Math.cos(a) * dir;
     const vy = Math.sin(a) * dir;
@@ -179,10 +209,41 @@ export class ArenaView {
     g.moveTo(fx - px * R * 0.1 - vx * R * 0.35, fy - py * R * 0.1 - vy * R * 0.35)
       .lineTo(fx - px * R * 0.1 + vx * R * 0.45, fy - py * R * 0.1 + vy * R * 0.45)
       .stroke({ color: COLORS.visor, width: 5, cap: "round" });
-    // Plume.
-    g.circle(cx - vx * R * 0.2 - px * R * 1.0, cy - vy * R * 0.2 - py * R * 1.0, R * 0.32).fill("#e63946");
+    // Plume: a round puff for you, a spike for rivals.
+    const bx = cx - vx * R * 0.2 - px * R * 1.0;
+    const by = cy - vy * R * 0.2 - py * R * 1.0;
+    if (look.plume === "ball") {
+      g.circle(bx, by, R * 0.4).fill(look.color).stroke({ color: COLORS.outline, width: OUTLINE * 0.6 });
+    } else {
+      const k = R * 0.45;
+      g.poly([bx - vx * k, by - vy * k, bx + vx * k, by + vy * k, bx - px * k * 1.8, by - py * k * 1.8], true)
+        .fill(look.color)
+        .stroke({ color: COLORS.outline, width: OUTLINE * 0.6, join: "round" });
+    }
   }
 
+  /** Emblem on the tabard (circle or diamond) in the ink colour, a second cue besides the tabard colour. */
+  private drawEmblem(g: Graphics, pts: number[], look: KnightLook): void {
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < pts.length; i += 2) {
+      cx += pts[i]!;
+      cy += pts[i + 1]!;
+    }
+    cx /= pts.length / 2;
+    cy /= pts.length / 2;
+    const size = Math.hypot(pts[0]! - pts[2]!, pts[1]! - pts[3]!) * 0.3;
+    const r = Math.max(6, size);
+    const dx = pts[2]! - pts[0]!;
+    const dy = pts[3]! - pts[1]!;
+    const a = Math.atan2(dy, dx);
+    if (look.emblem === "circle") {
+      g.circle(cx, cy, r).fill(COLORS.outline);
+    } else {
+      const p = (t: number, d: number) => [cx + Math.cos(a + t) * d, cy + Math.sin(a + t) * d];
+      g.poly([...p(0, r * 1.25), ...p(Math.PI / 2, r * 1.25), ...p(Math.PI, r * 1.25), ...p(-Math.PI / 2, r * 1.25)], true).fill(COLORS.outline);
+    }
+  }
   // --- effects ---------------------------------------------------------------
 
   private spawnHit(e: HitEvent): void {
@@ -205,11 +266,9 @@ export class ArenaView {
     const text = new Text({
       text: word,
       style: {
-        fill: e.blocked ? "#9ad1ff" : "#ffe066",
-        fontFamily: "system-ui, sans-serif",
-        fontSize: e.head ? 46 : 36,
-        fontWeight: "900",
-        stroke: { color: "#2b1d4a", width: 6 },
+        ...displayStyle(theme, e.head ? 46 : 36),
+        fill: e.blocked ? TM.water! : TC.accent,
+        stroke: { color: COLORS.outline, width: OUTLINE },
       },
     });
     text.anchor.set(0.5);
@@ -263,3 +322,4 @@ function mix(a: string, b: string, t: number): string {
   const ch = (shift: number) => Math.round(((pa >> shift) & 255) * (1 - t) + ((pb >> shift) & 255) * t);
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
 }
+

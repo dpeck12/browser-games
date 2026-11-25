@@ -1,6 +1,6 @@
-import { Rng, Scene, type Game } from "@bg/core";
+﻿import { Rng, Scene, type Game } from "@bg/core";
 import { Container } from "pixi.js";
-import { ARENA_WIDTH, ArenaView } from "./render";
+import { ARENA_WIDTH, ArenaView, PLAYER_LOOK, rivalLook } from "./render";
 import { ACTIONS, RIVALS, createRivalAI, observe } from "./sim/ai";
 import { Match } from "./sim/match";
 
@@ -32,7 +32,7 @@ export class ThumbnailScene extends Scene {
       match.step(dt, [ACTIONS[a.act(observe(match, 0))]!, ACTIONS[b.act(observe(match, 1))]!]);
       if (afterHit < 0 && match.events.some((e) => e.head && !e.blocked)) afterHit = 0;
       else if (afterHit >= 0) afterHit++;
-      view.draw(match, ["#4a90d9", RIVALS[0]!.color], dt);
+      view.draw(match, [PLAYER_LOOK, rivalLook(0)], dt);
       if (match.result) match.resetRound();
     }
 
@@ -48,3 +48,4 @@ export class ThumbnailScene extends Scene {
 
   update(): void {}
 }
+
