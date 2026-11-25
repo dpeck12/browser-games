@@ -1,4 +1,4 @@
-import { Game } from "@bg/core";
+import { Game, GameAudio } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
 import type { Command, OrbitState } from "./sim/orbit";
@@ -19,12 +19,22 @@ if (import.meta.env.VITE_PORTAL === "gamepix") {
   const legal = document.getElementById("legal");
   if (legal) legal.textContent = "Terms & Privacy: Ringhop saves your progress in this browser through GamePix. No personal information is collected.";
 }
+const audio = new GameAudio(game.storage);
+// Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
+void audio.loadSample("hop", "./sfx/hop.ogg");
+void audio.loadSample("stardust", "./sfx/stardust.ogg");
+void audio.loadSample("crash", "./sfx/crash.ogg");
 const portal = createPortal({
-  onAdStart: () => (game.paused = true),
-  onAdEnd: () => (game.paused = false),
+  onAdStart: () => {
+    game.paused = true;
+    audio.setAdPlaying(true);
+  },
+  onAdEnd: () => {
+    game.paused = false;
+    audio.setAdPlaying(false);
+  },
   // CrazyGames' mute setting overrides the in-game sound toggle.
-  // TODO(sound): wire to audio once there is any.
-  onPortalMute: () => undefined,
+  onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
 });
 
 let autopilot: ((s: OrbitState) => Command) | undefined;
@@ -38,7 +48,7 @@ await portal.init();
 // Must happen before the scene reads saves.
 game.useSaveBackend(portal.saveBackend());
 await game.start();
-const scene = new PlayScene(game, portal, autopilot);
+const scene = new PlayScene(game, portal, audio, autopilot);
 await game.scenes.switchTo(scene);
 portal.loadingFinished();
 scene.markReady();

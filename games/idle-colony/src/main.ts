@@ -1,4 +1,4 @@
-import { Game } from "@bg/core";
+import { Game, GameAudio } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
 
@@ -19,11 +19,23 @@ if (import.meta.env.VITE_PORTAL === "gamepix") {
   const legal = document.getElementById("legal");
   if (legal) legal.textContent = "Terms & Privacy: Pebble Colony saves your progress in this browser through GamePix. No personal information is collected.";
 }
+const audio = new GameAudio(game.storage);
+// Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
+void audio.loadSample("tap", "./sfx/tap.ogg");
+void audio.loadSample("buy", "./sfx/buy.ogg");
+void audio.loadSample("nobuy", "./sfx/nobuy.ogg");
+void audio.loadSample("launch", "./sfx/launch.ogg");
 const portal = createPortal({
-  onAdStart: () => (game.paused = true),
-  onAdEnd: () => (game.paused = false),
-  // CrazyGames' mute setting overrides the in-game sound toggle. Wire to audio once there is any.
-  onPortalMute: () => undefined,
+  onAdStart: () => {
+    game.paused = true;
+    audio.setAdPlaying(true);
+  },
+  onAdEnd: () => {
+    game.paused = false;
+    audio.setAdPlaying(false);
+  },
+  // CrazyGames' mute setting overrides the in-game sound toggle.
+  onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
 });
 
 await portal.init();
@@ -36,7 +48,7 @@ if (import.meta.env.DEV) {
   speed = Math.max(1, Number(params.get("speed")) || 1);
   if (params.has("reset")) game.storage.remove("colony");
 }
-const scene = new PlayScene(game, portal, speed);
+const scene = new PlayScene(game, portal, audio, speed);
 await game.scenes.switchTo(scene);
 portal.loadingFinished();
 scene.markReady();

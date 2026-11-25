@@ -1,4 +1,4 @@
-import { Scene, type Game } from "@bg/core";
+import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { formatDuration, formatNumber } from "./format";
@@ -107,6 +107,7 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     /** Dev only: time multiplier for the economy (?speed=N). */
     private readonly speed = 1,
   ) {
@@ -237,13 +238,18 @@ export class PlayScene extends Scene {
     this.showReady(granted ? `Doubled! +${formatNumber(away.gained)} more ore` : "Tap to continue");
   }
 
+  /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
+  private sfx(name: string, fallback: SoundName, volume: number): void {
+    if (!this.audio.playSample(name, volume)) this.audio.play(fallback);
+  }
+
   private doLaunch(): void {
     const bonusBefore = launchMultiplier(this.state.launches);
     if (!launch(this.state)) return;
     this.portal.gameplayStop();
     this.save();
     this.mode = "launch";
-    // TODO(sound): rocket launch rumble.
+    this.sfx("launch", "win", 0.7);
     this.showOverlay(
       "Colony launched!",
       `Permanent bonus: x${launchMultiplier(this.state.launches)} production (was x${bonusBefore})\nNext rock: ${formatNumber(rockCapacity(this.state))} ore`,
@@ -269,8 +275,8 @@ export class PlayScene extends Scene {
     }
     for (let i = 0; i < this.shopRects.length; i++) {
       if (inside(p, this.shopRects[i]!)) {
-        // TODO(sound): purchase "clunk" on success, soft buzz when too expensive.
-        buy(this.state, i);
+        if (buy(this.state, i)) this.sfx("buy", "click", 0.6);
+        else this.sfx("nobuy", "lose", 0.5);
         return;
       }
     }
@@ -279,7 +285,7 @@ export class PlayScene extends Scene {
 
   private mineTap(x: number, y: number): void {
     const got = tap(this.state);
-    // TODO(sound): pick "tink", pitch rising a little with quick taps.
+    this.sfx("tap", "click", 0.4);
     this.view.tapAt(x, y, got > 0 ? `+${formatNumber(got)}` : "Mined out!");
   }
 

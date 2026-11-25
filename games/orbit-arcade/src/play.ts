@@ -1,4 +1,4 @@
-import { FixedStep, Scene, hashSeed, type Game } from "@bg/core";
+import { FixedStep, Scene, hashSeed, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { loadProgress, recordRun, saveProgress, type Progress } from "./progress";
@@ -64,9 +64,15 @@ export class PlayScene extends Scene {
     if (document.hidden && this.mode === "playing") this.pause();
   };
 
+  /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
+  private sfx(name: string, fallback: SoundName, volume: number): void {
+    if (!this.audio.playSample(name, volume)) this.audio.play(fallback);
+  }
+
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     /** Dev only: let the bot fly and click through the menus. */
     private readonly autopilot?: (s: OrbitState) => Command,
   ) {
@@ -181,13 +187,19 @@ export class PlayScene extends Scene {
 
   private stepWith(first: Command, dt: number): void {
     let cmd = first;
+    const hopsBefore = this.state.hops;
+    const dustBefore = this.state.dustCollected;
     this.fixed.advance(dt, (step) => {
       const c = this.autopilot ? this.autopilot(this.state) : cmd;
       stepOrbit(this.state, c, step);
       cmd = 0; // a command applies once, on the first step of the frame
     });
-    // TODO(sound): hop, stardust pickup and crash effects go here (compare hops/dust/status before and after).
-    if (this.state.status === "crashed") this.onCrash();
+    if (this.state.hops > hopsBefore) this.sfx("hop", "click", 0.4);
+    if (this.state.dustCollected > dustBefore) this.sfx("stardust", "coin", 0.5);
+    if (this.state.status === "crashed") {
+      this.sfx("crash", "lose", 0.6);
+      this.onCrash();
+    }
   }
 
   private setMode(mode: Mode): void {
