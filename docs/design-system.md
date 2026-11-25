@@ -235,3 +235,24 @@ Run `node scripts/design/fetch-fonts.mjs`, then `render-preview.mjs`, then `scre
 5. **Design brief template and agent workflow:** one page that an agent fills in and turns into theme, covers and art, plus a checklist for reviewing generated art (consistent style, not generic, matches theme).
 6. **Check script** (`scripts/`): contrast, role separation and portfolio distinctness from section 4.
 7. **Pilot** on the daily puzzle ([#97](https://github.com/dpeck12/browser-games/issues/97)), and restyle the five template games as a test of the rules.
+
+## 7. Applied to the 16 existing games (25 Nov 2026)
+
+All 16 games were restyled onto the system: each has a brief in [scripts/design/briefs.mjs](../scripts/design/briefs.mjs), a generated `src/theme.ts`, bundled fonts in `public/fonts`, and reads colours, fonts and shapes through `@bg/core` (`Button`, `displayStyle`, `bodyStyle`, `drawPanel`, `objectRadius`, `loadThemeFonts`). Wobble Wheels (Three.js with HTML menus) uses a local themed stylesheet instead.
+
+**How to add or change a look:** edit the game's brief, then `node scripts/design/fetch-fonts.mjs`, `node scripts/design/check-portfolio.mjs` (all briefs must stay distinct), `node scripts/design/apply-briefs.mjs <folder>`. `tune-briefs.mjs` suggests the smallest `hueShift` and `actionShift` when two games collide.
+
+**What the portfolio check found:** with 14 settings and 7 moods, 13 of 120 game pairs collided at first (mostly dark navy games). Eight briefs needed a hue shift (`hueShift` 15 to 45, `actionShift` -15 to -120) to separate. Expect more tuning as games are added: at 20 games the dark-navy family is the crowded one.
+
+**Results:** 71 test files and 823 tests pass, typecheck is clean, layout tests pass for all 16 (the #27 text-size known issue for Ring Keep, Merge Dock and Topple Crew is still real: small labels on an iPhone 15 in landscape). JS grew 2.6 to 6.6 KB per game; fonts add 25 to 41 KB per game.
+
+**Deliberate exceptions to "no raw hex":** `#000000` for shadows and translucent backings; Beam Blend's red, green, blue and mix beam colours (they carry game meaning, with pattern and shape cues kept); each `index.html` page background (HTML cannot import the theme).
+
+**Meaning colours:** where colour carries meaning (Isle Rivals ownership, Floppy Knights' knights, Ring Keep's towers and enemies, Merge Dock's cargo, Topple Crew's blocks, Wet Paint's tiles), colours come from the theme and every pair also has a shape or pattern cue.
+
+**What the restyle showed us:**
+- Agents consistently needed a screenshot driver beyond the title screen. `scripts/design/tour.mjs` covers title, play and pause for most games; puzzles, shops and win screens still need a throwaway script.
+- The shared Playwright server port (4399) silently answers with another process's build when several runs overlap. Give every run a unique `DISPLAY_TEST_PORT`.
+- Weakest results: Moonlit Fang's rooftops and Wobble Wheels' small buggy (character and scenery rules, #137); Merge Dock and Topple Crew needed workarounds because some material colours are too close (#136).
+
+**Not yet done:** the four newer games (Blast Chain, Block Spin, Hold Still, Tidal Merge) have no brief (#135); some screens were never viewed (listed in #139).
