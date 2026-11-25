@@ -60,7 +60,14 @@ npm test                   # vitest, every package and game (about 50 s)
 npm run build              # production build of every game into games/<folder>/dist
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci`, `typecheck`, `test` and `build` on every push. Run all three locally before you push.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci`, `typecheck`, `test`, `build` and a check that no portal build carries the test hook, on every push. [display-tests.yml](.github/workflows/display-tests.yml) runs the display tests when game or test code changes on main. Run typecheck, test and build locally before you push.
+
+Display tests ([docs/display-testing.md](docs/display-testing.md)) open every built game in a real browser at phone, tablet, desktop and portal-iframe sizes and check layout, tap targets, rotation and load time:
+
+```sh
+npm run build:display      # default (non-portal) build of every game into games/<folder>/dist-display
+npm run test:display       # Playwright, Chromium (about 9 minutes with a GPU); GAMES=<folder> and DEVICES=phone narrow it
+```
 
 Useful extras:
 
