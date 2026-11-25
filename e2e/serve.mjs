@@ -63,7 +63,10 @@ createServer((req, res) => {
     res.writeHead(404).end("unknown game");
     return;
   }
-  const dist = join(root, "games", folder, "dist");
+  // dist-display/ (npm run build:display, always the default non-portal build) wins over dist/,
+  // which portal builds overwrite and which then has no test hook.
+  const display = join(root, "games", folder, "dist-display");
+  const dist = existsSync(join(display, "index.html")) ? display : join(root, "games", folder, "dist");
   if (url.pathname === `/${folder}`) {
     res.writeHead(301, { Location: `/${folder}/` }).end();
     return;

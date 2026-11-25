@@ -54,6 +54,10 @@ export interface BgApi {
   interactives(): BgInteractive[];
   /** Visible text objects with their on-screen font size. */
   texts(): BgText[];
+  /** Stops the render loop so the current frame stays on screen (stable screenshots). */
+  freeze(): void;
+  /** Resumes the render loop after `freeze()`. */
+  unfreeze(): void;
 }
 
 declare global {

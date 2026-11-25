@@ -22,6 +22,11 @@ on:
   schedule:
     - cron: "0 5 * * 1"
 
+# A newer push replaces a display run that is still going.
+concurrency:
+  group: display-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   display:
     name: ${{ matrix.project }} shard ${{ matrix.shard }}/4
@@ -39,7 +44,7 @@ jobs:
           node-version: lts/*
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run build:display
       - name: Cache Playwright browsers
         id: pw-cache
         uses: actions/cache@v4
@@ -80,7 +85,7 @@ jobs:
           node-version: lts/*
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run build:display
       - name: Cache Playwright browsers
         id: pw-cache
         uses: actions/cache@v4

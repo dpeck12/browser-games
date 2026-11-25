@@ -89,6 +89,12 @@ export function installTestHook(game: Game): void {
       }
       return out;
     },
+    freeze() {
+      game.app.ticker.stop();
+    },
+    unfreeze() {
+      game.app.ticker.start();
+    },
     texts() {
       const scene = game.scenes.active;
       if (!scene) return [];

@@ -26,3 +26,4 @@ engine-lab/tools/
 # Playwright display tests
 test-results/
 playwright-report/
+dist-display/

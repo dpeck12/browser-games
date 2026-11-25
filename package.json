@@ -24,6 +24,7 @@
     "dev:sprout-empire": "npm run dev -w games/sprout-empire",
     "dev:abyss-serpent": "npm run dev -w games/abyss-serpent",
     "build": "npm run build --workspaces --if-present",
+    "build:display": "npm run build --workspaces --if-present -- --outDir dist-display --emptyOutDir",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
     "perf:bundle": "node scripts/bundle-size.mjs",
@@ -32,7 +33,8 @@
     "test:display:all": "playwright test",
     "test:display:shots": "node e2e/run-shots.mjs",
     "test:display:report": "node e2e/layout-report.mjs",
-    "test:display:perf": "node e2e/run-perf.mjs"
+    "test:display:perf": "node e2e/run-perf.mjs",
+    "test:display:visual": "node e2e/run-visual.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
