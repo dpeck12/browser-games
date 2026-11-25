@@ -38,6 +38,8 @@ export interface DrawOptions {
   hint?: Move;
   /** Show a tapping hand on this cell (first level). */
   hand?: { x: number; y: number };
+  /** 0 to 1: white flash over every beam (win), fading as the caller lowers it. */
+  flash?: number;
 }
 
 /**
@@ -84,6 +86,11 @@ export class BoardView {
     return { x, y };
   }
 
+  /** Middle of the board in design units (pivot for the win pulse). */
+  boardCentre(): { x: number; y: number } {
+    return { x: this.ox + (this.cell * this.level.width) / 2, y: this.oy + (this.cell * this.level.height) / 2 };
+  }
+
   centre(x: number, y: number): { x: number; y: number } {
     return { x: this.ox + (x + 0.5) * this.cell, y: this.oy + (y + 0.5) * this.cell };
   }
@@ -103,14 +110,14 @@ export class BoardView {
   }
 
   draw(board: Board, tr: TraceResult, o: DrawOptions): void {
-    this.drawBeams(tr, o.time);
+    this.drawBeams(tr, o.time, o.flash ?? 0);
     this.drawThings(board, tr, o);
     this.drawOver(board, o);
   }
 
   // --- beams ------------------------------------------------------------
 
-  private drawBeams(tr: TraceResult, time: number): void {
+  private drawBeams(tr: TraceResult, time: number, flash: number): void {
     const g = this.beams.clear();
     const h = this.cell / 2;
     const toPx = (vx: number, vy: number) => [this.ox + vx * h, this.oy + vy * h] as const;
@@ -131,6 +138,7 @@ export class BoardView {
         const by = horizontal ? y2 : y2 + off;
         drawPatternLine(g, ax, ay, bx, by, p, time, this.cell);
       });
+      if (flash > 0) g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: "#ffffff", width: this.cell * (0.12 + 0.2 * flash), alpha: 0.7 * flash, cap: "round" });
     }
   }
 

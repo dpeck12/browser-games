@@ -16,6 +16,8 @@ export interface Progress {
   hints: Record<string, number>;
   /** Seconds spent playing each level id (rounded). */
   seconds: Record<string, number>;
+  /** On-screen hints the player has dismissed or used ("goal", "undo", "restart", "loose"); never shown again. */
+  seenHints: string[];
 }
 
 const KEY = "progress-v1";
@@ -28,7 +30,19 @@ export function loadProgress(storage: SafeStorage): Progress {
     attempts: p.attempts ?? {},
     hints: p.hints ?? {},
     seconds: p.seconds ?? {},
+    seenHints: Array.isArray(p.seenHints) ? p.seenHints.filter((h) => typeof h === "string") : [],
   };
+}
+
+export function hasSeenHint(p: Progress, id: string): boolean {
+  return p.seenHints.includes(id);
+}
+
+/** Remembers that a hint was dismissed or its action used. Returns true if this is news (so the caller should save). */
+export function markHintSeen(p: Progress, id: string): boolean {
+  if (p.seenHints.includes(id)) return false;
+  p.seenHints.push(id);
+  return true;
 }
 
 export function saveProgress(storage: SafeStorage, p: Progress): void {

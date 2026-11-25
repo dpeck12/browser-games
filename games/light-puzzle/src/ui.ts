@@ -10,6 +10,63 @@ export const style = (size: number, extra: TextStyleOptions = {}): TextStyleOpti
   ...extra,
 });
 
+/**
+ * A dismissible hint: dark card, gold edge, a small x in the corner, an optional drawn icon on the
+ * left and a short label. Tapping anywhere on it dismisses (the scene hit-tests with `hit`).
+ */
+export class HintCard {
+  readonly root = new Container();
+  private readonly bg = new Graphics();
+  private readonly icon = new Graphics();
+  private readonly label: Text;
+  x = 0;
+  y = 0;
+
+  constructor(
+    public w: number,
+    public h: number,
+    text: string,
+    /** Width reserved on the left for the icon. */
+    private readonly iconW: number,
+    private readonly drawIcon: (g: Graphics, w: number, h: number) => void,
+    fontSize = 26,
+  ) {
+    this.label = new Text({ text, style: style(fontSize, { fill: "#ffe7a0", align: "left" }) });
+    this.label.anchor.set(0, 0.5);
+    this.label.position.set(iconW, h / 2);
+    this.root.addChild(this.bg, this.icon, this.label);
+    this.root.visible = false;
+    this.draw();
+  }
+
+  place(x: number, y: number): this {
+    this.x = x;
+    this.y = y;
+    this.root.position.set(x, y);
+    return this;
+  }
+
+  set visible(v: boolean) {
+    this.root.visible = v;
+  }
+
+  get visible(): boolean {
+    return this.root.visible;
+  }
+
+  hit(p: { x: number; y: number }): boolean {
+    return this.root.visible && p.x >= this.x && p.x <= this.x + this.w && p.y >= this.y && p.y <= this.y + this.h;
+  }
+
+  private draw(): void {
+    const { w, h } = this;
+    this.bg.clear().roundRect(0, 0, w, h, 14).fill({ color: "#0b131c", alpha: 0.92 }).roundRect(0, 0, w, h, 14).stroke({ color: "#ffd166", alpha: 0.8, width: 2 });
+    // Dismiss cross.
+    this.bg.moveTo(w - 24, 10).lineTo(w - 12, 22).moveTo(w - 12, 10).lineTo(w - 24, 22).stroke({ color: "#ffffff", alpha: 0.6, width: 3, cap: "round" });
+    this.drawIcon(this.icon.clear(), this.iconW, h);
+  }
+}
+
 export type ButtonIcon = "none" | "pause" | "undo" | "restart" | "back";
 
 /** A rounded button drawn with plain shapes. Hit testing is by rectangle in design units. */

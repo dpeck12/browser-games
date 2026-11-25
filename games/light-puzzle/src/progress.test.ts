@@ -1,6 +1,6 @@
 import { SafeStorage } from "@bg/core";
 import { describe, expect, it } from "vitest";
-import { loadProgress, recordAttempt, recordHint, recordSolve, recordTime, saveProgress } from "./progress";
+import { hasSeenHint, loadProgress, markHintSeen, recordAttempt, recordHint, recordSolve, recordTime, saveProgress } from "./progress";
 
 describe("progress", () => {
   it("starts empty and round-trips through storage", () => {
@@ -18,7 +18,21 @@ describe("progress", () => {
       attempts: { a: 1 },
       hints: { a: 1 },
       seconds: { a: 12 },
+      seenHints: [],
     });
+  });
+
+  it("remembers dismissed hints and loads old saves without them", () => {
+    const storage = new SafeStorage("hints-test", null);
+    storage.set("progress-v1", { unlocked: 2, best: { a: 1 } });
+    const p = loadProgress(storage);
+    expect(p.seenHints).toEqual([]);
+    expect(hasSeenHint(p, "goal")).toBe(false);
+    expect(markHintSeen(p, "goal")).toBe(true);
+    expect(markHintSeen(p, "goal")).toBe(false);
+    saveProgress(storage, p);
+    expect(hasSeenHint(loadProgress(storage), "goal")).toBe(true);
+    expect(hasSeenHint(loadProgress(storage), "loose")).toBe(false);
   });
 
   it("keeps the fewest moves", () => {

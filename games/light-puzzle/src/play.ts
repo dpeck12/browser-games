@@ -1,13 +1,13 @@
-﻿import { MuteButton, Scene, type Game, type GameAudio } from "@bg/core";
+﻿import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { LEVELS } from "./levels";
-import { loadProgress, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
+import { hasSeenHint, loadProgress, markHintSeen, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
 import { BoardView, COLOR_HEX } from "./render";
 import { TUNING, applyMove, initialBoard, isLegal, pieceAt, trace } from "./sim/board";
 import { solve } from "./sim/solver";
 import type { Board, Level, Move, TraceResult } from "./sim/types";
-import { Button, style } from "./ui";
+import { Button, HintCard, style } from "./ui";
 
 /**
  * title     title screen with Play (Play -> playBreak)
@@ -25,7 +25,11 @@ const WON_PAUSE_S = 0.7;
 /** Background loop: a short synthesised arpeggio, one note every MUSIC_STEP_MS. Plays only via audio.play, so mute and ad/portal rules apply. */
 const MUSIC_STEP_MS = 500;
 const MUSIC_NOTES = [220, 262, 330, 262, 196, 262, 330, 294];
-const HUD_H = 116;
+const HUD_H = 128;
+/** Win celebration: flash and pulse fade over this many seconds. */
+const WIN_FX_S = 0.5;
+/** Undo/restart captions go away once this many levels are solved, even if never used. */
+const CAPTION_LEVELS = 3;
 
 export class PlayScene extends Scene {
   private progress: Progress;
@@ -48,6 +52,13 @@ export class PlayScene extends Scene {
   /** Press in progress on a piece: which one, where it started, and whether it became a drag. */
   private press: { piece: number; x: number; y: number; drag: boolean } | null = null;
   private pointer = { x: 0, y: 0 };
+  /** True when this frame's tap was the mute button's, so nothing else reacts to it. */
+  private tapConsumed = false;
+  private muteOnPlay: boolean | null = null;
+  /** Win juice: 1 right after a solve, fading to 0. */
+  private winFx = 0;
+  private readonly shake = new Shake(14, 0, 2.5);
+  private readonly particles = new Particles(240);
 
   // Screens
   private readonly titleLayer = new Container();
@@ -77,6 +88,24 @@ export class PlayScene extends Scene {
   private readonly restartButton = new Button("", 88, 88, "#2a4a6e", "restart");
   private readonly mute: MuteButton;
   private readonly hintButton = new Button("Hint", 140, 88, "#6b4fa0", "none", 30);
+  private readonly undoCaption = new Text({ text: "Undo", style: style(20, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly restartCaption = new Text({ text: "Restart", style: style(20, { fill: "#b8d8ee", fontWeight: "500" }) });
+  /** Level 1: the goal as a picture (beam in, lantern lit). */
+  private readonly goalCard = new HintCard(340, 88, "Light the\nlantern", 190, (g, _w, h) => {
+    const red = COLOR_HEX[1]!;
+    g.roundRect(18, h / 2 - 20, 40, 40, 8).fill("#0d1620").roundRect(18, h / 2 - 20, 40, 40, 8).stroke({ color: red, width: 3 });
+    g.poly([50, h / 2, 40, h / 2 - 8, 40, h / 2 + 8]).fill(red);
+    g.moveTo(62, h / 2).lineTo(120, h / 2).stroke({ color: red, width: 5, cap: "round" });
+    g.circle(146, h / 2, 26).fill({ color: red, alpha: 0.25 }).circle(146, h / 2, 17).fill(red);
+  });
+  /** First level with loose tiles: how to move them. */
+  private readonly looseCard = new HintCard(640, 52, "Drag a square tile to an empty cell", 84, (g, _w, h) => {
+    const cy = h / 2;
+    g.roundRect(12, cy - 15, 30, 30, 6).fill("#2d4560").roundRect(12, cy - 15, 30, 30, 6).stroke({ color: "#8fb3d9", width: 2 });
+    g.moveTo(18, cy + 8).lineTo(36, cy - 8).stroke({ color: "#e6f0fa", width: 3, cap: "round" });
+    g.moveTo(48, cy).lineTo(66, cy).stroke({ color: "#ffffff", width: 3, cap: "round" });
+    g.poly([74, cy, 64, cy - 7, 64, cy + 7]).fill("#ffffff");
+  }, 24);
 
   private readonly overlayDim = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: style(72) });
@@ -95,8 +124,6 @@ export class PlayScene extends Scene {
     private readonly audio: GameAudio,
     /** Dev only: level to open after Play (0-based). */
     private readonly devLevel?: number,
-    /** Number of ads that have actually started so far (a tap is only needed to resume after one). */
-    private readonly adsStarted: () => number = () => 0,
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
@@ -134,7 +161,19 @@ export class PlayScene extends Scene {
     const input = this.game.input;
     this.pointer = this.game.toDesign(input.pointer.x, input.pointer.y);
     const p = this.pointer;
-    const tap = input.pressed;
+    // The mute button works on every screen. A tap on it is handled here and hidden from the rest,
+    // so it never starts play, presses a button underneath or turns a piece.
+    this.syncMute();
+    this.tapConsumed = false;
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      this.tapConsumed = true;
+    }
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
+    const tap = input.pressed && !this.tapConsumed;
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     switch (this.mode) {
@@ -200,19 +239,16 @@ export class PlayScene extends Scene {
     if (this.hintTimer > 0 && (this.hintTimer -= dt) <= 0) this.hint = undefined;
 
     if (input.wasPressed("Escape") || input.wasPressed("KeyP")) return this.pause();
-    if (input.wasPressed("KeyM")) {
-      this.audio.toggleMute();
-      this.mute.draw();
-    }
     if (input.wasPressed("KeyZ")) return this.undo();
     if (input.wasPressed("KeyR")) return this.restart();
 
     if (input.pressed) {
       this.startGameplay();
     }
-    if (input.pointerPressed) {
+    if (input.pointerPressed && !this.tapConsumed) {
       if (this.pauseButton.hit(p)) return this.pause();
-      if (this.mute.contains(p)) return void this.mute.toggle();
+      if (this.goalCard.hit(p)) return this.dismissHint("goal");
+      if (this.looseCard.hit(p)) return this.dismissHint("loose");
       if (this.undoButton.hit(p)) return this.undo();
       if (this.restartButton.hit(p)) return this.restart();
       if (this.hintButton.hit(p)) return void this.useHint();
@@ -246,18 +282,35 @@ export class PlayScene extends Scene {
     this.board = applyMove(this.board, move);
     this.hint = undefined;
     this.tipText.visible = false;
-    const litBefore = this.tr.lit.filter(Boolean).length;
+    const litBefore = this.tr.lit;
     this.tr = trace(this.level, this.board);
     if (!this.audio.playSample("move", 0.5)) this.audio.play("click");
-    if (this.tr.lit.filter(Boolean).length > litBefore) {
+    let newlyLit = 0;
+    this.tr.lit.forEach((on, i) => {
+      if (on && !litBefore[i]) {
+        newlyLit++;
+        this.lanternBurst(i, 14, 60, 240);
+      }
+    });
+    if (newlyLit > 0) {
       if (!this.audio.playSample("lantern", 0.6)) this.audio.play("coin");
     }
+    if (move.kind === "move") this.dismissHint("loose");
     if (this.tr.solved) this.onSolved();
+  }
+
+  /** Sparks from a lantern in its own colour (plus white). */
+  private lanternBurst(lantern: number, count: number, speedMin: number, speedMax: number): void {
+    const l = this.level.lanterns[lantern]!;
+    const c = this.view.centre(l.x, l.y);
+    const col = Number.parseInt(COLOR_HEX[l.color]!.slice(1), 16);
+    this.particles.burst(c.x, c.y, { count, colors: [col, col, 0xffffff], speed: [speedMin, speedMax], size: [3, 7], life: [0.3, 0.7], gravity: 0 });
   }
 
   private undo(): void {
     const prev = this.history.pop();
     if (!prev) return;
+    this.markSeen("undo");
     this.board = prev;
     this.view.snap(this.board);
     this.tr = trace(this.level, this.board);
@@ -266,6 +319,7 @@ export class PlayScene extends Scene {
 
   private restart(): void {
     if (this.history.length === 0) return;
+    this.markSeen("restart");
     this.board = initialBoard(this.level);
     this.history = [];
     this.view.snap(this.board);
@@ -275,8 +329,8 @@ export class PlayScene extends Scene {
 
   private async useHint(): Promise<void> {
     let granted = true;
-    const adsBefore = this.adsStarted();
-    if (this.portal.hasAds) {
+    const withAd = this.portal.hasAds;
+    if (withAd) {
       // Rewarded ad: stop gameplay first, then wait for a tap before play resumes.
       this.stopGameplay();
       this.mode = "busy";
@@ -288,8 +342,8 @@ export class PlayScene extends Scene {
       recordHint(this.progress, this.level.id);
       saveProgress(this.game.storage, this.progress);
     }
-    // Only an ad that really played needs the tap to resume; otherwise carry straight on.
-    if (this.adsStarted() > adsBefore) this.showReady("Tap to continue");
+    // A rewarded ad that paid out really played and needs the tap to resume; otherwise carry straight on.
+    if (withAd && granted) this.showReady("Tap to continue");
     else this.mode = "playing";
   }
 
@@ -299,9 +353,7 @@ export class PlayScene extends Scene {
     if (!this.sdkReady) return;
     this.mode = "busy";
     // GameDistribution's mandatory pre-roll; nothing elsewhere.
-    const adsBefore = this.adsStarted();
-    await this.portal.playBreak();
-    const gate = this.adsStarted() > adsBefore;
+    const gate = await this.portal.playBreak();
     const fresh = Object.keys(this.progress.best).length === 0;
     if (this.devLevel !== undefined) this.openLevel(this.devLevel, gate);
     else if (fresh) this.openLevel(0, gate);
@@ -325,8 +377,11 @@ export class PlayScene extends Scene {
     this.titleLayer.visible = false;
     this.selectLayer.visible = false;
     this.playLayer.visible = true;
+    this.winFx = 0;
+    this.goalCard.visible = this.levelIndex === 0 && !hasSeenHint(this.progress, "goal");
+    this.looseCard.visible = this.looseHintDue();
     this.tipText.text = this.level.tip ?? "";
-    this.tipText.visible = !!this.level.tip;
+    this.tipText.visible = !!this.level.tip && !this.looseCard.visible;
     if (gate) this.showReady("Tap to start");
     else {
       this.overlay.visible = false;
@@ -345,6 +400,39 @@ export class PlayScene extends Scene {
     this.mode = "won";
     this.wonTimer = WON_PAUSE_S;
     this.press = null;
+    // Win juice: every lantern bursts, the beams flash white, the board pops and shakes a little.
+    this.level.lanterns.forEach((_, i) => this.lanternBurst(i, 28, 100, 380));
+    this.winFx = 1;
+    this.shake.add(0.7);
+    this.goalCard.visible = false;
+    this.looseCard.visible = false;
+  }
+
+  private looseHintDue(): boolean {
+    return this.level.pieces.some((p) => p.mobility === "loose") && !hasSeenHint(this.progress, "loose");
+  }
+
+  /** Remembers a hint as seen and saves, once. */
+  private markSeen(id: string): void {
+    if (markHintSeen(this.progress, id)) saveProgress(this.game.storage, this.progress);
+  }
+
+  private dismissHint(id: "goal" | "loose"): void {
+    this.markSeen(id);
+    if (id === "goal") this.goalCard.visible = false;
+    else {
+      this.looseCard.visible = false;
+      this.tipText.visible = !!this.level.tip && this.history.length === 0;
+    }
+  }
+
+  /** Mute sits beside pause during play and in the top-right corner on every other screen. */
+  private syncMute(): void {
+    const onPlay = this.playLayer.visible;
+    if (onPlay === this.muteOnPlay) return;
+    this.muteOnPlay = onPlay;
+    const w = this.game.viewWidth;
+    this.mute.place(onPlay ? w - 204 : w - 104, 12);
   }
 
   private showComplete(): void {
@@ -353,6 +441,7 @@ export class PlayScene extends Scene {
     recordSolve(this.progress, this.level.id, moves, this.levelIndex, LEVELS.length);
     recordTime(this.progress, this.level.id, this.levelTime);
     this.levelTime = 0;
+    if (this.levelIndex === 0) markHintSeen(this.progress, "goal");
     saveProgress(this.game.storage, this.progress);
     if (!this.audio.playSample("win", 0.7)) this.audio.play("win");
 
@@ -374,9 +463,7 @@ export class PlayScene extends Scene {
     this.mode = "busy";
     this.overlay.visible = false;
     // Natural break between levels: the only place for a mid-roll.
-    const adsBefore = this.adsStarted();
-    await this.portal.commercialBreak();
-    const gate = this.adsStarted() > adsBefore;
+    const gate = await this.portal.commercialBreak();
     const toSelect = last ? primary : !primary;
     if (toSelect) this.showSelect();
     else this.openLevel(last ? this.levelIndex : this.levelIndex + 1, gate);
@@ -462,7 +549,8 @@ export class PlayScene extends Scene {
   // --- building and layout ----------------------------------------------
 
   private build(): void {
-    this.root.addChild(this.bg, this.titleLayer, this.selectLayer, this.playLayer, this.overlay);
+    // Mute is a child of the root, above the overlay, so it is visible and tappable on every screen.
+    this.root.addChild(this.bg, this.titleLayer, this.selectLayer, this.playLayer, this.overlay, this.mute.root);
 
     this.titleText.anchor.set(0.5);
     this.titleTag.anchor.set(0.5);
@@ -482,11 +570,17 @@ export class PlayScene extends Scene {
       this.movesText,
       this.tipText,
       this.pauseButton.root,
-      this.mute.root,
       this.undoButton.root,
       this.restartButton.root,
       this.hintButton.root,
+      this.undoCaption,
+      this.restartCaption,
+      this.goalCard.root,
+      this.looseCard.root,
+      this.particles.root,
     );
+    this.undoCaption.anchor.set(0.5, 0);
+    this.restartCaption.anchor.set(0.5, 0);
 
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root);
@@ -517,10 +611,15 @@ export class PlayScene extends Scene {
     this.levelText.position.set(24, 18);
     this.movesText.position.set(24, 56);
     this.pauseButton.place(w - 104, 12);
-    this.mute.place(w - 204, 12);
+    this.muteOnPlay = null; // syncMute re-places it for the screen showing
+    this.syncMute();
     this.restartButton.place(w - 304, 12);
     this.undoButton.place(w - 404, 12);
     this.hintButton.place(w - 564, 12);
+    this.undoCaption.position.set(w - 404 + 44, 102);
+    this.restartCaption.position.set(w - 304 + 44, 102);
+    this.goalCard.place(Math.max(320, (w - 564 + 300) / 2 - 170), 14);
+    this.looseCard.place(w / 2 - 320, h - 60);
     this.tipText.position.set(w / 2, h - 30);
 
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.75 });
@@ -536,7 +635,7 @@ export class PlayScene extends Scene {
   private layoutBoard(): void {
     const w = this.game.viewWidth;
     const h = this.game.designHeight;
-    const bottom = this.level.tip ? 60 : 24;
+    const bottom = this.looseHintDue() ? 72 : this.level.tip ? 60 : 24;
     this.view.setLevel(this.level, this.board, { x: 40, y: HUD_H, w: w - 80, h: h - HUD_H - bottom });
   }
 
@@ -576,6 +675,18 @@ export class PlayScene extends Scene {
     this.restartButton.enabled = this.history.length > 0;
     this.undoButton.draw();
     this.restartButton.draw();
+    const captions = Object.keys(this.progress.best).length < CAPTION_LEVELS;
+    this.undoCaption.visible = captions && !hasSeenHint(this.progress, "undo");
+    this.restartCaption.visible = captions && !hasSeenHint(this.progress, "restart");
+
+    // Win juice: flash fades, the board pops about its centre and shakes briefly; sparks drift off.
+    this.winFx = Math.max(0, this.winFx - dt / WIN_FX_S);
+    this.shake.update(dt);
+    const c = this.view.boardCentre();
+    this.view.root.pivot.set(c.x, c.y);
+    this.shake.apply(this.view.root, c.x, c.y);
+    this.view.root.scale.set(1 + 0.04 * this.winFx * this.winFx);
+    this.particles.update(dt);
 
     const drag = this.press?.drag ? { piece: this.press.piece, x: this.pointer.x, y: this.pointer.y } : undefined;
     // First level: a hand taps the piece to turn until the player's first move.
@@ -584,7 +695,7 @@ export class PlayScene extends Scene {
       const first = this.board[0];
       if (first) hand = { x: first.x, y: first.y };
     }
-    this.view.draw(this.board, this.tr, { time: this.time, dt, drag, hint: this.hint, hand });
+    this.view.draw(this.board, this.tr, { time: this.time, dt, drag, hint: this.hint, hand, flash: this.winFx });
   }
 
   private drawTitleArt(): void {
