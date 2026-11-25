@@ -1,4 +1,19 @@
-import { Analytics, consoleSink, FixedStep, GameAudio, Particles, Scene, Shake, type Game, type TapTarget } from "@bg/core";
+import {
+  Analytics,
+  bodyStyle,
+  consoleSink,
+  displayStyle,
+  drawPanel,
+  FixedStep,
+  GameAudio,
+  objectRadius,
+  Particles,
+  Scene,
+  Shake,
+  themeCase,
+  type Game,
+  type TapTarget,
+} from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { LEVELS } from "./levels";
@@ -6,6 +21,7 @@ import { loadProgress, recordAttempt, recordCrash, recordFinish, saveProgress, t
 import { KITE_SCREEN_X, WorldView } from "./render";
 import { initialState, stepFlight, type FlightState } from "./sim/flight";
 import type { Level } from "./sim/types";
+import { theme } from "./theme";
 
 /**
  * ready     kite hovers at the start, waiting for the first press
@@ -20,14 +36,10 @@ type Mode = "ready" | "flying" | "crashed" | "complete" | "paused" | "resuming" 
 
 const CRASH_PAUSE_S = 0.6;
 
-const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
-const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
-  fill: "#ffffff",
-  fontFamily: FONT,
-  fontSize: size,
-  fontWeight: "700",
-  ...extra,
-});
+const C = theme.colors;
+const hexToNum = (hex: string): number => parseInt(hex.slice(1), 16);
+const display = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => displayStyle(theme, size, extra);
+const body = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => bodyStyle(theme, size, extra);
 
 export class PlayScene extends Scene {
   private readonly progress: Progress;
@@ -46,18 +58,19 @@ export class PlayScene extends Scene {
   private readonly particles = new Particles();
 
   private readonly hud = new Container();
-  private readonly levelText = new Text({ text: "", style: style(28) });
-  private readonly attemptText = new Text({ text: "", style: style(20, { fill: "#b8d8ee", fontWeight: "500" }) });
-  private readonly percentText = new Text({ text: "", style: style(28) });
+  private readonly levelText = new Text({ text: "", style: display(28) });
+  private readonly attemptText = new Text({ text: "", style: body(theme.scale.caption, { fill: C.textMuted }) });
+  private readonly percentText = new Text({ text: "", style: display(28) });
   private readonly progressBar = new Graphics();
   private readonly pauseButton = new Graphics();
-  private readonly hint = new Text({ text: "", style: style(34, { stroke: { color: "#0f2f52", width: 6 } }) });
+  private readonly hint = new Text({ text: "", style: body(34, { stroke: { color: C.bg, width: 6 } }) });
   private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly overlayTitle = new Text({ text: "", style: style(64) });
-  private readonly overlayBody = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center" }) });
-  private readonly overlayPrompt = new Text({ text: "", style: style(34, { fill: "#4ad0ff" }) });
+  private readonly overlayPanel = new Graphics();
+  private readonly overlayTitle = new Text({ text: "", style: display(theme.scale.heading, { fill: C.accent }) });
+  private readonly overlayBody = new Text({ text: "", style: body(theme.scale.body, { align: "center" }) });
+  private readonly overlayPrompt = new Text({ text: "", style: display(34, { fill: C.primary }) });
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "flying") this.pause();
@@ -210,7 +223,7 @@ export class PlayScene extends Scene {
     this.shake.add(0.6);
     this.particles.burst(KITE_SCREEN_X, this.state.y, {
       count: 22,
-      colors: [0xffd166, 0xff6b6b, 0xffffff],
+      colors: [hexToNum(C.danger), hexToNum(C.primary), hexToNum(C.text)],
       speed: [120, 380],
     });
     recordCrash(this.progress, this.level.id, this.state.x);
@@ -224,7 +237,7 @@ export class PlayScene extends Scene {
     this.shake.add(0.25);
     this.particles.burst(KITE_SCREEN_X, this.state.y, {
       count: 40,
-      colors: [0xffd166, 0x4ad0ff, 0xffffff],
+      colors: [hexToNum(C.accent), hexToNum(C.primary), hexToNum(C.text)],
       speed: [150, 480],
       gravity: 300,
     });
@@ -281,7 +294,7 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.progressBar, this.levelText, this.attemptText, this.percentText, this.pauseButton, this.hint);
 
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.overlayPrompt);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayPrompt);
     this.overlay.visible = false;
   }
 
@@ -294,22 +307,26 @@ export class PlayScene extends Scene {
     const b = (this.pauseRect = { x: w - 100, y: 8, w: 88, h: 88 });
     this.pauseButton
       .clear()
-      .roundRect(b.x, b.y, b.w, b.h, 18)
-      .fill({ color: "#000000", alpha: 0.25 })
-      .rect(b.x + 28, b.y + 22, 12, 44)
-      .rect(b.x + 48, b.y + 22, 12, 44)
-      .fill("#ffffff");
+      .roundRect(b.x, b.y, b.w, b.h, objectRadius(theme, b.w, b.h))
+      .fill({ color: C.surface, alpha: 0.85 })
+      .roundRect(b.x + 28, b.y + 22, 12, 44, 6)
+      .roundRect(b.x + 48, b.y + 22, 12, 44, 6)
+      .fill(C.text);
     this.percentText.position.set(b.x - 20, 24);
     this.hint.position.set(w / 2, h * 0.82);
 
-    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.7 });
-    this.overlayTitle.position.set(w / 2, h * 0.3);
-    this.overlayBody.position.set(w / 2, h * 0.5);
-    this.overlayPrompt.position.set(w / 2, h * 0.74);
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: C.overlay, alpha: 0.75 });
+    const pw = Math.min(800, w - 80);
+    const ph = 380;
+    this.overlayPanel.clear();
+    drawPanel(this.overlayPanel, theme, (w - pw) / 2, (h - ph) / 2, pw, ph);
+    this.overlayTitle.position.set(w / 2, h / 2 - 105);
+    this.overlayBody.position.set(w / 2, h / 2 + 5);
+    this.overlayPrompt.position.set(w / 2, h / 2 + 115);
   }
 
   private showOverlay(title: string, body: string, prompt: string): void {
-    this.overlayTitle.text = title;
+    this.overlayTitle.text = themeCase(theme, title);
     this.overlayBody.text = body;
     this.overlayPrompt.text = prompt;
     this.overlay.visible = true;
@@ -326,9 +343,9 @@ export class PlayScene extends Scene {
     this.progressBar
       .clear()
       .roundRect(x, 30, barW, 10, 5)
-      .fill({ color: "#000000", alpha: 0.3 })
+      .fill({ color: C.surface, alpha: 0.9 })
       .roundRect(x, 30, Math.max(10, barW * p), 10, 5)
-      .fill("#ffd166");
+      .fill(C.primary);
 
     if (this.hint.visible) this.hint.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
     if (this.mode === "complete" || this.mode === "paused") this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
