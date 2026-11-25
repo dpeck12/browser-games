@@ -31,7 +31,7 @@ Every game defines the same set of roles, once. Code, covers and agent-made art 
 | `secondary` | Second button and secondary actions | A calm tint of the seed hue (not a new hue), label in `text` |
 | `positive` | Success, gain, health | Fixed green family, lightness matched to the theme |
 | `danger` | Hazards, losing, damage | Fixed red family, lightness matched to the theme |
-| `entity1`..`entity4` | The game's own objects (units, tiles, pieces) | Up to four hues spread evenly around the seed, equal chroma and lightness so none dominates |
+| `entity1`..`entity4` | The game's own objects (units, tiles, pieces) | Four **materials** (section 3b), coloured by what the object is made of |
 
 Notes:
 - **Mode** (`dark` or `light`) is a brief choice and flips the lightness rules. Today the portfolio is 8 of 15 dark navy or violet; the brief should make that a deliberate choice.
@@ -109,9 +109,48 @@ Run with `node scripts/design/render-preview.mjs` then `node scripts/design/scre
 
 - **What works:** the five themes are clearly different from each other, text is readable everywhere, and the one-primary-button hierarchy is obvious. A light farm theme, a pink candy theme and an indigo space theme feel like different games, which the five template games do not.
 - **Two problems found and fixed in the rules:** the game-over dimmer went muddy brown or mauve on light themes (now a dark tint at lightness 0.18), and a derived secondary hue gave ugly buttons, such as sickly green next to gold on Moonlit Fang (now a calm tint of the seed hue).
-- **Still weak: `entity1`..`entity4`.** Four evenly spaced hues look like generic confetti, especially on light themes (olive, brick, lavender). Object colours should come from what the objects are (stone, water, fire), not from the colour wheel. This needs a second table, by setting, with a short list of material colours, and is the next thing to fix.
+- **Object colours were the weak part** (evenly spaced hues looked like confetti). Replaced by the material table in section 3b; the images now show it.
 - **Not yet checked:** a real game in a derived theme, and a person's view of the hue choices.
 
+
+### 3b. Object colours: materials
+
+Objects are coloured by what they are made of, not by position on the colour wheel. My first version spread four hues evenly around the wheel, and the render looked like random confetti (olive, brick, lavender with no meaning). Now there is a library of 16 materials, and each setting picks four.
+
+| Material | Hue | Chroma | | Material | Hue | Chroma |
+|---|---|---|---|---|---|---|
+| wood | 55 | 0.09 | | brick | 35 | 0.12 |
+| stone | 80 | 0.02 | | slime | 125 | 0.17 |
+| metal | 250 | 0.03 | | crystal | 300 | 0.15 |
+| water | 235 | 0.12 | | glow | 195 | 0.15 |
+| grass | 140 | 0.13 | | rust | 45 | 0.10 |
+| sand | 85 | 0.09 | | bone | 95 | 0.03 |
+| fire | 40 | 0.19 | | cloud | 235 | 0.02 |
+| ice | 215 | 0.06 | | gold | 90 | 0.15 |
+
+**Default four per setting** (most prominent first; a brief can override with its own list):
+
+| Setting | Materials | | Setting | Materials |
+|---|---|---|---|---|
+| space | metal, glow, crystal, gold | | ruins | stone, crystal, gold, glow |
+| sea | wood, water, metal, gold | | neon | metal, glow, crystal, fire |
+| sky | cloud, wood, grass, gold | | workshop | wood, metal, gold, water |
+| forest | grass, wood, water, gold | | cosy | wood, grass, gold, fire |
+| desert | sand, brick, water, grass | | swamp | slime, wood, stone, gold |
+| fire | stone, fire, rust, gold | | candy | crystal, gold, glow, fire |
+| ice | ice, stone, fire, water | | abstract | glow, gold, crystal, grass |
+
+**Rules applied at derive time:**
+1. The material's hue is pulled 15% toward the theme's seed hue, so materials sit well against the background.
+2. Chroma is scaled by energy (low 0.75, medium 1, high 1.2).
+3. Lightness is moved until the colour has at least 3:1 contrast against `bg` (the WCAG minimum for graphics).
+4. If two of the four are within 0.07 of each other in OKLab, the later one's lightness is moved (smallest step first) until they are apart and still pass 3:1.
+
+**Results:**
+- All 28 combinations (14 settings, dark and light, medium energy) pass: 3:1 against `bg` and every pair at least 0.07 apart.
+- The first draft of the default sets did **not** pass: stone and bone, wood and rust, wood and stone, metal and stone, ice and metal, and wood and brick were too close to tell apart. The check caught them, and I changed the sets (for example swapping bone for glow in ruins).
+- **Known weakness:** on light backgrounds a material that is naturally light (gold, sand) has to be dark to reach 3:1, so gold becomes mustard-olive in Sprout Empire and Topple Crew. If that looks bad, light themes need a deeper-tint background or an outline on objects instead of a flat fill.
+- The updated mock-ups label each object with its material.
 
 ## 4. Automated checks (run per game, fail the build or a lint step)
 
@@ -132,7 +171,7 @@ Run with `node scripts/design/render-preview.mjs` then `node scripts/design/scre
 
 ## 6. Still to do
 
-1. **Seed table:** first draft done and rendered as mock-ups (section 3). Needs Dan's review of the hue choices. Entity colours need a by-setting material table.
+1. **Seed table:** first draft done and rendered as mock-ups (section 3). Needs Dan's review of the hue choices. Material table done (section 3b); needs your review of the setting-to-material choices.
 2. **Typography:** an allowed set of free-licence fonts per mood, bundled and checked against the 5 s load budget.
 3. **Shape language:** corner radius, outline weight, shadow and highlight rules per mood, so generated art matches the UI.
 4. **UI components:** shared `Button`, text style, panel and HUD in `packages/core`, reading from the theme.

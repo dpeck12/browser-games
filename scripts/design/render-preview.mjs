@@ -30,12 +30,13 @@ const css = `
 .pause i{width:7px;height:20px;background:var(--text);border-radius:2px}
 .floor{position:absolute;left:0;right:0;bottom:0;height:80px;background:var(--surface)}
 .o{position:absolute;border-radius:10px}
-.hint{position:absolute;left:0;right:0;bottom:96px;text-align:center;font-size:18px}
+.hint{position:absolute;left:0;right:0;bottom:36px;text-align:center;font-size:18px}
 .panel{position:absolute;left:230px;top:70px;width:340px;height:260px;border-radius:22px;background:var(--surface);text-align:center}
 .panel h3{margin:22px 0 6px;font-size:30px;color:var(--accent)}
 .panel p{margin:0;font-size:18px;color:var(--textMuted);font-weight:600}
 .dim{position:absolute;inset:0;background:var(--overlay);opacity:.75}
 .bar{position:absolute;left:0;top:0;height:6px;background:var(--primary);width:46%}
+.lbl{position:absolute;top:326px;font-size:12px;font-weight:600;color:var(--textMuted);width:100px;text-align:center}
 .pill{position:absolute;padding:4px 12px;border-radius:12px;font-size:15px;background:var(--accent);color:var(--bg)}
 `;
 const vars = (t) => Object.entries(t).filter(([k, v]) => typeof v === "string" && v.startsWith("#")).map(([k, v]) => "--" + k + ":" + v).join(";");
@@ -53,6 +54,7 @@ function play(name, t) {
   <div class="o" style="left:470px;top:230px;width:64px;height:64px;border-radius:50%;background:${e4}"></div>
   <div class="o" style="left:600px;top:260px;width:60px;height:60px;background:${t.danger}"></div>
   <div class="o" style="left:690px;top:180px;width:34px;height:34px;border-radius:50%;background:${t.positive}"></div>
+  ${[[120,70],[225,70],[355,70],[487,70]].map(([x,w],i)=>`<div class="lbl" style="left:${x-15}px">${t.entityNames[i]}</div>`).join("")}
   <div class="pill" style="left:130px;top:150px">+120</div>
   <div class="hint">Tap to jump &middot; hold to brace</div></div>`;
 }

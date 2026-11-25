@@ -43,6 +43,48 @@ export const ENERGY = {
   high: { chroma: 0.2 },
 };
 
+// ---- Materials: colours for the game's own objects ------------------------------------
+// Objects are coloured by what they are made of, not by position on the colour wheel. Each material has a
+// canonical hue and chroma. At derive time the hue is pulled 15% toward the theme's seed hue (so materials
+// harmonise with the background), chroma is scaled by energy, and lightness is moved until the material has at
+// least 3:1 contrast against bg (WCAG minimum for graphics).
+export const MATERIALS = {
+  wood: { hue: 55, chroma: 0.09 },
+  stone: { hue: 80, chroma: 0.02 },
+  metal: { hue: 250, chroma: 0.03 },
+  water: { hue: 235, chroma: 0.12 },
+  grass: { hue: 140, chroma: 0.13 },
+  sand: { hue: 85, chroma: 0.09 },
+  fire: { hue: 40, chroma: 0.19 },
+  ice: { hue: 215, chroma: 0.06 },
+  gold: { hue: 90, chroma: 0.15 },
+  brick: { hue: 35, chroma: 0.12 },
+  slime: { hue: 125, chroma: 0.17 },
+  crystal: { hue: 300, chroma: 0.15 },
+  glow: { hue: 195, chroma: 0.15 },
+  rust: { hue: 45, chroma: 0.1 },
+  bone: { hue: 95, chroma: 0.03 },
+  cloud: { hue: 235, chroma: 0.02 },
+};
+
+// The four materials a setting uses by default, most prominent first. A brief can override with materials: [...].
+export const SETTING_MATERIALS = {
+  space: ["metal", "glow", "crystal", "gold"],
+  sea: ["wood", "water", "metal", "gold"],
+  sky: ["cloud", "wood", "grass", "gold"],
+  forest: ["grass", "wood", "water", "gold"],
+  desert: ["sand", "brick", "water", "grass"],
+  fire: ["stone", "fire", "rust", "gold"],
+  ice: ["ice", "stone", "fire", "water"],
+  candy: ["crystal", "gold", "glow", "fire"],
+  ruins: ["stone", "crystal", "gold", "glow"],
+  neon: ["metal", "glow", "crystal", "fire"],
+  workshop: ["wood", "metal", "gold", "water"],
+  cosy: ["wood", "grass", "gold", "fire"],
+  swamp: ["slime", "wood", "stone", "gold"],
+  abstract: ["glow", "gold", "crystal", "grass"],
+};
+
 // ---- Colour maths (OKLCH <-> sRGB) --------------------------------------------------
 const toRad = (d) => (d * Math.PI) / 180;
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -106,6 +148,46 @@ export function contrast(fg, bg) {
 // ---- Derivation ---------------------------------------------------------------------
 const wrap = (h) => ((h % 360) + 360) % 360;
 
+const ENERGY_SCALE = { low: 0.75, medium: 1, high: 1.2 };
+
+/** Colour for one material in a theme: harmonised hue, scaled chroma, lightness fitted to 3:1 against bg. */
+function materialColour(name, seed, energy, dark, bg) {
+  const m = MATERIALS[name];
+  if (!m) throw new Error("Unknown material " + name);
+  const diff = ((m.hue - seed + 540) % 360) - 180; // shortest signed angle from seed to material hue
+  const hue = wrap(m.hue - diff * 0.15);
+  const chroma = Math.min(0.22, m.chroma * ENERGY_SCALE[energy]);
+  let L = dark ? 0.72 : 0.58;
+  const dir = dark ? 0.02 : -0.02; // move away from the background until contrast is enough
+  let hex = oklch(L, chroma, hue);
+  for (let i = 0; i < 40 && contrast(hex, bg) < 3; i++) { L += dir; hex = oklch(L, chroma, hue); }
+  return hex;
+}
+
+/**
+ * The four object colours of a game. Each is its material colour, but if it is too close to an earlier one
+ * its lightness is moved (smallest move first, either direction) until it is at least 0.07 away from all of them
+ * and still has 3:1 contrast against bg.
+ */
+function entityColours(names, seed, energy, dark, bg) {
+  const out = [];
+  for (const name of names) {
+    const base = materialColour(name, seed, energy, dark, bg);
+    const m = MATERIALS[name];
+    const diff = ((m.hue - seed + 540) % 360) - 180;
+    const hue = wrap(m.hue - diff * 0.15);
+    const chroma = Math.min(0.22, m.chroma * ENERGY_SCALE[energy]);
+    const L0 = hexToOklab(base)[0];
+    let pick = base;
+    for (const off of [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2]) {
+      const c = off === 0 ? base : oklch(Math.min(0.97, Math.max(0.1, L0 + off)), chroma, hue);
+      if (contrast(c, bg) >= 3 && out.every((o) => distance(o, c) >= 0.07)) { pick = c; break; }
+    }
+    out.push(pick);
+  }
+  return out;
+}
+
 /** brief: { setting, mood, mode: "dark" | "light", energy: "low" | "medium" | "high" } */
 export function deriveTheme(brief) {
   const mood = MOODS[brief.mood];
@@ -144,8 +226,10 @@ export function deriveTheme(brief) {
     onPrimary: pickOn(primary),
     secondary,
     accent,
-    // Four object colours spread evenly around the wheel from the action hue, equal lightness and chroma.
-    entities: [0, 90, 180, 270].map((d) => oklch(dark ? 0.74 : 0.58, 0.13, wrap(primaryHue + 45 + d))),
+    // Object colours by material. materials has every material; entities is the four this game uses.
+    materials: Object.fromEntries(Object.keys(MATERIALS).map((n) => [n, materialColour(n, seed, brief.energy, dark, bg)])),
+    entityNames: brief.materials ?? SETTING_MATERIALS[brief.setting],
+    entities: entityColours(brief.materials ?? SETTING_MATERIALS[brief.setting], seed, brief.energy, dark, bg),
     positive: oklch(actionL, 0.16, 145),
     danger: oklch(dark ? 0.7 : 0.58, 0.19, 25),
   };
@@ -184,5 +268,22 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "
     worst = Math.min(worst, Math.max(db / 0.08, dp / 0.12));
     if (flag) console.log(`${themes[i].name} vs ${themes[j].name}: bg ${db.toFixed(3)}, primary ${dp.toFixed(3)}${flag}`);
   }
+  console.log("\nObject colours (materials): need 3:1 against bg, pairwise distance > 0.07:");
+  for (const t of themes) {
+    const worst = Math.min(...t.entities.map((e) => contrast(e, t.bg)));
+    let minD = Infinity, pair = "";
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { const d = distance(t.entities[i], t.entities[j]); if (d < minD) { minD = d; pair = t.entityNames[i] + "/" + t.entityNames[j]; } }
+    console.log(t.name.padEnd(14), t.entityNames.map((n, i) => n + " " + t.entities[i]).join(", "), "| min contrast " + worst.toFixed(1) + (worst < 3 ? " FAIL" : "") + " | closest pair " + pair + " " + minD.toFixed(3) + (minD < 0.07 ? " TOO CLOSE" : ""));
+  }
+  console.log("\nAll settings, dark and light, medium energy: closest material pair and weakest contrast against bg");
+  let bad = 0;
+  for (const setting of Object.keys(SETTING_MATERIALS)) for (const mode of ["dark", "light"]) {
+    const t = deriveTheme({ setting, mood: "calm", mode, energy: "medium" });
+    let minD = Infinity, pair = "";
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { const d = distance(t.entities[i], t.entities[j]); if (d < minD) { minD = d; pair = t.entityNames[i] + "/" + t.entityNames[j]; } }
+    const worst = Math.min(...t.entities.map((e) => contrast(e, t.bg)));
+    if (minD < 0.07 || worst < 3) { bad++; console.log(setting.padEnd(9), mode.padEnd(5), "closest " + pair + " " + minD.toFixed(3) + (minD < 0.07 ? " TOO CLOSE" : "") + " | contrast " + worst.toFixed(1) + (worst < 3 ? " FAIL" : "")); }
+  }
+  console.log(bad === 0 ? "all 28 combinations pass" : bad + " of 28 combinations have a problem");
   console.log("done");
 }
