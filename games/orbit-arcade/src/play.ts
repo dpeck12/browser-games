@@ -3,9 +3,11 @@ import { FixedStep, HitStop, MuteButton, Particles, Scene, Shake, hashSeed, type
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { afterBreak, tipsDone } from "./flow";
+import { Hangar } from "./hangar";
 import { Interpolator } from "./interp";
 import { loadProgress, recordRun, saveProgress, type Progress } from "./progress";
 import { WorldView } from "./render";
+import { balance, hasAffordableUnlock, nextUnlock } from "./shop";
 import { TapHold, initialState, revive, score, stepOrbit, type Command, type OrbitState } from "./sim/orbit";
 import { Button, style } from "./ui";
 
@@ -18,9 +20,10 @@ import { Button, style } from "./ui";
  * over      score screen with Retry and Menu (ad break on both)
  * paused    paused overlay, tap to resume
  * resuming  after an ad: frozen until the player taps
+ * hangar    the stardust shop (opened from the title or game-over screen)
  * busy      waiting on an ad; ignores input
  */
-type Mode = "title" | "ready" | "playing" | "crashed" | "offer" | "over" | "paused" | "resuming" | "busy";
+type Mode = "title" | "ready" | "playing" | "crashed" | "offer" | "over" | "paused" | "resuming" | "hangar" | "busy";
 
 const CRASH_PAUSE_S = 0.7;
 const HOP_PULSE_S = 0.18;
@@ -89,6 +92,10 @@ export class PlayScene extends Scene {
   private readonly menuButton = new Button("Menu", "#b9c3ff");
   private readonly continueButton = new Button("Continue", "#7cf3ff", 320);
   private readonly skipButton = new Button("No thanks", "#b9c3ff", 320);
+  private readonly hangarButton = new Button("Hangar", "#7cf3ff", 280, 88);
+  private readonly hangar: Hangar;
+  /** Where the hangar was opened from, so Back returns there. */
+  private hangarFrom: "title" | "over" = "title";
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -110,11 +117,18 @@ export class PlayScene extends Scene {
     this.progress = loadProgress(game.storage);
     this.state = initialState(this.nextSeed());
     this.view = new WorldView(game.viewWidth, game.designHeight);
+    this.view.setLook(this.progress.ship, this.progress.trail);
+    this.hangar = new Hangar(
+      this.progress,
+      () => saveProgress(this.game.storage, this.progress),
+      () => this.view.setLook(this.progress.ship, this.progress.trail),
+      (kind) => (kind === "buy" ? this.sfx("stardust", "coin", 0.6) : kind === "equip" ? this.sfx("hop", "click", 0.4) : this.audio.play("lose")),
+    );
     this.muteButton = new MuteButton(audio, BTN);
     this.buildHud();
     this.world.addChild(this.view.root, this.hopArrow);
     // The mute button sits above the overlay so it works on every screen; particles on top of all.
-    this.root.addChild(this.world, this.hud, this.overlay, this.muteButton.root, this.particles.root);
+    this.root.addChild(this.world, this.hud, this.overlay, this.hangar.root, this.muteButton.root, this.particles.root);
   }
 
   override enter(): void {
@@ -163,7 +177,8 @@ export class PlayScene extends Scene {
 
     switch (this.mode) {
       case "title":
-        if (this.sdkReady && ((tap && this.playButton.contains(p)) || confirm || auto)) void this.play();
+        if (tap && this.hangarButton.contains(p)) this.openHangar("title");
+        else if (this.sdkReady && ((tap && this.playButton.contains(p)) || confirm || auto)) void this.play();
         break;
 
       case "ready": {
@@ -203,7 +218,8 @@ export class PlayScene extends Scene {
         break;
 
       case "over":
-        if ((tap && this.retryButton.contains(p)) || confirm || (auto && this.modeTime > 1.5)) void this.retry();
+        if (tap && this.hangarButton.contains(p)) this.openHangar("over");
+        else if ((tap && this.retryButton.contains(p)) || confirm || (auto && this.modeTime > 1.5)) void this.retry();
         else if ((tap && this.menuButton.contains(p)) || input.wasPressed("Escape")) void this.menu();
         break;
 
@@ -222,9 +238,14 @@ export class PlayScene extends Scene {
         }
         break;
 
+      case "hangar":
+        if (this.hangar.update(p, input.pointerPressed && !this.pressOnButton) === "back" || input.wasPressed("Escape")) this.closeHangar();
+        break;
+
       case "busy":
         break;
     }
+    this.hangar.draw(this.time);
 
     const spin = this.mode === "title" || this.mode === "ready" ? Math.PI / 2 + this.time * 1.2 : undefined;
     if (spin !== undefined) this.state.angle = spin;
@@ -305,7 +326,7 @@ export class PlayScene extends Scene {
     this.interp.reset();
     this.showOverlay("Ringhop", "Hop between orbits. Dodge the debris.\nGrab stardust. Chase your best score.");
     this.overlayTitle.style.fill = "#ffd166";
-    this.showButtons(this.playButton);
+    this.showButtons(this.playButton, this.hangarButton);
     if (!this.sdkReady) this.playButton.setText("Loading…");
   }
 
@@ -380,11 +401,7 @@ export class PlayScene extends Scene {
     this.newBest = recordRun(this.progress, { time: s.time, score: final, cause: s.cause ?? "debris", ring: s.ring }, s.dustCollected);
     saveProgress(this.game.storage, this.progress);
     this.runCount++;
-    this.setMode("over");
-    const head = this.newBest ? "New best!" : "Game over";
-    this.showOverlay(head, `Score ${final}   ·   Best ${this.progress.best}\n${s.time.toFixed(1)} s   ·   ${s.dustCollected} stardust`);
-    this.overlayTitle.style.fill = this.newBest ? "#ffd166" : "#ffffff";
-    this.showButtons(this.retryButton, this.menuButton);
+    this.renderOver();
     if (this.newBest && s.time > 1) {
       // New best: gold fountain from the title, with the pickup chime.
       this.sfx("stardust", "coin", 0.5);
@@ -392,6 +409,31 @@ export class PlayScene extends Scene {
       const h = this.game.designHeight;
       this.burst({ x: w / 2, y: h * 0.24 }, 36, { colors: [0xffd166, 0xfff1b8, 0x7cf3ff, 0xffffff], angle: -Math.PI / 2, spread: Math.PI * 1.1, speed: [180, 520], life: [0.7, 1.3], size: [3, 7] });
     }
+  }
+
+  /** The game-over screen for the run in `state`; also used to come back from the hangar without recording the run twice. */
+  private renderOver(): void {
+    const s = this.state;
+    this.setMode("over");
+    const head = this.newBest ? "New best!" : "Game over";
+    const next = nextUnlock(this.progress);
+    const shop = next ? `◆ ${balance(this.progress)} to spend  ·  next: ${next.name} ◆ ${next.price}` : `◆ ${balance(this.progress)} to spend`;
+    this.showOverlay(head, `Score ${score(s)}   ·   Best ${this.progress.best}\n${s.time.toFixed(1)} s   ·   ${s.dustCollected} stardust\n${shop}`);
+    this.overlayTitle.style.fill = this.newBest ? "#ffd166" : "#ffffff";
+    this.showButtons(this.retryButton, this.menuButton, this.hangarButton);
+  }
+
+  private openHangar(from: "title" | "over"): void {
+    this.hangarFrom = from;
+    this.overlay.visible = false;
+    this.setMode("hangar");
+    this.hangar.show();
+  }
+
+  private closeHangar(): void {
+    this.hangar.hide();
+    if (this.hangarFrom === "over") this.renderOver();
+    else this.toTitle();
   }
 
   private async retry(): Promise<void> {
@@ -442,7 +484,7 @@ export class PlayScene extends Scene {
     this.overlayBody.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.overlayTitle, this.overlayBody, this.legal);
     this.legal.anchor.set(0.5);
-    for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton]) this.overlay.addChild(b.root);
+    for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton, this.hangarButton]) this.overlay.addChild(b.root);
   }
 
   override resize(): void {
@@ -476,11 +518,14 @@ export class PlayScene extends Scene {
     this.overlayTitle.position.set(w / 2, h * 0.24);
     this.overlayBody.position.set(w / 2, h * 0.43);
     this.legal.position.set(w / 2, h - 48);
-    this.playButton.place(w / 2, h * 0.68);
-    this.retryButton.place(w / 2 - 170, h * 0.68);
-    this.menuButton.place(w / 2 + 170, h * 0.68);
+    this.playButton.place(w / 2, h * 0.6);
+    this.retryButton.place(w / 2 - 170, h * 0.6);
+    this.menuButton.place(w / 2 + 170, h * 0.6);
     this.continueButton.place(w / 2, h * 0.62);
     this.skipButton.place(w / 2, h * 0.8);
+    // Below Play / Retry, and clear of the legal line at the bottom (h - 48).
+    this.hangarButton.place(w / 2, h * 0.6 + 104);
+    this.hangar.layout(w, h);
     this.continueButton.setVideoIcon(this.portal.hasAds);
   }
 
@@ -491,7 +536,9 @@ export class PlayScene extends Scene {
   }
 
   private showButtons(...visible: Button[]): void {
-    for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton]) b.root.visible = visible.includes(b);
+    for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton, this.hangarButton]) b.root.visible = visible.includes(b);
+    // A badge when something new can be bought.
+    this.hangarButton.setText(hasAffordableUnlock(this.progress) ? "Hangar  NEW" : "Hangar");
   }
 
   private pauseVisible(): boolean {
@@ -510,7 +557,7 @@ export class PlayScene extends Scene {
 
   private updateHud(): void {
     const inRun = this.mode !== "title" && this.mode !== "busy";
-    this.hud.visible = this.mode !== "title";
+    this.hud.visible = this.mode !== "title" && this.mode !== "hangar";
     setText(this.scoreText, `${score(this.state)}`);
     setText(this.bestText, `Best ${this.progress.best}`);
     setText(this.dustText, `◆ ${this.state.dustCollected}`);

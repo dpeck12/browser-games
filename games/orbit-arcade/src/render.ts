@@ -1,5 +1,6 @@
 import { Rng } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
+import { DEFAULT_SHIP, DEFAULT_TRAIL, itemById, trailColor, type ShipShape, type ShopItem } from "./shop";
 import { TUNING, isLive, type Hazard, type OrbitState } from "./sim/orbit";
 
 export const COLORS = {
@@ -30,6 +31,34 @@ export interface DrawFx {
   hazardAngle?: (h: Hazard) => number;
 }
 
+/** Ship outline as a flat polygon. (sx, sy) is the centre, (dirX, dirY) the unit heading, L and W the base length and half-width. */
+export function shipPoints(shape: ShipShape, sx: number, sy: number, dirX: number, dirY: number, L: number, W: number): number[] {
+  const k = shape === "dart" ? { l: 1.25, w: 0.7, rear: 0.7, notch: 0.05 } : shape === "wing" ? { l: 1.05, w: 1.45, rear: 0.8, notch: 0.4 } : { l: 1, w: 1, rear: 0.6, notch: 0.2 };
+  const nx = -dirY;
+  const ny = dirX;
+  const l = L * k.l;
+  const w = W * k.w;
+  return [
+    sx + dirX * l,
+    sy + dirY * l,
+    sx - dirX * l * k.rear + nx * w,
+    sy - dirY * l * k.rear + ny * w,
+    sx - dirX * l * k.notch,
+    sy - dirY * l * k.notch,
+    sx - dirX * l * k.rear - nx * w,
+    sy - dirY * l * k.rear - ny * w,
+  ];
+}
+
+/** Draws a ship of the given look, used by the world and by the hangar previews. */
+export function drawShip(g: Graphics, ship: ShopItem, sx: number, sy: number, dirX: number, dirY: number, scale: number, alpha = 1): void {
+  const L = 15 * scale;
+  const W = 10 * scale;
+  g.poly(shipPoints(ship.shape ?? "arrow", sx, sy, dirX, dirY, L, W)).fill({ color: ship.color, alpha });
+  // A small trim spot toward the nose.
+  g.circle(sx + dirX * L * 0.15, sy + dirY * L * 0.15, 2.6 * scale).fill({ color: ship.accent, alpha });
+}
+
 /** Plain-shape view of the simulation. No assets. */
 export class WorldView {
   readonly root = new Container();
@@ -38,6 +67,8 @@ export class WorldView {
   private readonly things = new Graphics();
   private cx = 640;
   private cy = 360;
+  private ship: ShopItem = itemById(DEFAULT_SHIP)!;
+  private trail: ShopItem = itemById(DEFAULT_TRAIL)!;
 
   constructor(
     private viewWidth: number,
@@ -45,6 +76,12 @@ export class WorldView {
   ) {
     this.root.addChild(this.stars, this.rings, this.things);
     this.setViewWidth(viewWidth);
+  }
+
+  /** Chooses the equipped ship and trail (ids from the shop); unknown ids fall back to the defaults. */
+  setLook(shipId: string, trailId: string): void {
+    this.ship = itemById(shipId) ?? itemById(DEFAULT_SHIP)!;
+    this.trail = itemById(trailId) ?? itemById(DEFAULT_TRAIL)!;
   }
 
   setViewWidth(w: number): void {
@@ -137,17 +174,17 @@ export class WorldView {
     }
     const dirX = -Math.sin(angle);
     const dirY = -Math.cos(angle);
-    const nx = -dirY;
-    const ny = dirX;
     const scale = fx.shipScale ?? 1;
-    const L = 15 * scale;
-    const W = 10 * scale;
-    // Trail.
-    for (let i = 1; i <= 4; i++) {
-      const a = angle - i * 0.06;
-      t.circle(cx + Math.cos(a) * radius, cy - Math.sin(a) * radius, 6 - i).fill({ color: COLORS.shipTrim, alpha: 0.5 - i * 0.1 });
+    // Trail: four dots, or a longer fading tail for the ghost trail.
+    const dots = this.trail.trailStyle === "ghost" ? 9 : 4;
+    const gap = this.trail.trailStyle === "ghost" ? 0.045 : 0.06;
+    for (let i = 1; i <= dots; i++) {
+      const a = angle - i * gap;
+      const fade = this.trail.trailStyle === "ghost" ? 0.55 * (1 - i / (dots + 1)) : 0.5 - i * 0.1;
+      t.circle(cx + Math.cos(a) * radius, cy - Math.sin(a) * radius, Math.max(1.5, (this.trail.trailStyle === "ghost" ? 7 : 6) - i * (this.trail.trailStyle === "ghost" ? 0.55 : 1)))
+        .fill({ color: trailColor(this.trail, i, time), alpha: fade });
     }
-    t.poly([sx + dirX * L, sy + dirY * L, sx - dirX * L * 0.6 + nx * W, sy - dirY * L * 0.6 + ny * W, sx - dirX * L * 0.2, sy - dirY * L * 0.2, sx - dirX * L * 0.6 - nx * W, sy - dirY * L * 0.6 - ny * W]).fill(COLORS.ship);
+    drawShip(t, this.ship, sx, sy, dirX, dirY, scale);
     if (s.shield > 0) t.circle(sx, sy, 22).stroke({ color: COLORS.shield, width: 3, alpha: 0.4 + 0.4 * Math.sin(time * 15) });
   }
 

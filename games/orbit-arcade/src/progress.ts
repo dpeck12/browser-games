@@ -13,8 +13,15 @@ export interface RunLog {
 export interface Progress {
   best: number;
   runs: number;
-  /** Lifetime stardust; the future shop's currency. */
+  /** Lifetime stardust collected. The shop spends from it: balance = stardust - spent. */
   stardust: number;
+  /** Lifetime stardust spent in the shop. */
+  spent: number;
+  /** Ids of bought shop items (free defaults are not listed). */
+  owned: string[];
+  /** Equipped ship and trail ids. */
+  ship: string;
+  trail: string;
   /** Most recent runs, newest last. */
   recent: RunLog[];
   /** The player has hopped and dropped at least once, so the control tips can stay hidden. */
@@ -30,6 +37,11 @@ export function loadProgress(storage: SafeStorage): Progress {
     best: typeof p.best === "number" ? p.best : 0,
     runs: typeof p.runs === "number" ? p.runs : 0,
     stardust: typeof p.stardust === "number" ? p.stardust : 0,
+    // Added with the shop: older saves have none of these.
+    spent: typeof p.spent === "number" ? p.spent : 0,
+    owned: Array.isArray(p.owned) ? p.owned.filter((id) => typeof id === "string") : [],
+    ship: typeof p.ship === "string" ? p.ship : "classic",
+    trail: typeof p.trail === "string" ? p.trail : "spark",
     recent: Array.isArray(p.recent) ? p.recent : [],
     tipsDone: p.tipsDone === true,
   };

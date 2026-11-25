@@ -41,6 +41,8 @@ export interface RunResult {
   seconds: number;
   cause: string;
   hops: number;
+  /** Stardust picked up (the shop currency). */
+  dust: number;
 }
 
 /** Play one full run as `persona` on `seed`, returning how long it lasted. */
@@ -66,7 +68,7 @@ export function playRun(persona: Persona, seed: number): RunResult {
     }
     stepOrbit(s, command, DT);
   }
-  return { seconds: s.time, cause: s.cause ?? "survived", hops: s.hops };
+  return { seconds: s.time, cause: s.cause ?? "survived", hops: s.hops, dust: s.dustCollected };
 }
 
 export function median(values: number[]): number {
