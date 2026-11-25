@@ -1,4 +1,4 @@
-﻿import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio } from "@bg/core";
+import { Button, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, type Game, type GameAudio } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyLevel, dayKey, liveStreak, recordDaily } from "./daily";
@@ -9,7 +9,8 @@ import { maxStars, nextGate, starsFor, totalStars, worldOpen } from "./stars";
 import { TUNING, applyMove, initialBoard, isLegal, pieceAt, trace } from "./sim/board";
 import { solve } from "./sim/solver";
 import type { Board, Level, Move, TraceResult } from "./sim/types";
-import { Button, HintCard, style } from "./ui";
+import { theme } from "./theme";
+import { HintCard, IconButton } from "./ui";
 
 /**
  * title     title screen with Play (Play -> playBreak)
@@ -32,6 +33,9 @@ const HUD_H = 128;
 const WIN_FX_S = 0.5;
 /** Undo/restart captions go away once this many levels are solved, even if never used. */
 const CAPTION_LEVELS = 3;
+const { colors, materials, scale } = theme;
+/** Earned and empty star colours (the empty one is a dim shade of the button/panel behind it). */
+const STAR_ON = materials.gold!;
 
 export class PlayScene extends Scene {
   private progress: Progress;
@@ -72,56 +76,59 @@ export class PlayScene extends Scene {
   private readonly bg = new Graphics();
 
   private readonly titleArt = new Graphics();
-  private readonly titleText = new Text({ text: "Beam Blend", style: style(96) });
+  private readonly titleText = new Text({ text: "Beam Blend", style: displayStyle(theme, scale.title, { fill: colors.accent }) });
   private readonly titleTag = new Text({
     text: "Turn the mirrors. Mix the light. Light every lantern.",
-    style: style(30, { fontWeight: "500", fill: "#b8d8ee" }),
+    style: bodyStyle(theme, scale.body, { fill: colors.textMuted }),
   });
-  private readonly playButton = new Button("Play", 280, 96, "#2f7fd0", "none", 44);
+  private readonly playButton = new Button(theme, "Play", "primary", 300, 96);
 
-  private readonly selectTitle = new Text({ text: "Choose a level", style: style(48) });
-  private readonly selectBack = new Button("", 64, 64, "#2a4a6e", "back");
-  private readonly levelButtons: Button[] = LEVELS.map((_, i) => new Button(String(i + 1), 100, 92, "#2a4a6e", "none", 36));
+  private readonly selectTitle = new Text({ text: "Choose a level", style: displayStyle(theme, 44) });
+  private readonly selectBack = new IconButton(theme, "back");
+  private readonly levelButtons: Button[] = LEVELS.map((_, i) => new Button(theme, String(i + 1), "secondary", 100, 92));
   private readonly levelMarks = new Graphics();
-  private readonly dailyButton = new Button("Daily", 200, 88, "#6b4fa0", "none", 34);
-  private readonly dailyText = new Text({ text: "", style: style(22, { fill: "#d9c8ff", fontWeight: "500" }) });
-  private readonly starsText = new Text({ text: "", style: style(26, { fill: "#ffd166", fontWeight: "600" }) });
-  private readonly gateText = new Text({ text: "", style: style(24, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly levelRects: { x: number; y: number; w: number; h: number }[] = [];
+  private readonly dailyButton = new Button(theme, "Daily", "primary", 200, 88);
+  private readonly dailyText = new Text({ text: "", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
+  private readonly starsText = new Text({ text: "", style: displayStyle(theme, scale.body, { fill: STAR_ON }) });
+  private readonly gateText = new Text({ text: "", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
 
-  private readonly levelText = new Text({ text: "", style: style(30) });
-  private readonly movesText = new Text({ text: "", style: style(24, { fill: "#b8d8ee", fontWeight: "500" }) });
-  private readonly tipText = new Text({ text: "", style: style(28, { fill: "#ffe7a0" }) });
-  private readonly pauseButton = new Button("", 88, 88, "#2a4a6e", "pause");
-  private readonly undoButton = new Button("", 88, 88, "#2a4a6e", "undo");
-  private readonly restartButton = new Button("", 88, 88, "#2a4a6e", "restart");
+  private readonly levelText = new Text({ text: "", style: displayStyle(theme, scale.body) });
+  private readonly movesText = new Text({ text: "", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
+  private readonly tipText = new Text({ text: "", style: bodyStyle(theme, scale.body, { fill: colors.accent }) });
+  private readonly pauseButton = new IconButton(theme, "pause");
+  private readonly undoButton = new IconButton(theme, "undo");
+  private readonly restartButton = new IconButton(theme, "restart");
   private readonly mute: MuteButton;
-  private readonly hintButton = new Button("Hint", 140, 88, "#6b4fa0", "none", 30);
-  private readonly undoCaption = new Text({ text: "Undo", style: style(20, { fill: "#b8d8ee", fontWeight: "500" }) });
-  private readonly restartCaption = new Text({ text: "Restart", style: style(20, { fill: "#b8d8ee", fontWeight: "500" }) });
+  private readonly hintButton = new Button(theme, "Hint", "primary", 230, 88);
+  private readonly undoCaption = new Text({ text: "Undo", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
+  private readonly restartCaption = new Text({ text: "Restart", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
   /** Level 1: the goal as a picture (beam in, lantern lit). */
-  private readonly goalCard = new HintCard(340, 88, "Light the\nlantern", 190, (g, _w, h) => {
+  private readonly goalCard = new HintCard(theme, 320, 88, "Light the\nlantern", 180, (g, _w, h) => {
     const red = COLOR_HEX[1]!;
-    g.roundRect(18, h / 2 - 20, 40, 40, 8).fill("#0d1620").roundRect(18, h / 2 - 20, 40, 40, 8).stroke({ color: red, width: 3 });
+    g.roundRect(18, h / 2 - 20, 40, 40, 16).fill(colors.ink).roundRect(18, h / 2 - 20, 40, 40, 16).stroke({ color: red, width: 3 });
     g.poly([50, h / 2, 40, h / 2 - 8, 40, h / 2 + 8]).fill(red);
     g.moveTo(62, h / 2).lineTo(120, h / 2).stroke({ color: red, width: 5, cap: "round" });
     g.circle(146, h / 2, 26).fill({ color: red, alpha: 0.25 }).circle(146, h / 2, 17).fill(red);
   });
   /** First level with loose tiles: how to move them. */
-  private readonly looseCard = new HintCard(640, 52, "Drag a square tile to an empty cell", 84, (g, _w, h) => {
+  private readonly looseCard = new HintCard(theme, 700, 56, "Drag a square tile to an empty cell", 90, (g, _w, h) => {
     const cy = h / 2;
-    g.roundRect(12, cy - 15, 30, 30, 6).fill("#2d4560").roundRect(12, cy - 15, 30, 30, 6).stroke({ color: "#8fb3d9", width: 2 });
-    g.moveTo(18, cy + 8).lineTo(36, cy - 8).stroke({ color: "#e6f0fa", width: 3, cap: "round" });
-    g.moveTo(48, cy).lineTo(66, cy).stroke({ color: "#ffffff", width: 3, cap: "round" });
-    g.poly([74, cy, 64, cy - 7, 64, cy + 7]).fill("#ffffff");
-  }, 24);
+    g.roundRect(16, cy - 15, 30, 30, 12).fill(colors.secondary);
+    g.moveTo(22, cy + 8).lineTo(40, cy - 8).stroke({ color: colors.text, width: 3, cap: "round" });
+    g.moveTo(54, cy).lineTo(72, cy).stroke({ color: colors.text, width: 3, cap: "round" });
+    g.poly([80, cy, 70, cy - 7, 70, cy + 7]).fill(colors.text);
+  });
 
   private readonly overlayDim = new Graphics();
+  private readonly overlayPanel = new Graphics();
+  private overlayCompact = false;
   private readonly overlayStars = new Graphics();
-  private readonly overlayTitle = new Text({ text: "", style: style(72) });
-  private readonly overlayBody = new Text({ text: "", style: style(32, { fontWeight: "500", align: "center" }) });
-  private readonly overlayPrompt = new Text({ text: "", style: style(36, { fill: "#7ee0ff" }) });
-  private readonly primaryButton = new Button("Next", 260, 88, "#2f7fd0", "none", 38);
-  private readonly secondaryButton = new Button("Levels", 220, 88, "#2a4a6e", "none", 34);
+  private readonly overlayTitle = new Text({ text: "", style: displayStyle(theme, scale.title, { fill: colors.accent }) });
+  private readonly overlayBody = new Text({ text: "", style: bodyStyle(theme, scale.body, { align: "center" }) });
+  private readonly overlayPrompt = new Text({ text: "", style: displayStyle(theme, scale.button, { fill: colors.accent }) });
+  private readonly primaryButton = new Button(theme, "Next", "primary", 260, 88);
+  private readonly secondaryButton = new Button(theme, "Levels", "secondary", 220, 88);
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -154,9 +161,8 @@ export class PlayScene extends Scene {
     // Saves may come from the portal's own backend, set just before this call.
     this.progress = loadProgress(this.game.storage);
     this.sdkReady = true;
-    this.playButton.enabled = true;
+    this.playButton.setEnabled(true);
     this.playButton.setText("Play");
-    this.playButton.draw();
   }
 
   /** Dev only: play the solver's solution from the current board. */
@@ -187,15 +193,15 @@ export class PlayScene extends Scene {
 
     switch (this.mode) {
       case "title":
-        if (tap && this.playButton.hit(p)) void this.onPlay();
+        if (tap && this.playButton.contains(p)) void this.onPlay();
         break;
 
       case "select":
         if (!tap) break;
-        if (this.selectBack.hit(p)) this.showTitle();
-        else if (this.dailyButton.hit(p)) this.openDaily();
+        if (this.selectBack.contains(p)) this.showTitle();
+        else if (this.dailyButton.contains(p)) this.openDaily();
         else {
-          const i = this.levelButtons.findIndex((b) => b.hit(p));
+          const i = this.levelButtons.findIndex((b) => b.contains(p));
           // Picking a level is the tap that starts play; gameplayStart comes with the first move.
           if (i >= 0) this.openLevel(i, false);
         }
@@ -221,13 +227,13 @@ export class PlayScene extends Scene {
 
       case "complete":
         if (!tap) break;
-        if (this.primaryButton.hit(p)) void this.afterComplete(true);
-        else if (this.secondaryButton.hit(p)) void this.afterComplete(false);
+        if (this.primaryButton.contains(p)) void this.afterComplete(true);
+        else if (this.secondaryButton.contains(p)) void this.afterComplete(false);
         break;
 
       case "paused":
-        if (input.wasPressed("Escape") || input.wasPressed("KeyP") || (tap && this.primaryButton.hit(p))) this.resume();
-        else if (tap && this.secondaryButton.hit(p)) void this.toMenuWithBreak();
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP") || (tap && this.primaryButton.contains(p))) this.resume();
+        else if (tap && this.secondaryButton.contains(p)) void this.toMenuWithBreak();
         break;
 
       case "busy":
@@ -256,12 +262,12 @@ export class PlayScene extends Scene {
       this.startGameplay();
     }
     if (input.pointerPressed && !this.tapConsumed) {
-      if (this.pauseButton.hit(p)) return this.pause();
+      if (this.pauseButton.contains(p)) return this.pause();
       if (this.goalCard.hit(p)) return this.dismissHint("goal");
       if (this.looseCard.hit(p)) return this.dismissHint("loose");
-      if (this.undoButton.hit(p)) return this.undo();
-      if (this.restartButton.hit(p)) return this.restart();
-      if (this.hintButton.hit(p)) return void this.useHint();
+      if (this.undoButton.contains(p)) return this.undo();
+      if (this.restartButton.contains(p)) return this.restart();
+      if (this.hintButton.contains(p)) return void this.useHint();
       const cell = this.view.cellAt(p.x, p.y);
       const i = cell ? pieceAt(this.board, cell.x, cell.y) : -1;
       if (i >= 0 && this.level.pieces[i]!.mobility !== "fixed") this.press = { piece: i, x: p.x, y: p.y, drag: false };
@@ -314,7 +320,7 @@ export class PlayScene extends Scene {
     const l = this.level.lanterns[lantern]!;
     const c = this.view.centre(l.x, l.y);
     const col = Number.parseInt(COLOR_HEX[l.color]!.slice(1), 16);
-    this.particles.burst(c.x, c.y, { count, colors: [col, col, 0xffffff], speed: [speedMin, speedMax], size: [3, 7], life: [0.3, 0.7], gravity: 0 });
+    this.particles.burst(c.x, c.y, { count, colors: [col, col, Number.parseInt(colors.text.slice(1), 16)], speed: [speedMin, speedMax], size: [3, 7], life: [0.3, 0.7], gravity: 0 });
   }
 
   private undo(): void {
@@ -597,9 +603,8 @@ export class PlayScene extends Scene {
 
     this.titleText.anchor.set(0.5);
     this.titleTag.anchor.set(0.5);
-    this.playButton.enabled = false;
+    this.playButton.setEnabled(false);
     this.playButton.setText("Loading…");
-    this.playButton.draw();
     this.titleLayer.addChild(this.titleArt, this.titleText, this.titleTag, this.playButton.root);
 
     this.selectTitle.anchor.set(0.5, 0);
@@ -618,7 +623,6 @@ export class PlayScene extends Scene {
     );
 
     this.tipText.anchor.set(0.5);
-    this.hintButton.setVideoIcon(this.portal.hasAds);
     this.playLayer.addChild(
       this.view.root,
       this.levelText,
@@ -638,7 +642,7 @@ export class PlayScene extends Scene {
     this.restartCaption.anchor.set(0.5, 0);
 
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayStars, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayStars, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root);
     this.overlay.visible = false;
     this.selectLayer.visible = false;
     this.playLayer.visible = false;
@@ -647,47 +651,50 @@ export class PlayScene extends Scene {
   override resize(): void {
     const w = this.game.viewWidth;
     const h = this.game.designHeight;
-    this.bg.clear().rect(0, 0, w, h).fill("#101820");
+    this.bg.clear().rect(0, 0, w, h).fill(colors.bg);
 
     this.titleText.position.set(w / 2, h * 0.3);
     this.titleTag.position.set(w / 2, h * 0.3 + 86);
-    this.playButton.place(w / 2 - this.playButton.w / 2, h * 0.62);
+    this.playButton.place(w / 2, h * 0.62 + 48);
 
-    this.selectTitle.position.set(w / 2, 36);
-    this.selectBack.place(24, 24);
+    this.selectTitle.position.set(w / 2, 14);
+    this.selectBack.place(24 + 44, 12 + 44);
     // Daily sits left of the mute button (mute is at w - 104); the title is centred, so the two do not overlap.
-    this.dailyButton.place(w - 104 - 16 - 200, 12);
+    this.dailyButton.place(w - 104 - 16 - 100, 12 + 44);
     this.dailyText.position.set(w - 104 - 16 - 100, 104);
-    this.starsText.position.set(w / 2, 92);
-    this.gateText.position.set(w / 2, 114);
+    this.starsText.position.set(w / 2, 66);
+    this.gateText.position.set(w / 2, 104);
     const cols = 10; // 40 levels fit as 10 x 4 under the 720 px stage height
     const bw = 100;
     const bh = 92;
     const gx = 16;
     const gy = 24;
     const x0 = w / 2 - (cols * bw + (cols - 1) * gx) / 2;
-    this.levelButtons.forEach((b, i) => b.place(x0 + (i % cols) * (bw + gx), 140 + Math.floor(i / cols) * (bh + gy)));
+    this.levelButtons.forEach((b, i) => {
+      const x = x0 + (i % cols) * (bw + gx);
+      const y = 140 + Math.floor(i / cols) * (bh + gy);
+      this.levelRects[i] = { x, y, w: bw, h: bh };
+      b.place(x + bw / 2, y + bh / 2);
+    });
 
     this.levelText.position.set(24, 18);
     this.movesText.position.set(24, 56);
-    this.pauseButton.place(w - 104, 12);
+    this.pauseButton.place(w - 104 + 44, 12 + 44);
     this.muteOnPlay = null; // syncMute re-places it for the screen showing
     this.syncMute();
-    this.restartButton.place(w - 304, 12);
-    this.undoButton.place(w - 404, 12);
-    this.hintButton.place(w - 564, 12);
+    this.restartButton.place(w - 304 + 44, 12 + 44);
+    this.undoButton.place(w - 404 + 44, 12 + 44);
+    this.hintButton.place(w - 444 - 115, 12 + 44);
+    this.hintButton.setVideoIcon(this.portal.hasAds);
     this.undoCaption.position.set(w - 404 + 44, 102);
     this.restartCaption.position.set(w - 304 + 44, 102);
-    this.goalCard.place(Math.max(320, (w - 564 + 300) / 2 - 170), 14);
-    this.looseCard.place(w / 2 - 320, h - 60);
+    this.goalCard.place(Math.max(256, (w - 674 + 256) / 2 - 160), 14);
+    this.looseCard.place(w / 2 - 350, h - 64);
     this.tipText.position.set(w / 2, h - 30);
 
-    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: "#06121f", alpha: 0.75 });
-    this.overlayTitle.position.set(w / 2, h * 0.24);
-    this.overlayBody.position.set(w / 2, h * 0.45);
+    this.overlayDim.clear().rect(0, 0, w, h).fill({ color: colors.overlay, alpha: 0.75 });
     this.overlayPrompt.position.set(w / 2, h * 0.8);
-    this.secondaryButton.place(w / 2 - 250, h * 0.66);
-    this.primaryButton.place(w / 2 + 10, h * 0.66);
+    this.layoutOverlay(this.overlayCompact);
 
     if (this.level) this.layoutBoard();
   }
@@ -699,13 +706,29 @@ export class PlayScene extends Scene {
     this.view.setLevel(this.level, this.board, { x: 40, y: HUD_H, w: w - 80, h: h - HUD_H - bottom });
   }
 
+  /** Result / pause panel, sized to its content: the result has stars and a few lines, pause is compact. */
+  private layoutOverlay(compact: boolean): void {
+    this.overlayCompact = compact;
+    const w = this.game.viewWidth;
+    const top = compact ? 130 : 50;
+    const h = compact ? 460 : 590;
+    drawPanel(this.overlayPanel.clear(), theme, w / 2 - 400, top, 800, h);
+    this.overlayTitle.position.set(w / 2, compact ? 220 : 130);
+    this.overlayBody.position.set(w / 2, compact ? 320 : 370);
+    const by = compact ? 450 : 555;
+    this.secondaryButton.place(w / 2 - 10 - 110, by);
+    this.primaryButton.place(w / 2 + 10 + 130, by);
+  }
+
   private showOverlay(title: string, body: string, prompt: string, buttons: boolean): void {
     this.overlayTitle.text = title;
     this.overlayBody.text = body;
     this.overlayPrompt.text = prompt;
     this.overlayStars.clear();
-    this.primaryButton.visible = buttons;
-    this.secondaryButton.visible = buttons;
+    this.layoutOverlay(title === "Paused");
+    this.overlayPanel.visible = buttons;
+    this.primaryButton.root.visible = buttons;
+    this.secondaryButton.root.visible = buttons;
     this.overlay.visible = true;
   }
 
@@ -713,8 +736,8 @@ export class PlayScene extends Scene {
   private drawOverlayStars(earned: number): void {
     const g = this.overlayStars.clear();
     const cx = this.game.viewWidth / 2;
-    const cy = this.game.designHeight * 0.36;
-    for (let i = 0; i < 3; i++) drawStar(g, cx + (i - 1) * 84, cy, 30, i < earned ? "#ffd166" : "#2a3a4c");
+    const cy = 235;
+    for (let i = 0; i < 3; i++) drawStar(g, cx + (i - 1) * 84, cy, 30, i < earned ? STAR_ON : colors.secondary);
   }
 
   private refreshSelect(): void {
@@ -722,15 +745,15 @@ export class PlayScene extends Scene {
     this.levelButtons.forEach((b, i) => {
       const id = LEVELS[i]!.id;
       const open = worldOpen(this.progress, LEVELS, i);
-      b.enabled = i <= this.progress.unlocked && open;
-      b.draw();
+      b.setEnabled(i <= this.progress.unlocked && open);
+      const r = this.levelRects[i]!;
       const best = this.progress.best[id];
       if (best !== undefined) {
         // Three small stars along the bottom of the button.
         const earned = starsFor(best, LEVELS[i]!.par);
-        for (let k = 0; k < 3; k++) drawStar(g, b.x + b.w / 2 + (k - 1) * 24, b.y + b.h - 16, 9, k < earned ? "#ffd166" : "#1b2a3a");
+        for (let k = 0; k < 3; k++) drawStar(g, r.x + r.w / 2 + (k - 1) * 24, r.y + r.h - 16, 9, k < earned ? STAR_ON : darken(colors.secondary, 0.45));
       }
-      if (i === this.progress.unlocked && open) g.roundRect(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 18).stroke({ color: "#7ee0ff", width: 4 });
+      if (i === this.progress.unlocked && open) g.roundRect(r.x - 5, r.y - 5, r.w + 10, r.h + 10, 51).stroke({ color: colors.accent, width: 4 });
     });
     this.starsText.text = `Stars ${totalStars(this.progress, LEVELS)} / ${maxStars(LEVELS)}`;
     const gate = nextGate(this.progress, LEVELS);
@@ -745,10 +768,8 @@ export class PlayScene extends Scene {
     if (this.levelText.text !== name) this.levelText.text = name;
     const moves = `Moves ${this.history.length}`;
     if (this.movesText.text !== moves) this.movesText.text = moves;
-    this.undoButton.enabled = this.history.length > 0;
-    this.restartButton.enabled = this.history.length > 0;
-    this.undoButton.draw();
-    this.restartButton.draw();
+    this.undoButton.setEnabled(this.history.length > 0);
+    this.restartButton.setEnabled(this.history.length > 0);
     const captions = Object.keys(this.progress.best).length < CAPTION_LEVELS;
     this.undoCaption.visible = captions && !hasSeenHint(this.progress, "undo");
     this.restartCaption.visible = captions && !hasSeenHint(this.progress, "restart");
@@ -783,9 +804,10 @@ export class PlayScene extends Scene {
       [cx + 420, cy, 4],
       [cx, 720, 2],
     ];
+    // Beam colours stay the meaning colours (see render.ts); the lantern where they meet is the white mix.
     for (const [x, y, c] of ends) g.moveTo(x, y).lineTo(cx, cy).stroke({ color: COLOR_HEX[c]!, width: 8, alpha: 0.5 });
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
-    g.circle(cx, cy, 34 + pulse * 4).fill({ color: "#ffffff", alpha: 0.25 }).circle(cx, cy, 24).fill("#ffffff");
+    g.circle(cx, cy, 34 + pulse * 4).fill({ color: COLOR_HEX[7]!, alpha: 0.25 }).circle(cx, cy, 24).fill(COLOR_HEX[7]!);
   }
 }
 
