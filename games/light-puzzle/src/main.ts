@@ -13,6 +13,18 @@ if (!parent) throw new Error("#app element missing");
 const params = new URLSearchParams(location.search);
 
 const game = new Game({ id: "beam-blend", parent, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+
+// Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
+// GamePix names itself; every other portal gets a neutral line.
+{
+  const portalId = import.meta.env.VITE_PORTAL;
+  const legal = document.getElementById("legal");
+  if (legal && portalId && portalId !== "crazygames") {
+    legal.textContent = portalId === "gamepix"
+      ? "Terms & Privacy: Beam Blend saves your progress in this browser through GamePix. No personal information is collected."
+      : "Terms & Privacy: Beam Blend saves your progress in this browser. No personal information is collected.";
+  }
+}
 const audio = new GameAudio(game.storage);
 // Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
 void audio.loadSample("move", "./sfx/move.ogg");

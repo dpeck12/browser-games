@@ -15,10 +15,16 @@ const autopilot = import.meta.env.DEV && params.has("autopilot");
 // actionKeys: [] so Space doesn't count as a pointer tap; Space/Enter start a wave instead.
 const game = new Game({ id: "ring-keep", parent, background: "#101820", fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape", actionKeys: [] });
 
-// GamePix build: no CrazyGames wording in the footer.
-if (import.meta.env.VITE_PORTAL === "gamepix") {
+// Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
+// GamePix names itself; every other portal gets a neutral line.
+{
+  const portalId = import.meta.env.VITE_PORTAL;
   const legal = document.getElementById("legal");
-  if (legal) legal.textContent = "Terms & Privacy: Ring Keep saves your progress in this browser through GamePix. No personal information is collected.";
+  if (legal && portalId && portalId !== "crazygames") {
+    legal.textContent = portalId === "gamepix"
+      ? "Terms & Privacy: Ring Keep saves your progress in this browser through GamePix. No personal information is collected."
+      : "Terms & Privacy: Ring Keep saves your progress in this browser. No personal information is collected.";
+  }
 }
 const audio = new GameAudio(game.storage);
 // Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.

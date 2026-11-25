@@ -14,10 +14,16 @@ const params = new URLSearchParams(location.search);
 
 const game = new Game({ id: "pebble-colony", parent, background: "#140b22", orientation: "landscape" });
 
-// GamePix build: no CrazyGames wording in the footer.
-if (import.meta.env.VITE_PORTAL === "gamepix") {
+// Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
+// GamePix names itself; every other portal gets a neutral line.
+{
+  const portalId = import.meta.env.VITE_PORTAL;
   const legal = document.getElementById("legal");
-  if (legal) legal.textContent = "Terms & Privacy: Pebble Colony saves your progress in this browser through GamePix. No personal information is collected.";
+  if (legal && portalId && portalId !== "crazygames") {
+    legal.textContent = portalId === "gamepix"
+      ? "Terms & Privacy: Pebble Colony saves your progress in this browser through GamePix. No personal information is collected."
+      : "Terms & Privacy: Pebble Colony saves your progress in this browser. No personal information is collected.";
+  }
 }
 const audio = new GameAudio(game.storage);
 // Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
