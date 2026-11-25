@@ -1,6 +1,7 @@
-import { Game, GameAudio } from "@bg/core";
+import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import { theme } from "./theme";
 import type { AutopilotAction } from "./sim/player";
 import type { Farm } from "./sim/farm";
 
@@ -9,7 +10,7 @@ import type { Farm } from "./sim/farm";
 const parent = document.getElementById("app");
 if (!parent) throw new Error("#app element missing");
 
-const game = new Game({ id: "sprout-empire", parent, background: "#2a1f4a", fit: "expand", orientation: "landscape" });
+const game = new Game({ id: "sprout-empire", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape" });
 const audio = new GameAudio(game.storage);
 // Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
 void audio.loadSample("harvest", "./sfx/harvest.ogg");
@@ -40,6 +41,7 @@ await portal.init();
 // Some portals save through their own SDK. Must happen before the scene reads its save.
 game.useSaveBackend(portal.saveBackend());
 await game.start();
+await loadThemeFonts(theme);
 const scene = new PlayScene(game, portal, audio, autopilot);
 await game.scenes.switchTo(scene);
 portal.loadingFinished();

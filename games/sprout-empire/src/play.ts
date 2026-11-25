@@ -1,9 +1,9 @@
-import { Scene, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, darken, displayStyle, drawPanel, objectRadius, Scene, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, advanceBy, buy, canFestival, costOf, festival, harvestValue, isMaxed, newFarm, offlineSeconds, seasonGoal, tap, TUNING, type Farm, type Kind } from "./sim/farm";
 import type { AutopilotAction } from "./sim/player";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
 
 /**
  * title     title screen with Play
@@ -19,12 +19,13 @@ const PLOT_GAP = 22;
 const GRID_X = 70;
 const GRID_Y = 170;
 const SHOP_X = 880;
-const SHOP: { kind: Kind; label: string; color: string }[] = [
-  { kind: "plot", label: "Plot", color: "#8ee36b" },
-  { kind: "barn", label: "Barn", color: "#ffb86b" },
-  { kind: "sprinkler", label: "Sprinkler", color: "#6bd4ff" },
-  { kind: "market", label: "Market", color: "#d38bff" },
+const SHOP: { kind: Kind; label: string }[] = [
+  { kind: "plot", label: "Plot" },
+  { kind: "barn", label: "Barn" },
+  { kind: "sprinkler", label: "Sprinkler" },
+  { kind: "market", label: "Market" },
 ];
+const SHOP_STEP = 104;
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -35,19 +36,21 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly coinText = new Text({ text: "", style: style(44, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 6 } }) });
-  private readonly seasonText = new Text({ text: "", style: style(26, { fill: "#ffffff" }) });
-  private readonly rateText = new Text({ text: "", style: style(22, { fill: "#cfd8ff", fontWeight: "500" }) });
+  private readonly overlayPanel = new Graphics();
+  private readonly hudPanel = new Graphics();
+  private readonly coinText = new Text({ text: "", style: displayStyle(theme, 44, { fill: theme.colors.accent }) });
+  private readonly seasonText = new Text({ text: "", style: bodyStyle(theme, 28) });
+  private readonly rateText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: theme.colors.textMuted }) });
   private readonly barBack = new Graphics();
   private readonly barFill = new Graphics();
-  private readonly title = new Text({ text: "", style: style(64, { fill: "#ffe36b", stroke: { color: "#1b1040", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(28, { fontWeight: "500", align: "center", lineHeight: 40 }) });
-  private readonly playButton = new Button("Loading…", "#8ee36b", 320);
-  private readonly festivalButton = new Button("Festival", "#ffe36b", 320);
-  private readonly shopButtons = SHOP.map((s) => new Button(s.label, s.color, 320, 74));
+  private readonly title = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: theme.colors.accent }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 40, wordWrap: true, wordWrapWidth: 820 }) });
+  private readonly playButton = new Button(theme, "Loading…", "primary", 320);
+  private readonly festivalButton = new Button(theme, "Festival", "primary", 320);
+  private readonly shopButtons = SHOP.map((s) => new Button(theme, s.label, "secondary", 320));
   private readonly legal = new Text({
     text: "Terms & Privacy: Sprout Empire saves your farm in this browser. No personal information is collected.",
-    style: style(20, { fill: "#9aa6d6", fontWeight: "500", align: "center", wordWrap: true, wordWrapWidth: 1100 }),
+    style: bodyStyle(theme, theme.scale.legal, { fill: theme.colors.textMuted, align: "center", wordWrap: true, wordWrapWidth: 820 }),
   });
   private hiddenAt: number | null = null;
   /** Offline earnings waiting for the title screen. */
@@ -223,7 +226,7 @@ export class PlayScene extends Scene {
     this.overlay.visible = true;
     const welcome = this.away ? `\n\nWelcome back: +${Math.floor(this.away.gained)} coins while you were away (${Math.round(this.away.seconds / 60)} min)` : "";
     this.away = null;
-    this.showOverlay("Sprout Empire", `Tap ready plots to harvest. Buy plots, barns, sprinklers and markets.\nReach each season's goal for a festival and a permanent bonus.${welcome}`);
+    this.showOverlay("Sprout Empire", `Tap ready plots to harvest.\nBuy plots, barns, sprinklers and markets.\nReach each season's goal for a festival\nand a permanent bonus.${welcome}`);
     this.showButtons([this.playButton]);
   }
 
@@ -247,32 +250,41 @@ export class PlayScene extends Scene {
   }
 
   private buildHud(): void {
-    this.coinText.position.set(70, 14);
-    this.seasonText.position.set(70, 74);
-    this.rateText.position.set(70, 112);
-    this.barBack.roundRect(70, 146, 700, 10, 5).fill("#2a1f4a");
-    this.hud.addChild(this.coinText, this.seasonText, this.rateText, this.barBack, this.barFill);
+    drawPanel(this.hudPanel, theme, 50, 6, 750, 158);
+    this.coinText.position.set(70, 10);
+    this.seasonText.position.set(70, 68);
+    this.rateText.position.set(70, 104);
+    this.barBack.roundRect(70, 140, 700, 10, 5).fill(theme.colors.bg);
+    this.hud.addChild(this.hudPanel, this.coinText, this.seasonText, this.rateText, this.barBack, this.barFill);
     this.shopButtons.forEach((b, i) => {
-      b.place(SHOP_X + 160, 200 + i * 96);
+      b.place(SHOP_X + 160, 196 + i * SHOP_STEP);
       this.hud.addChild(b.root);
     });
-    this.festivalButton.place(SHOP_X + 160, 200 + SHOP.length * 96 + 20);
+    this.festivalButton.place(SHOP_X + 160, 196 + SHOP.length * SHOP_STEP);
     this.hud.addChild(this.festivalButton.root);
 
-    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: "#0b0620", alpha: 0.7 });
+    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: theme.colors.overlay, alpha: 0.75 });
     this.title.anchor.set(0.5);
-    this.title.position.set(640, 170);
-    this.body.anchor.set(0.5);
-    this.body.position.set(640, 320);
+    this.title.position.set(640, 150);
+    this.body.anchor.set(0.5, 0);
+    this.body.position.set(640, 215);
     this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 706);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root, this.legal);
-    this.playButton.place(640, 500);
+    this.legal.position.set(640, 652);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.title, this.body, this.playButton.root, this.legal);
+    this.playButton.place(640, 530);
   }
 
   private showOverlay(title: string, body: string): void {
-    this.title.text = title;
+    this.title.text = themeCase(theme, title);
     this.body.text = body;
+    // Title screen: tall panel with the intro text, button and legal line. Pause: a small panel.
+    const big = this.mode === "title";
+    this.overlayPanel.clear();
+    if (big) drawPanel(this.overlayPanel, theme, 190, 50, 900, 620);
+    else drawPanel(this.overlayPanel, theme, 340, 230, 600, 240);
+    this.title.position.set(640, big ? 130 : 300);
+    this.body.position.set(640, big ? 195 : 380);
+    this.legal.visible = big;
     this.overlay.visible = true;
   }
 
@@ -291,17 +303,18 @@ export class PlayScene extends Scene {
     const goal = seasonGoal(f.season);
     this.seasonText.text = `Season ${f.season + 1}  ·  ${Math.floor(f.seasonEarned)} / ${goal} earned`;
     this.rateText.text = `${harvestValue(f).toFixed(1)} per harvest · ${f.plots.length} plots · ${f.barns} barns`;
-    this.barFill.clear().roundRect(70, 146, 700 * Math.min(1, f.seasonEarned / goal), 10, 5).fill(canFestival(f) ? "#ffe36b" : "#8ee36b");
+    this.barFill.clear().roundRect(70, 140, 700 * Math.min(1, f.seasonEarned / goal), 10, 5).fill(canFestival(f) ? theme.colors.positive : theme.colors.primary);
 
     for (let i = 0; i < f.plots.length; i++) {
       const { x, y } = this.plotRect(i);
       const p = f.plots[i]!;
       const ready = p >= 1;
-      g.roundRect(x, y, PLOT_SIZE, PLOT_SIZE, 14).fill(ready ? "#5c3d1e" : "#3f2e1f");
-      g.roundRect(x + 12, y + PLOT_SIZE - 26, PLOT_SIZE - 24, 12, 6).fill("#2a1f4a");
-      g.roundRect(x + 12, y + PLOT_SIZE - 26, (PLOT_SIZE - 24) * p, 12, 6).fill(ready ? "#ffe36b" : "#8ee36b");
-      if (ready) g.circle(x + PLOT_SIZE / 2, y + PLOT_SIZE / 2 - 10, 34).fill("#ffb86b");
-      else if (p > 0.05) g.circle(x + PLOT_SIZE / 2, y + PLOT_SIZE / 2 - 10, 10 + 24 * p).fill("#8ee36b");
+      // Soil is wood, darker while growing; the crop is the fire material when ready, the grass entity while growing.
+      g.roundRect(x, y, PLOT_SIZE, PLOT_SIZE, objectRadius(theme, PLOT_SIZE, PLOT_SIZE)).fill(ready ? theme.materials.wood! : darken(theme.materials.wood!, 0.3));
+      g.roundRect(x + 14, y + PLOT_SIZE - 28, PLOT_SIZE - 28, 12, 6).fill(darken(theme.materials.wood!, 0.55));
+      g.roundRect(x + 14, y + PLOT_SIZE - 28, (PLOT_SIZE - 28) * p, 12, 6).fill(ready ? theme.materials.gold! : theme.entities[0]);
+      if (ready) g.circle(x + PLOT_SIZE / 2, y + PLOT_SIZE / 2 - 12, 34).fill(theme.materials.fire!);
+      else if (p > 0.05) g.circle(x + PLOT_SIZE / 2, y + PLOT_SIZE / 2 - 12, 10 + 24 * p).fill(theme.entities[0]);
     }
 
     this.shopButtons.forEach((b, i) => {
