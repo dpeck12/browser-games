@@ -22,13 +22,13 @@ Every game defines the same set of roles, once. Code, covers and agent-made art 
 |---|---|---|
 | `bg` | Page and playfield background | Seed colour |
 | `surface` | Panels, cards, HUD plates, disabled buttons | `bg` moved 6 to 10 lightness points toward the text colour |
-| `overlay` | Pause and game-over dimmer | Derived: `bg` darkened, alpha 0.75. One rule, not ten tints |
+| `overlay` | Pause and game-over dimmer | Derived: dark tint of the seed hue (lightness 0.18 in light mode, 45% of `bg` in dark mode), alpha 0.75. One rule, not ten tints |
 | `text` | Body text and titles | Near-white on dark `bg`, near-black on light `bg`, tinted slightly toward the seed hue |
 | `textMuted` | Hints, footer, secondary labels | `text` mixed 35% toward `bg` (must still pass contrast) |
 | `primary` | The one main call to action (Play), progress, the player | Action hue of the setting, strength from energy (section 3) |
 | `onPrimary` | Label on a `primary` button | Whichever of `bg` or `text` passes contrast |
 | `accent` | Titles, score, highlights, rewards | `primary` hue plus 160 degrees |
-| `secondary` | Second button and secondary actions | `primary` hue plus 45 degrees |
+| `secondary` | Second button and secondary actions | A calm tint of the seed hue (not a new hue), label in `text` |
 | `positive` | Success, gain, health | Fixed green family, lightness matched to the theme |
 | `danger` | Hazards, losing, damage | Fixed red family, lightness matched to the theme |
 | `entity1`..`entity4` | The game's own objects (units, tiles, pieces) | Up to four hues spread evenly around the seed, equal chroma and lightness so none dominates |
@@ -83,7 +83,7 @@ The **seed hue** sets `bg`. The **action hue** sets `primary` (main button, the 
 | medium | 0.15 |
 | high | 0.20 |
 
-`primary` lightness is fixed at 0.78 in dark mode and 0.50 in light mode (darker, so a white label passes contrast). `accent` sits 160 degrees from `primary`, `secondary` 45 degrees. Colours outside the sRGB range are pulled in by lowering chroma.
+`primary` lightness is fixed at 0.78 in dark mode and 0.50 in light mode (darker, so a white label passes contrast). `accent` sits 160 degrees from `primary`. `secondary` is a neutral tint of the seed hue. Colours outside the sRGB range are pulled in by lowering chroma.
 
 ### Test run: eight example briefs
 
@@ -103,7 +103,14 @@ Run with `node scripts/design/derive-theme.mjs`. The briefs are my guesses at wh
 **Results:**
 - **Contrast: every example passes.** Text on `bg` and `surface` is 12 to 17:1, muted text 5 to 10:1, the label on `primary` 5.7 to 9.7:1 and `accent` titles 5.7 to 13:1 (minimum 3:1 for large text).
 - **Distinctness: the check works, and it flags a real crowding problem.** Beam Blend collides with Abyss Serpent (`bg` distance 0.034, `primary` 0.037) and nearly with Ringhop. Dark, low-chroma backgrounds sit close together whatever the hue. Honest consequence: a dark navy game is the hardest look to keep distinct, which is exactly what the five template games show today. Options: allow at most a few dark backgrounds per hue family, or make new games light mode or high-chroma unless the brief justifies dark navy.
-- **Not yet checked:** how these look. The numbers pass, but nobody has seen a game rendered in one of these themes. The next test is to render a title screen and a play screen in two or three of them.
+### Rendered test (title, play and game-over screens)
+
+Run with `node scripts/design/render-preview.mjs` then `node scripts/design/screenshot-preview.mjs`. These are **HTML mock-ups drawn from the theme roles, not the real games**: they show whether the roles work together, not what a finished game looks like. Images in [design-previews/](design-previews/): [Moonlit Fang](design-previews/moonlit-fang.png), [Sprout Empire](design-previews/sprout-empire.png), [Wet Paint](design-previews/wet-paint.png), [Topple Crew](design-previews/topple-crew.png), [Ringhop](design-previews/ringhop.png).
+
+- **What works:** the five themes are clearly different from each other, text is readable everywhere, and the one-primary-button hierarchy is obvious. A light farm theme, a pink candy theme and an indigo space theme feel like different games, which the five template games do not.
+- **Two problems found and fixed in the rules:** the game-over dimmer went muddy brown or mauve on light themes (now a dark tint at lightness 0.18), and a derived secondary hue gave ugly buttons, such as sickly green next to gold on Moonlit Fang (now a calm tint of the seed hue).
+- **Still weak: `entity1`..`entity4`.** Four evenly spaced hues look like generic confetti, especially on light themes (olive, brick, lavender). Object colours should come from what the objects are (stone, water, fire), not from the colour wheel. This needs a second table, by setting, with a short list of material colours, and is the next thing to fix.
+- **Not yet checked:** a real game in a derived theme, and a person's view of the hue choices.
 
 
 ## 4. Automated checks (run per game, fail the build or a lint step)
@@ -125,7 +132,7 @@ Run with `node scripts/design/derive-theme.mjs`. The briefs are my guesses at wh
 
 ## 6. Still to do
 
-1. **Seed table:** first draft done (section 3, with a script). Needs Dan's review of the hue choices, and a rendered test in two or three themes.
+1. **Seed table:** first draft done and rendered as mock-ups (section 3). Needs Dan's review of the hue choices. Entity colours need a by-setting material table.
 2. **Typography:** an allowed set of free-licence fonts per mood, bundled and checked against the 5 s load budget.
 3. **Shape language:** corner radius, outline weight, shadow and highlight rules per mood, so generated art matches the UI.
 4. **UI components:** shared `Button`, text style, panel and HUD in `packages/core`, reading from the theme.

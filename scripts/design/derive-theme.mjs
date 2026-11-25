@@ -120,15 +120,14 @@ export function deriveTheme(brief) {
   const text = dark ? oklch(0.96, 0.015, seed) : oklch(0.2, 0.03, seed);
   const bg = oklch(bgL, mood.chroma, seed);
 
-  // Action colours: primary uses the setting's action hue; accent sits 160 degrees from it; secondary 45 degrees.
+  // Action colours: primary uses the setting's action hue; accent sits 160 degrees from it. Secondary is a neutral tint of the seed hue (not a new hue), label in `text`.
   // Light mode uses darker action colours so a white label reaches 4.5:1.
   const primaryHue = wrap(hues.action);
   const accentHue = wrap(primaryHue + 160);
-  const secondaryHue = wrap(primaryHue + 45);
   const actionL = dark ? 0.78 : 0.5;
   const primary = oklch(actionL, energy.chroma, primaryHue);
   const accent = oklch(dark ? 0.86 : 0.45, Math.min(0.2, energy.chroma + 0.02), accentHue);
-  const secondary = oklch(actionL, energy.chroma * 0.9, secondaryHue);
+  const secondary = oklch(dark ? 0.4 : 0.8, mood.chroma + 0.03, seed);
 
   // Label colour on action buttons: whichever of dark bg or white-ish text contrasts more.
   const pickOn = (fill) => (contrast(bg, fill) >= contrast("#ffffff", fill) ? bg : "#ffffff");
@@ -138,13 +137,15 @@ export function deriveTheme(brief) {
     seedHue: Math.round(seed),
     bg,
     surface: oklch(bgL + step, mood.chroma, seed),
-    overlay: oklch(Math.max(0.05, bgL * 0.45), mood.chroma, seed), // use at alpha 0.75
+    overlay: oklch(dark ? Math.max(0.05, bgL * 0.45) : 0.18, mood.chroma, seed), // use at alpha 0.75
     text,
     textMuted: oklch(dark ? 0.78 : 0.42, 0.03, seed),
     primary,
     onPrimary: pickOn(primary),
     secondary,
     accent,
+    // Four object colours spread evenly around the wheel from the action hue, equal lightness and chroma.
+    entities: [0, 90, 180, 270].map((d) => oklch(dark ? 0.74 : 0.58, 0.13, wrap(primaryHue + 45 + d))),
     positive: oklch(actionL, 0.16, 145),
     danger: oklch(dark ? 0.7 : 0.58, 0.19, 25),
   };
@@ -170,7 +171,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "
 
   console.log("\nContrast (minimum 4.5; * = large title text, minimum 3):");
   for (const t of themes) {
-    const pairs = [["text/bg", t.text, t.bg], ["text/surface", t.text, t.surface], ["muted/bg", t.textMuted, t.bg], ["muted/surface", t.textMuted, t.surface], ["onPrimary/primary", t.onPrimary, t.primary], ["accent/bg*", t.accent, t.bg]];
+    const pairs = [["text/bg", t.text, t.bg], ["text/surface", t.text, t.surface], ["muted/bg", t.textMuted, t.bg], ["muted/surface", t.textMuted, t.surface], ["onPrimary/primary", t.onPrimary, t.primary], ["text/secondary", t.text, t.secondary], ["accent/bg*", t.accent, t.bg]];
     const res = pairs.map(([n, f, b]) => { const c = contrast(f, b); const min = n.startsWith("accent") ? 3 : 4.5; return `${n} ${c.toFixed(1)}${c < min ? " FAIL" : ""}`; });
     console.log(t.name.padEnd(14), res.join(" | "));
   }
