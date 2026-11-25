@@ -40,6 +40,24 @@ describe("MuteButton", () => {
     }
   });
 
+  it("draws the sound waves with plain line segments, never an arc (arcs left stray lines on a phone)", () => {
+    const audio = fakeAudio();
+    const b = new MuteButton(audio);
+    b.place(100, 20);
+    audio.muted = false;
+    b.draw();
+    const g = b.root.children[0] as unknown as {
+      context: { instructions: { action: string; data: { path?: { instructions: { action: string }[] } } }[] };
+    };
+    const actions: string[] = [];
+    for (const ins of g.context.instructions) {
+      for (const p of ins.data?.path?.instructions ?? []) actions.push(p.action);
+    }
+    expect(actions).toContain("lineTo");
+    expect(actions).not.toContain("arc");
+    expect(actions).not.toContain("arcTo");
+  });
+
   it("does not take taps while it or a parent is hidden", () => {
     const b = new MuteButton(fakeAudio());
     b.place(100, 20);

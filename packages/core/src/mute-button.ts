@@ -62,14 +62,22 @@ export class MuteButton {
         .moveTo(x + 50 * s, y + 22 * s).lineTo(x + 38 * s, y + 38 * s)
         .stroke({ color: "#ff6b6b", width: 4 * s, cap: "round" });
     } else {
-      // Each wave starts with moveTo: an arc with no current point is joined to (0,0),
-      // which draws a stray line from the top-left of the screen.
+      // The waves are short polylines, not arcs. An arc with no current point is joined to (0,0), and
+      // even with a moveTo first, a phone (Android Chrome, 25 Nov 2026) still drew thin lines from the
+      // top-left corner into the icon: the arc's round-capped stroke produced long spikes. Explicit points
+      // with round joins have no such failure.
       const cx = x + 32 * s;
       const cy = y + 30 * s;
+      const steps = 10;
       for (const r of [9 * s, 16 * s]) {
-        g.moveTo(cx + r * Math.cos(-0.9), cy + r * Math.sin(-0.9))
-          .arc(cx, cy, r, -0.9, 0.9)
-          .stroke({ color: "#ffffff", width: 3.5 * s, cap: "round" });
+        for (let i = 0; i <= steps; i++) {
+          const a = -0.9 + (1.8 * i) / steps;
+          const px = cx + r * Math.cos(a);
+          const py = cy + r * Math.sin(a);
+          if (i === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.stroke({ color: "#ffffff", width: 3.5 * s, cap: "round", join: "round" });
       }
     }
   }
