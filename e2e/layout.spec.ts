@@ -95,7 +95,15 @@ for (const game of games) {
             snaps.push(await snapshot(page, "play"));
           }
 
+          // The legal footer must sit outside the canvas, never over the game's own hints (#78).
+          const legalOverlap = await page.evaluate(() => {
+            const l = document.getElementById("legal")?.getBoundingClientRect();
+            const c = document.querySelector("canvas")?.getBoundingClientRect();
+            if (!l || !c || l.height === 0) return 0;
+            return Math.max(0, Math.min(l.bottom, c.bottom) - Math.max(l.top, c.top));
+          });
           const found = check(device, snaps);
+          if (legalOverlap > 1) found["off-screen"].push(`legal footer covers ${Math.round(legalOverlap)} px of the canvas`);
           const dir = join(ROOT, "test-results", "layout");
           mkdirSync(dir, { recursive: true });
           writeFileSync(join(dir, `${game.folder}__${device.id}.json`), JSON.stringify({ game: game.folder, device: device.id, found, snaps }, null, 1));
