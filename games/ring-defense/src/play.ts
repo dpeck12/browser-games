@@ -952,7 +952,9 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     const panelW = OVERLAY_W + 140;
     this.overlayTitle.position.set(w / 2, top + 84);
     this.overlayBody.position.set(w / 2, top + 218);
-    const firstY = top + 290 + extra;
+    // Below the text however many lines it wraps to (a fourth line used to run onto the first button), plus the goal bar's room.
+    const bodyBottom = this.overlayBody.position.y + this.overlayBody.height / 2;
+    const firstY = Math.max(top + 290, bodyBottom + 14) + extra;
     const btns = [this.overlayBtnA, this.overlayBtnB, this.overlayBtnC];
     let bottom = firstY;
     btns.forEach((btn, i) => {
@@ -1018,8 +1020,13 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       label.visible = text !== "";
       if (label.visible) {
         const p = this.view.slotScreen(s, i);
-        label.position.set(p.x, p.y + 34);
-        label.anchor.set(0.5, 0);
+        // On the outer side of the ring, away from the keep: straight below the tower it landed on the next slot's "+".
+        const c = this.view.center;
+        const dx = p.x - c.x;
+        const dy = p.y - c.y;
+        const len = Math.hypot(dx, dy) || 1;
+        label.position.set(p.x + (dx / len) * 68, p.y + (dy / len) * 62);
+        label.anchor.set(0.5, 0.5);
       }
     });
 

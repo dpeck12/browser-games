@@ -118,8 +118,8 @@ export class PlayScene extends Scene {
   private readonly tabTexts = ["Upgrades", "Doctrine", "Achievements"].map((t) => new Text({ text: themeCase(theme, t), style: displayStyle(theme, 31) }));
   private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: displayStyle(theme, 31, { fill: C.accent }) }));
   /** Doctrine option boxes: three tiers of three, each box tall enough for a name and two lines of text. */
-  private readonly doctrineRects: Rect[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 160 + ti * 160, w: 380, h: 112 })));
-  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: displayStyle(theme, 31) }), desc: new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted, wordWrap: true, wordWrapWidth: 340, lineHeight: 28 }) }) })));
+  private readonly doctrineRects: Rect[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 160 + ti * 160, w: 380, h: 120 })));
+  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: displayStyle(theme, 31) }), desc: new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted, wordWrap: true, wordWrapWidth: 340, lineHeight: 26 }) }) })));
   private readonly awardTitle = new Text({ text: "", style: displayStyle(theme, 31, { fill: C.accent }) });
   private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: bodyStyle(theme, 31, { lineHeight: 30 }) }));
   private readonly hud = new Container();
@@ -769,8 +769,9 @@ export class PlayScene extends Scene {
     this.doctrineTexts.forEach((row, ti) =>
       row.forEach((t, oi) => {
         const r = this.doctrineRects[ti]![oi]!;
-        t.name.position.set(r.x + 22, r.y + 8);
-        t.desc.position.set(r.x + 22, r.y + 46);
+        // Three description lines (26 px each) have to end inside the card: the longest wrap to three.
+        t.name.position.set(r.x + 22, r.y + 4);
+        t.desc.position.set(r.x + 22, r.y + 40);
         this.upg.addChild(t.name, t.desc);
       }),
     );

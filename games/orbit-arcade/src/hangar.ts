@@ -102,7 +102,11 @@ export class Hangar {
     const rowW = PER_ROW * CARD_W + (PER_ROW - 1) * GAP;
     const x0 = w / 2 - rowW / 2;
     this.balanceText.position.set(x0, 46);
-    for (const k of ["ship", "trail", "world"] as const) this.rowLabels[k].position.set(x0, ROW_Y[k] - 30);
+    // Bottom-left anchored just above the cards: a top-anchored label ran a few pixels under the card tops.
+    for (const k of ["ship", "trail", "world"] as const) {
+      this.rowLabels[k].anchor.set(0, 1);
+      this.rowLabels[k].position.set(x0, ROW_Y[k] - 8);
+    }
     const used = { ship: 0, trail: 0, world: 0 };
     for (const c of this.cards) {
       const kind = c.slot.kind;
@@ -235,16 +239,16 @@ export class Hangar {
       drawPanel(g, theme, c.x, c.y, CARD_W, CARD_H);
       // A selected card gets a bright frame, the equipped one a lighter frame.
       if (sel || current) g.roundRect(c.x, c.y, CARD_W, CARD_H, theme.shape.panel).stroke({ color: sel ? colors.primary : colors.accent, width: theme.shape.outline + 1 });
-      this.drawPreview(g, s, c.x + CARD_W / 2, c.y + 34, time, available);
+      this.drawPreview(g, s, c.x + CARD_W / 2, c.y + 30, time, available);
       const n = this.names[i]!;
       n.text = name;
       n.text = themeCase(theme, name);
-      n.position.set(c.x + CARD_W / 2, c.y + 76);
+      n.position.set(c.x + CARD_W / 2, c.y + 69);
       n.alpha = available ? 1 : 0.7;
       const st = this.statuses[i]!;
       st.text = status;
       st.style.fill = statusColor;
-      st.position.set(c.x + CARD_W / 2, c.y + 102);
+      st.position.set(c.x + CARD_W / 2, c.y + 103);
     });
   }
 

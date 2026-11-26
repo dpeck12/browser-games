@@ -145,9 +145,9 @@ export const DOCTRINES: readonly DoctrineTier[] = [
     name: "Endgame",
     cost: 12_000,
     options: [
-      { id: "overclock", name: "Overclock", desc: "All buildings make 40% more, but cost 25% more", effects: { rateMult: 1.4, costMult: { all: 1.25 } } },
+      { id: "overclock", name: "Overclock", desc: "Output +40%, but costs +25%", effects: { rateMult: 1.4, costMult: { all: 1.25 } } },
       { id: "survey", name: "Deep survey", desc: "The rock holds 20% less ore", effects: { rockMult: 0.8 } },
-      { id: "relay", name: "Orbital relay", desc: "Each launch gives double the permanent bonus", effects: { launchBonusAdd: 1 } },
+      { id: "relay", name: "Orbital relay", desc: "Launches give a double permanent bonus", effects: { launchBonusAdd: 1 } },
     ],
   },
 ];
