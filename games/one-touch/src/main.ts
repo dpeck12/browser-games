@@ -32,6 +32,8 @@ async function startGame(parent: HTMLElement): Promise<void> {
       game.paused = false;
       audio.setAdPlaying(false);
     },
+    // A portal can mute the game itself (CrazyGames, Poki); the audio must follow.
+    onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
   });
 
   let startLevel: number | undefined;

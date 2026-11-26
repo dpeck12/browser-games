@@ -1,5 +1,5 @@
 ﻿import { FixedStep, MusicBed, MuteButton, Scene, Shake, TeachOverlay, Button as ThemedButton, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type BurstOptions, type Game, type GameAudio, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { RunEvents } from "./events";
 import { InputGate } from "./gate";
@@ -67,6 +67,8 @@ export class PlayScene extends Scene {
   private buttons: Button[] = [];
   private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
   private readonly mute: MuteButton;
+  /** Ad breaks: before every second run, never before the first, never on pause or resume. */
+  private readonly breaks: RunBreaks;
   /** Background music, on only while a run is being driven. */
   private readonly music: MusicBed;
   private readonly shake = new Shake(12, 0, 2.2, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
@@ -97,6 +99,7 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
+    this.breaks = new RunBreaks(portal);
     this.music = MusicBed.forAudio(audio, "scrapyardClimb");
     this.teach = new TeachOverlay(game.storage, "first-run", { color: theme.colors.text, textColor: theme.colors.text, panelColor: theme.colors.surface, fontFamily: displayFamily(theme) });
     this.progress = loadProgress(game);
@@ -235,6 +238,7 @@ export class PlayScene extends Scene {
 
   private endRun(): void {
     this.portal.gameplayStop();
+    this.breaks.runEnded();
     const ci = this.progress.course;
     const course = COURSES[ci]!;
     this.earned = scrapFor(this.run, ci);
@@ -292,8 +296,8 @@ export class PlayScene extends Scene {
     this.setMode("busy");
     this.panel.removeChildren();
     this.buttons = [];
-    // Natural break between runs: the right place for an ad.
-    await this.portal.commercialBreak();
+    // Natural break between runs: an ad before every second run, never before the first.
+    await this.breaks.beforeNextRun();
     this.newRun();
   }
 
@@ -307,7 +311,7 @@ export class PlayScene extends Scene {
   private async resume(): Promise<void> {
     this.setMode("busy");
     this.panel.removeChildren();
-    await this.portal.commercialBreak();
+    // No ad on resume: a player could trigger one just by pressing pause.
     this.fixed.reset();
     this.gate.lock();
     this.portal.gameplayStart();

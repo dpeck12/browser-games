@@ -1,6 +1,6 @@
 import { Button, FixedStep, MusicBed, MuteButton, Rng, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Opponent } from "@bg/ai";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ArenaView, PLAYER_LOOK, rivalLook, type KnightLook } from "./render";
 import { ACTIONS, RIVALS, createRivalAI, observe } from "./sim/ai";
@@ -64,6 +64,8 @@ export class PlayScene extends Scene {
   private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
   private resumeTo: Mode = "fighting";
   private readonly mute: MuteButton;
+  /** Ad breaks: before every second match, never before the first, never on pause or resume. */
+  private readonly breaks: RunBreaks;
   /** Background music: the shared floppyKnights preset, only while a round is being fought. */
   private readonly music: MusicBed;
   /** First-minute ghost-hand demo of the swing. */
@@ -97,6 +99,7 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
+    this.breaks = new RunBreaks(portal);
     this.music = MusicBed.forAudio(audio, "floppyKnights");
     this.teach = new TeachOverlay(game.storage, "first-swing", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
     this.progress = game.storage.get<Progress>("progress-v1", { rival: 0, wins: 0 });
@@ -272,6 +275,7 @@ export class PlayScene extends Scene {
       return;
     }
     this.portal.gameplayStop();
+    this.breaks.runEnded();
     const rival = RIVALS[this.rivalIndex]!;
     const [you, them] = this.match.score;
     if (winner === 0) {
@@ -294,7 +298,7 @@ export class PlayScene extends Scene {
     const won = this.match.winner === 0;
     this.setMode("busy");
     playCue(this.audio, { kind: "advance" });
-    await this.portal.commercialBreak();
+    await this.breaks.beforeNextRun();
     if (won && this.rivalIndex < RIVALS.length - 1) this.rivalIndex++;
     this.startMatch();
   }
@@ -317,7 +321,7 @@ export class PlayScene extends Scene {
   private async resume(): Promise<void> {
     this.setMode("busy");
     this.overlay.visible = false;
-    await this.portal.commercialBreak();
+    // No ad on resume: a player could trigger one just by pressing pause.
     this.fixed.reset();
     this.portal.gameplayStart();
     this.setMode(this.resumeTo);
