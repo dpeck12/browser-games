@@ -48,10 +48,6 @@ export class PlayScene extends Scene {
   private readonly playButton = new Button(theme, "Loading…", "primary", 320);
   private readonly festivalButton = new Button(theme, "Festival", "primary", 320);
   private readonly shopButtons = SHOP.map((s) => new Button(theme, s.label, "secondary", 320));
-  private readonly legal = new Text({
-    text: "Terms & Privacy: Sprout Empire saves your farm in this browser. No personal information is collected.",
-    style: bodyStyle(theme, theme.scale.legal, { fill: theme.colors.textMuted, align: "center", wordWrap: true, wordWrapWidth: 820 }),
-  });
   private hiddenAt: number | null = null;
   /** Offline earnings waiting for the title screen. */
   private away: { seconds: number; gained: number } | null = null;
@@ -268,9 +264,7 @@ export class PlayScene extends Scene {
     this.title.position.set(640, 150);
     this.body.anchor.set(0.5, 0);
     this.body.position.set(640, 215);
-    this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 652);
-    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.title, this.body, this.playButton.root, this.legal);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.title, this.body, this.playButton.root);
     this.playButton.place(640, 530);
   }
 
@@ -284,7 +278,6 @@ export class PlayScene extends Scene {
     else drawPanel(this.overlayPanel, theme, 340, 230, 600, 240);
     this.title.position.set(640, big ? 130 : 300);
     this.body.position.set(640, big ? 195 : 380);
-    this.legal.visible = big;
     this.overlay.visible = true;
   }
 

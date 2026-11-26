@@ -47,10 +47,6 @@ export class PlayScene extends Scene {
   private readonly playButton = new Button(theme, themeCase(theme, "Loading…"), "primary", 320);
   private readonly retryButton = new Button(theme, themeCase(theme, "Retry"), "primary", 300);
   private readonly menuButton = new Button(theme, themeCase(theme, "Menu"), "secondary", 300);
-  private readonly legal = new Text({
-    text: "Terms & Privacy: Abyss Serpent saves your best score and relics in this browser. No personal information is collected.",
-    style: bodyStyle(theme, theme.scale.legal, { fill: colors.textMuted, align: "center", wordWrap: true, wordWrapWidth: 1100 }),
-  });
   private modeTime = 0;
 
   private readonly onVisibility = () => {
@@ -235,8 +231,6 @@ export class PlayScene extends Scene {
     this.floorText.position.set(40, 22);
     this.bestText.position.set(40, 60);
     this.relicText.position.set(40, 92);
-    this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 718);
     this.hud.addChild(this.scoreText, this.floorText, this.bestText, this.relicText);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: colors.overlay, alpha: 0.75 });
@@ -245,7 +239,7 @@ export class PlayScene extends Scene {
     this.title.position.set(640, 140);
     this.body.anchor.set(0.5);
     this.body.position.set(640, 300);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
+    this.overlay.addChild(this.overlayDim, this.title, this.body);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 500);
     this.retryButton.place(470, 500);

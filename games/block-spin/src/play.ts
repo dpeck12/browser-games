@@ -66,10 +66,6 @@ export class PlayScene extends Scene {
   private readonly againButton = new Button("Play again", "#ffe36b", 300);
   private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
   private readonly hudMenu = new Button("Menu", "#b9c3ff", 230);
-  private readonly legal = new Text({
-    text: "Terms & Privacy: Block Spin saves your best score in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
-  });
 
   constructor(
     game: Game,
@@ -201,7 +197,6 @@ export class PlayScene extends Scene {
       this.best > 0 ? `Best ${this.best}` : "",
     ].join("\n");
     this.showButtons([this.playButton]);
-    this.legal.visible = true;
     this.layout();
   }
 
@@ -218,7 +213,6 @@ export class PlayScene extends Scene {
     this.overlay.visible = false;
     this.hud.visible = true;
     this.world.visible = true;
-    this.legal.visible = false;
     this.notice.text = this.seenHint ? "" : "Only full rows clear. The board turns after every 3 pieces.";
     this.portal.gameplayStart();
     this.layout();
@@ -382,8 +376,7 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.scoreText, this.scoreLabel, this.bestText, this.turnText, this.notice, this.hudMenu.root, this.trayG);
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
-    this.legal.anchor.set(0.5, 1);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal, this.playButton.root, this.againButton.root, this.menuButton.root);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root, this.againButton.root, this.menuButton.root);
     // Mute is the last child, so it is visible and tappable on every screen.
     this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
   }
@@ -394,7 +387,6 @@ export class PlayScene extends Scene {
     this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: "#080d1c", alpha: 0.8 });
     this.title.position.set(vw / 2, 130);
     this.body.position.set(vw / 2, 330);
-    this.legal.position.set(vw / 2, 712);
     this.playButton.place(vw / 2, 540);
     this.againButton.place(vw / 2 - 170, 520);
     this.menuButton.place(vw / 2 + 170, 520);

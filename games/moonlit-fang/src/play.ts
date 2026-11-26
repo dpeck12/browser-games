@@ -50,11 +50,6 @@ export class PlayScene extends Scene {
   private readonly retryButton = new Button(theme, "Retry", "primary", 300);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
   private readonly panel = new Graphics();
-  private readonly legal = new Text({
-    text: "Terms & Privacy: Moonlit Fang saves your best score in this browser. No personal information is collected.",
-    style: bodyStyle(theme, theme.scale.legal, { fill: C.textMuted, align: "center", wordWrap: true, wordWrapWidth: 1100 }),
-  });
-
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
   };
@@ -253,8 +248,6 @@ export class PlayScene extends Scene {
     this.moonText.position.set(24, 58);
     this.hint.anchor.set(0.5);
     this.hint.position.set(640, 140);
-    this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 718);
     this.hud.addChild(this.scoreText, this.bestText, this.moonText, this.hint);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: C.overlay, alpha: 0.75 });
@@ -263,7 +256,7 @@ export class PlayScene extends Scene {
     this.title.position.set(640, 140);
     this.body.anchor.set(0.5);
     this.body.position.set(640, 305);
-    this.overlay.addChild(this.overlayDim, this.panel, this.title, this.body, this.legal);
+    this.overlay.addChild(this.overlayDim, this.panel, this.title, this.body);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 510);
     this.retryButton.place(470, 510);

@@ -67,10 +67,6 @@ export class PlayScene extends Scene {
   private readonly shareButton = new Button("Share", "#8ee36b", 280);
   private readonly againButton = new Button("Try again", "#ffe36b", 280);
   private readonly menuButton2 = new Button("Menu", "#b9c3ff", 280);
-  private readonly legal = new Text({
-    text: "Terms & Privacy: Blast Chain saves your results in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
-  });
 
   constructor(
     game: Game,
@@ -204,7 +200,6 @@ export class PlayScene extends Scene {
     this.dailyButton.setText(!this.sdkReady ? "Loading…" : best !== undefined ? "Play again" : "Today's puzzle");
     for (const b of [this.dailyButton, this.practiceButton]) b.root.visible = true;
     for (const b of [this.shareButton, this.againButton, this.menuButton2]) b.root.visible = false;
-    this.legal.visible = true;
   }
 
   private startPuzzle(daily: boolean): void {
@@ -301,7 +296,6 @@ export class PlayScene extends Scene {
     this.menuButton2.root.visible = true;
     this.dailyButton.root.visible = false;
     this.practiceButton.root.visible = false;
-    this.legal.visible = false;
     this.layout();
     // Big burst from the board centre.
     const c = this.boardCentre();
@@ -371,8 +365,7 @@ export class PlayScene extends Scene {
 
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
-    this.legal.anchor.set(0.5, 1);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal);
+    this.overlay.addChild(this.overlayDim, this.title, this.body);
     for (const b of [this.dailyButton, this.practiceButton, this.shareButton, this.againButton, this.menuButton2]) this.overlay.addChild(b.root);
 
     // Mute is the last child of the root, so it is visible and tappable on every screen.
@@ -385,7 +378,6 @@ export class PlayScene extends Scene {
     this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: "#0b0620", alpha: 0.78 });
     this.title.position.set(vw / 2, 130);
     this.body.position.set(vw / 2, 330);
-    this.legal.position.set(vw / 2, 712);
     const midY = this.mode === "result" ? 520 : 560;
     this.dailyButton.place(vw / 2 - 210, midY);
     this.practiceButton.place(vw / 2 + 210, midY);

@@ -56,11 +56,6 @@ export class PlayScene extends Scene {
   private readonly stuckUndoButton = new Button(theme, "Undo", "secondary", 260);
   private readonly retryButton = new Button(theme, "Retry", "primary", 260);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 260);
-  private readonly legal = new Text({
-    text: "Terms & Privacy: Wet Paint saves your progress in this browser. No personal information is collected.",
-    style: bodyStyle(theme, theme.scale.legal, { fill: colors.bg, align: "center", wordWrap: true, wordWrapWidth: 1200 }),
-  });
-
   /** Tile the pointer was last over while held, so each tile entered gives at most one step. */
   private dragTile: number | null = null;
   /** After a press that started on a button or overlay, ignore the drag until release. */
@@ -292,15 +287,13 @@ export class PlayScene extends Scene {
   private buildHud(): void {
     this.levelText.position.set(28, 20);
     this.paintText.position.set(28, 66);
-    this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 706);
     this.undoButton.place(150, 640);
     this.hud.addChild(this.levelText, this.paintText, this.undoButton.root);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: colors.overlay, alpha: 0.75 });
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.title, this.body, this.legal);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.title, this.body);
     for (const b of [this.playButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 470);
     this.nextButton.place(470, 470);

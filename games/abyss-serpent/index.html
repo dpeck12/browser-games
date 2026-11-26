@@ -6,12 +6,17 @@
     <link rel="icon" href="data:," />
     <title>Abyss Serpent</title>
     <style>
-      html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #04121c; user-select: none; -webkit-user-select: none; touch-action: none; }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #04121c; user-select: none; -webkit-user-select: none; touch-action: none; }
+      /* The privacy line has its own strip under the game, so it never covers the game's buttons. The canvas resizes to #app. */
+      body { display: flex; flex-direction: column; }
+      #app { flex: 1 1 auto; min-height: 0; width: 100%; }
       canvas { display: block; }
+      #legal { flex: none; text-align: center; font: 500 11px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: #9aa6d6; padding: 3px 12px 4px; pointer-events: none; }
     </style>
   </head>
   <body>
     <div id="app"></div>
+    <div id="legal">Terms &amp; Privacy: Abyss Serpent saves your best score and relics in this browser. No personal information is collected.</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

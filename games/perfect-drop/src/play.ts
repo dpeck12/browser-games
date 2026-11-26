@@ -43,11 +43,6 @@ export class PlayScene extends Scene {
   private readonly retryButton = new Button(theme, "Retry", "primary", 300);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
   private readonly panel = new Graphics();
-  private readonly legal = new Text({
-    text: "Terms & Privacy: Perfect Drop saves your best score in this browser. No personal information is collected.",
-    style: bodyStyle(theme, S.legal, { fill: T.textMuted }),
-  });
-
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
   };
@@ -243,8 +238,6 @@ export class PlayScene extends Scene {
     this.bestText.position.set(24, 24);
     this.hint.anchor.set(0.5);
     this.hint.position.set(640, 215);
-    this.legal.anchor.set(0.5, 1);
-    this.legal.position.set(640, 718);
     this.hud.addChild(this.scoreText, this.bestText, this.hint);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: T.overlay, alpha: 0.75 });
@@ -254,7 +247,7 @@ export class PlayScene extends Scene {
     this.body.position.set(640, 290);
     // Legal lives in the overlay so it shows on the title screen (the HUD is hidden there).
     drawPanel(this.panel, theme, 50, 60, 1180, 540);
-    this.overlay.addChild(this.overlayDim, this.panel, this.title, this.body, this.legal);
+    this.overlay.addChild(this.overlayDim, this.panel, this.title, this.body);
     for (const b of [this.playButton, this.retryButton, this.menuButton]) {
       this.overlay.addChild(b.root);
     }
