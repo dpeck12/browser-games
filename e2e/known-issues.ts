@@ -10,15 +10,4 @@
 export type Rule = "tap-size" | "off-screen" | "safe-area" | "text-size";
 
 export const KNOWN: Record<string, Partial<Record<Rule, string>>> = {
-  "demolition": { "text-size": "#27" },
-  "hold-still": { "text-size": "#27" },
-  "idle-colony": { "text-size": "#27" },
-  "one-touch": { "text-size": "#27" },
-  "orbit-arcade": { "text-size": "#27" },
-  "perfect-drop": { "text-size": "#27" },
-  "ring-defense": { "text-size": "#27" },
-  "sprout-empire": { "text-size": "#27" },
-  "tidal-merge": { "text-size": "#27" },
-  "territory": { "text-size": "#27" },
-  "wet-paint": { "text-size": "#27" },
 };

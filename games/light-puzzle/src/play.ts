@@ -94,31 +94,31 @@ export class PlayScene extends Scene {
   private readonly gateText = new Text({ text: "", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
 
   private readonly levelText = new Text({ text: "", style: displayStyle(theme, scale.body) });
-  private readonly movesText = new Text({ text: "", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
-  private readonly tipText = new Text({ text: "", style: bodyStyle(theme, scale.body, { fill: colors.accent }) });
+  private readonly movesText = new Text({ text: "", style: bodyStyle(theme, 30, { fill: colors.textMuted }) });
+  private readonly tipText = new Text({ text: "", style: bodyStyle(theme, 34, { fill: colors.accent }) });
   private readonly pauseButton = new IconButton(theme, "pause");
   private readonly undoButton = new IconButton(theme, "undo");
   private readonly restartButton = new IconButton(theme, "restart");
   private readonly mute: MuteButton;
   private readonly hintButton = new Button(theme, "Hint", "primary", 230, 88);
-  private readonly undoCaption = new Text({ text: "Undo", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
-  private readonly restartCaption = new Text({ text: "Restart", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
+  private readonly undoCaption = new Text({ text: "Undo", style: bodyStyle(theme, 32, { fill: colors.textMuted }) });
+  private readonly restartCaption = new Text({ text: "Restart", style: bodyStyle(theme, 32, { fill: colors.textMuted }) });
   /** Level 1: the goal as a picture (beam in, lantern lit). */
-  private readonly goalCard = new HintCard(theme, 320, 88, "Light the\nlantern", 180, (g, _w, h) => {
+  private readonly goalCard = new HintCard(theme, 360, 88, "Light the\nlantern", 180, (g, _w, h) => {
     const red = COLOR_HEX[1]!;
     g.roundRect(18, h / 2 - 20, 40, 40, 16).fill(colors.ink).roundRect(18, h / 2 - 20, 40, 40, 16).stroke({ color: red, width: 3 });
     g.poly([50, h / 2, 40, h / 2 - 8, 40, h / 2 + 8]).fill(red);
     g.moveTo(62, h / 2).lineTo(120, h / 2).stroke({ color: red, width: 5, cap: "round" });
     g.circle(146, h / 2, 26).fill({ color: red, alpha: 0.25 }).circle(146, h / 2, 17).fill(red);
-  });
+  }, 30);
   /** First level with loose tiles: how to move them. */
-  private readonly looseCard = new HintCard(theme, 700, 56, "Drag a square tile to an empty cell", 90, (g, _w, h) => {
+  private readonly looseCard = new HintCard(theme, 780, 60, "Drag a square tile to an empty cell", 90, (g, _w, h) => {
     const cy = h / 2;
     g.roundRect(16, cy - 15, 30, 30, 12).fill(colors.secondary);
     g.moveTo(22, cy + 8).lineTo(40, cy - 8).stroke({ color: colors.text, width: 3, cap: "round" });
     g.moveTo(54, cy).lineTo(72, cy).stroke({ color: colors.text, width: 3, cap: "round" });
     g.poly([80, cy, 70, cy - 7, 70, cy + 7]).fill(colors.text);
-  });
+  }, 30);
 
   private readonly overlayDim = new Graphics();
   private readonly overlayPanel = new Graphics();
@@ -688,8 +688,8 @@ export class PlayScene extends Scene {
     this.hintButton.setVideoIcon(this.portal.hasAds);
     this.undoCaption.position.set(w - 404 + 44, 102);
     this.restartCaption.position.set(w - 304 + 44, 102);
-    this.goalCard.place(Math.max(256, (w - 674 + 256) / 2 - 160), 14);
-    this.looseCard.place(w / 2 - 350, h - 64);
+    this.goalCard.place(Math.max(236, (w - 674 + 256) / 2 - 180), 14);
+    this.looseCard.place(w / 2 - 390, h - 68);
     this.tipText.position.set(w / 2, h - 30);
 
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: colors.overlay, alpha: 0.75 });

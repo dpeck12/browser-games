@@ -39,9 +39,9 @@ export class PlayScene extends Scene {
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly scoreText = new Text({ text: "", style: displayStyle(theme, 48, { fill: colors.accent, stroke: { color: "#000000", width: 6 } }) });
-  private readonly floorText = new Text({ text: "", style: displayStyle(theme, 28, { fill: colors.text }) });
-  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: colors.textMuted }) });
-  private readonly relicText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: materials.crystal }) });
+  private readonly floorText = new Text({ text: "", style: displayStyle(theme, 30, { fill: colors.text }) });
+  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, 30, { fill: colors.textMuted }) });
+  private readonly relicText = new Text({ text: "", style: bodyStyle(theme, 30, { fill: materials.crystal }) });
   private readonly title = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: colors.accent, align: "center" }) });
   private readonly body = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 40, wordWrap: true, wordWrapWidth: PANEL_W - 60 }) });
   private readonly playButton = new Button(theme, themeCase(theme, "Loading…"), "primary", 320);
@@ -229,8 +229,8 @@ export class PlayScene extends Scene {
     this.scoreText.position.set(640, 18);
     this.scoreText.anchor.set(0.5, 0);
     this.floorText.position.set(40, 22);
-    this.bestText.position.set(40, 60);
-    this.relicText.position.set(40, 92);
+    this.bestText.position.set(40, 62);
+    this.relicText.position.set(40, 102);
     this.hud.addChild(this.scoreText, this.floorText, this.bestText, this.relicText);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: colors.overlay, alpha: 0.75 });

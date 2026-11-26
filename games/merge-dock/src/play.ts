@@ -94,7 +94,7 @@ export class PlayScene extends Scene {
 
   private readonly hud = new Container();
   private readonly dayText = new Text({ text: "", style: displayStyle(theme, theme.scale.body) });
-  private readonly shipText = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: colors.textMuted }) });
+  private readonly shipText = new Text({ text: "", style: bodyStyle(theme, 36, { fill: colors.textMuted }) });
   private readonly coinText = new Text({ text: "", style: displayStyle(theme, theme.scale.body, { fill: colors.accent }) });
   private readonly pauseButton = new Graphics();
   private readonly pauseRect = { x: W - 100, y: 8, w: 88, h: 88 };

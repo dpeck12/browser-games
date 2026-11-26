@@ -41,8 +41,8 @@ export class PlayScene extends Scene {
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly scoreText = new Text({ text: "0", style: displayStyle(theme, 64, { fill: C.accent, stroke: { color: C.ink, width: 6 } }) });
-  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: C.textMuted }) });
-  private readonly moonText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: C.accent }) });
+  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, 30, { fill: C.textMuted }) });
+  private readonly moonText = new Text({ text: "", style: bodyStyle(theme, 30, { fill: C.accent }) });
   private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: C.text, align: "center", stroke: { color: C.ink, width: 4 } }) });
   private readonly title = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: C.accent, stroke: { color: C.ink, width: theme.shape.outline } }) });
   private readonly body = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 40 }) });
@@ -244,8 +244,8 @@ export class PlayScene extends Scene {
   private buildHud(): void {
     this.scoreText.anchor.set(0.5, 0);
     this.scoreText.position.set(640, 24);
-    this.bestText.position.set(24, 24);
-    this.moonText.position.set(24, 58);
+    this.bestText.position.set(24, 22);
+    this.moonText.position.set(24, 60);
     this.hint.anchor.set(0.5);
     this.hint.position.set(640, 140);
     this.hud.addChild(this.scoreText, this.bestText, this.moonText, this.hint);
