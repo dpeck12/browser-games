@@ -1,8 +1,9 @@
-import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, ease, gameAudioHost, objectRadius, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, ease, gameAudioHost, objectRadius, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { SHAPES, SIZE, TRAY, fits, newGame, place, previewTurn, shapeSize, untilTurn, type GameState, type Grid, type PlaceResult, type Shape } from "./sim/board";
 import { SFX } from "./sfx";
+import { teachDragStep } from "./teach-steps";
 import { theme } from "./theme";
 
 /**
@@ -53,6 +54,8 @@ export class PlayScene extends Scene {
   private seenHint = false;
 
   private readonly mute: MuteButton;
+  /** Ghost-hand demo of the first placement; shown once per device, only on a fresh save. */
+  private readonly teach: TeachOverlay;
   /** Caption over the small "after the turn" board in the left column. */
   private readonly miniLabel = new Text({ text: "After the turn", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
   private readonly music: MusicPlayer;
@@ -90,6 +93,9 @@ export class PlayScene extends Scene {
     this.breaks = new RunBreaks(portal);
     this.best = game.storage.get<number>("best", 0);
     this.seenHint = game.storage.get<boolean>("seenHint", false);
+    this.teach = new TeachOverlay(game.storage, "first-place", { color: T.text, textColor: T.text, panelColor: T.surface, fontFamily: displayFamily(theme) });
+    // Not a brand-new save: the player already knows how to place a piece.
+    if (this.best > 0 || this.seenHint) this.teach.markTaught();
     this.state = newGame(this.seed());
     this.shownGrid = this.state.grid;
     this.build();
@@ -141,6 +147,11 @@ export class PlayScene extends Scene {
       this.audio.toggleMute();
       this.mute.draw();
     }
+    // Skip is a button press: it never also starts a drag or a menu tap.
+    if (input.pointerPressed && !this.tapConsumed && this.teach.skipContains(p)) {
+      this.teach.skip();
+      this.tapConsumed = true;
+    }
     const tap = input.pressed && !this.tapConsumed;
 
     switch (this.mode) {
@@ -177,6 +188,10 @@ export class PlayScene extends Scene {
         break;
     }
 
+    // Demo only while playing (not in anim, over or title) and not while the player is dragging; real dt.
+    this.teach.root.visible = this.mode === "playing" && this.teach.active && !this.drag;
+    if (this.teach.root.visible) this.teach.update(dt);
+
     this.shake.update(dt);
     this.shake.apply(this.world);
     this.particles.update(dt);
@@ -185,6 +200,23 @@ export class PlayScene extends Scene {
 
   override resize(): void {
     this.layout();
+    this.teach.place(this.game.viewWidth, 720);
+    if (this.mode === "playing" && this.teach.active) this.startTeach();
+  }
+
+  /** (Re)start the first-placement demo from the first unused tray piece. Does nothing once taught. */
+  private startTeach(): void {
+    const i = this.state.tray.findIndex((p) => !p.used);
+    if (i < 0) return;
+    const step = teachDragStep(this.state.grid, this.state.tray[i]!.shape, {
+      boardX: this.boardX(),
+      boardY: BOARD_Y,
+      cell: CELL,
+      lift: LIFT,
+      slotCentre: { x: this.slotRect(i).x + SLOT_W / 2, y: this.slotRect(i).y + SLOT_H / 2 },
+      viewHeight: 720,
+    });
+    if (step) this.teach.start([step]);
   }
 
   // --- flow ----------------------------------------------------------------
@@ -239,12 +271,15 @@ export class PlayScene extends Scene {
     this.portal.gameplayStart();
     this.music.play("blockSpin");
     this.layout();
+    this.teach.place(this.game.viewWidth, 720);
+    this.startTeach();
   }
 
   /** Place a piece. The sim resolves everything now; the picture catches up step by step. */
   private drop(index: number, ax: number, ay: number): void {
     const res = place(this.state, index, ax, ay);
     if (!res) return;
+    this.teach.complete();
     if (!this.seenHint && this.state.placed >= 3) {
       this.seenHint = true;
       this.game.storage.set("seenHint", true);
@@ -402,7 +437,7 @@ export class PlayScene extends Scene {
     this.turnText.anchor.set(0.5, 0);
     this.notice.anchor.set(0.5, 0.5);
     this.miniLabel.anchor.set(0.5, 0);
-    this.hud.addChild(this.miniLabel, this.scoreText, this.scoreLabel, this.bestText, this.turnText, this.notice, this.hudMenu.root, this.trayG);
+    this.hud.addChild(this.miniLabel, this.scoreText, this.scoreLabel, this.bestText, this.turnText, this.notice, this.hudMenu.root, this.trayG, this.teach.root);
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root, this.againButton.root, this.menuButton.root);
