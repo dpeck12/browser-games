@@ -132,3 +132,13 @@ export function materialOf(theme: GameTheme, name: string): string {
   if (c === undefined) throw new Error(`theme "${theme.name}" has no material "${name}"`);
   return c;
 }
+
+/**
+ * Outline colour for an object filled with `fill`. On a light theme it is the fill darkened (a classic dark outline).
+ * On a dark theme a dark outline vanishes into the background, so it is the fill lightened toward the text colour
+ * (a rim light) instead. Use it for characters, enemies and pieces; UI text keeps `theme.colors.ink` (#137).
+ */
+export function outlineColour(theme: GameTheme, fill: string): string {
+  return theme.mode === "dark" ? mix(fill, theme.colors.text, 0.4) : darken(fill, 0.5);
+}
+

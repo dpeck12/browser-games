@@ -24,6 +24,7 @@ export {
   mix,
   withAlpha,
   materialOf,
+  outlineColour,
   type ButtonKind,
   type GameTheme,
 } from "./theme";

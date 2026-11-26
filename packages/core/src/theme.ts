@@ -4,7 +4,7 @@ import { darken, displayFamily, bodyFamily, themeCase, type GameTheme } from "./
 
 // Pixi-free parts of the theme (the GameTheme type, colour helpers, font loading) live in ./theme-helpers so that
 // games that do not use Pixi (Wobble Wheels) can import them without pulling it in (#138). Re-exported here.
-export { bodyFamily, darken, displayFamily, loadThemeFonts, materialOf, mix, objectRadius, themeCase, withAlpha, type GameTheme } from "./theme-helpers";
+export { bodyFamily, darken, displayFamily, loadThemeFonts, materialOf, mix, objectRadius, outlineColour, themeCase, withAlpha, type GameTheme } from "./theme-helpers";
 
 /** Text style in the display font (titles, buttons, HUD numbers). Colour defaults to `text`. */
 export function displayStyle(theme: GameTheme, size: number, extra: TextStyleOptions = {}): TextStyleOptions {

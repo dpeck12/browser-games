@@ -267,3 +267,4 @@ All 16 games were restyled onto the system: each has a brief in [scripts/design/
 
 Blast Chain (neon, playful, dark, high, action shift 60), Block Spin (workshop, calm, dark, medium, action shift 15), Hold Still (swamp, tense, dark, high, action shift 15) and Tidal Merge (ice, heroic, dark, medium, action shift -120) have briefs, generated themes and fonts, and use theme colours, themed buttons and the type scale. Scrapyard Climb (folder `stunt-builder`) now has its real title and a workshop setting.
 
+Art rules for characters and scenery, the agent design brief and the review checklist: [art-rules.md](art-rules.md).

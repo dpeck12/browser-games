@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Button, materialOf, mix, withAlpha, type GameTheme } from "./theme";
+import { Button, materialOf, mix, outlineColour, withAlpha, type GameTheme } from "./theme";
 
 const theme: GameTheme = {
   name: "Test",
@@ -73,3 +73,13 @@ describe("Button extras (#138)", () => {
     expect(label.x).toBe(500);
   });
 });
+
+describe("outlineColour (#137)", () => {
+  it("is a dark outline on a light theme and a rim light on a dark one", () => {
+    expect(outlineColour({ ...theme, mode: "light" }, "#c04040")).toBe("#602020");
+    const rim = outlineColour(theme, "#404040");
+    expect(parseInt(rim.slice(1, 3), 16)).toBeGreaterThan(0x40);
+    expect(rim).toBe(mix("#404040", theme.colors.text, 0.4));
+  });
+});
+
