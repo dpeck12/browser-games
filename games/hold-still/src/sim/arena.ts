@@ -51,9 +51,13 @@ export const UPGRADES: readonly Upgrade[] = [
   { id: "nova", name: "Nova", text: "A blast around you every few seconds, even while moving", max: 5 },
 ];
 
+/** Every enemy kind the sim can emit. The scene's look table is keyed by this (see enemies.ts), so a new kind must be styled. */
+export const ENEMY_KINDS = ["bat", "brute", "dasher", "boss"] as const;
+export type EnemyKind = (typeof ENEMY_KINDS)[number];
+
 export interface Enemy {
   id: number;
-  kind: "bat" | "brute" | "dasher" | "boss";
+  kind: EnemyKind;
   x: number;
   y: number;
   hp: number;
@@ -350,13 +354,15 @@ export function step(s: State, mx: number, my: number): void {
   if (got > 0) {
     s.xp += got;
     s.events.push("gem");
-    while (s.xp >= xpNeeded(s.level)) {
-      s.xp -= xpNeeded(s.level);
-      s.level++;
-      s.choices = rollChoices(s);
-      if (s.choices.length > 0) s.events.push("levelup");
-      break;
-    }
+  }
+  // One pick at a time: the sim pauses for the pick, so XP left over (a big gem pile, e.g. the boss) is not lost,
+  // it levels the player again on the first step after the choice. Checked every step, not only when a gem is
+  // collected. With every upgrade maxed there is nothing to pick, so levels pass straight through.
+  while (s.choices.length === 0 && s.xp >= xpNeeded(s.level)) {
+    s.xp -= xpNeeded(s.level);
+    s.level++;
+    s.choices = rollChoices(s);
+    if (s.choices.length > 0) s.events.push("levelup");
   }
 
   // Finale boss.

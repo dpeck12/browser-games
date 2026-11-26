@@ -4,6 +4,7 @@ import { Container, Graphics, Text } from "pixi.js";
 import { META, buy, nextPrice, normalise, recordRun, type MetaId, type Progress } from "./meta";
 import { BOSS_HP, DURATION, H, PLAYER_R, STEP, UPGRADES, W, choose, newRun, novaRadius, runCoins, step, xpNeeded, type State, type UpgradeId } from "./sim/arena";
 import { PLAYERS, type Player } from "./sim/bots";
+import { ENEMY } from "./enemies";
 import { SFX } from "./sfx";
 import { theme } from "./theme";
 
@@ -12,17 +13,16 @@ const S = theme.scale;
 const M = theme.materials;
 /** Pixi particles take 0xRRGGBB numbers. */
 const num = (hex: string): number => parseInt(hex.slice(1), 16);
-/** Enemy colours by type, all bright against the near-black ground; shapes differ too (dasher is a triangle, boss is huge). */
-const ENEMY = { grunt: M.crystal!, brute: T.danger, dasher: M.water!, boss: M.fire! } as const;
 
 /**
  * title     Play and Shop
  * shop      spend coins on permanent upgrades
  * playing   steer with one thumb; stand still to shoot
+ * paused    run frozen (window blur, tab hidden, or a fresh run waiting after an ad); only a deliberate tap resumes
  * levelup   pick 1 of 3 upgrades (the sim is paused)
  * over      run summary
  */
-type Mode = "title" | "shop" | "playing" | "levelup" | "over" | "busy";
+type Mode = "title" | "shop" | "playing" | "paused" | "levelup" | "over" | "busy";
 
 const STICK = 70;
 const CARD_W = 330;
@@ -58,6 +58,14 @@ export class PlayScene extends Scene {
   /** Seconds the boss warning stays on screen. */
   private bannerTime = 0;
   private readonly stillText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, stroke: { color: T.ink, width: 4 } }) });
+  private readonly pauseLayer = new Container();
+  private readonly pauseG = new Graphics();
+  private readonly pauseTitle = new Text({ text: "Paused", style: displayStyle(theme, S.heading, { fill: T.accent, stroke: { color: T.ink, width: 6 } }) });
+  private readonly pauseHint = new Text({ text: "Tap to resume", style: bodyStyle(theme, S.body, { align: "center", stroke: { color: T.ink, width: 4 } }) });
+  private readonly onBlur = (): void => this.pauseRun();
+  private readonly onVisibility = (): void => {
+    if (document.hidden) this.pauseRun();
+  };
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly cards = new Container();
@@ -92,7 +100,42 @@ export class PlayScene extends Scene {
   }
 
   override enter(): void {
+    window.addEventListener("blur", this.onBlur);
+    document.addEventListener("visibilitychange", this.onVisibility);
     this.toTitle();
+  }
+
+  override exit(): void {
+    window.removeEventListener("blur", this.onBlur);
+    document.removeEventListener("visibilitychange", this.onVisibility);
+  }
+
+  /**
+   * Freeze a run in progress (window blur, tab hidden, or a fresh run after an ad). Never resumes by itself: the
+   * pause screen stays until a deliberate tap. The level-up cards already freeze the sim, so that mode is left alone.
+   */
+  private pauseRun(title = "Paused", hint = "Tap to resume"): void {
+    if (this.mode !== "playing") return;
+    this.mode = "paused";
+    this.modeTime = 0;
+    this.anchor = null;
+    this.acc = 0;
+    this.portal.gameplayStop();
+    this.music.stop(0.3);
+    this.pauseTitle.text = title;
+    this.pauseHint.text = hint;
+    this.pauseLayer.visible = true;
+    this.layout();
+  }
+
+  private resumeRun(): void {
+    this.mode = "playing";
+    this.modeTime = 0;
+    this.anchor = null;
+    this.acc = 0;
+    this.pauseLayer.visible = false;
+    this.portal.gameplayStart();
+    this.music.play("holdStill", { energy: 0.35 + 0.6 * Math.min(1, this.run.t / DURATION) });
   }
 
   markReady(): void {
@@ -151,7 +194,13 @@ export class PlayScene extends Scene {
         break;
 
       case "playing":
-        this.updatePlaying(dt, p, tap);
+        if (this.game.blocked) this.pauseRun();
+        else this.updatePlaying(dt, p, tap);
+        break;
+
+      case "paused":
+        // A fresh press only (not a drag that was already down), never within 0.3 s of pausing, never while hidden.
+        if (input.pointerPressed && this.modeTime > 0.3 && !this.tapConsumed && !this.game.blocked && !document.hidden) this.resumeRun();
         break;
 
       case "levelup":
@@ -283,7 +332,7 @@ export class PlayScene extends Scene {
     const ox = (this.game.viewWidth - W) / 2;
     for (const d of s.deaths) {
       const boss = d.kind === "boss";
-      const colour = num(ENEMY[d.kind as keyof typeof ENEMY] ?? ENEMY.grunt);
+      const colour = num(ENEMY[d.kind]);
       this.particles.burst(ox + d.x, d.y, { count: boss ? 50 : 8, colors: [colour, num(T.text)], speed: boss ? [120, 460] : [60, 220], size: boss ? [4, 10] : [2, 5], life: boss ? [0.5, 1.1] : [0.2, 0.5], gravity: 0 });
       if (boss) this.shake.add(0.8);
       else this.audio.play(SFX.kill, { volume: 0.7 });
@@ -309,6 +358,7 @@ export class PlayScene extends Scene {
     this.world.visible = false;
     this.hud.visible = false;
     this.cards.visible = false;
+    this.pauseLayer.visible = false;
     this.overlay.visible = true;
     this.refreshTitle();
   }
@@ -361,8 +411,11 @@ export class PlayScene extends Scene {
   /** "Play again": every second run a commercial break comes first; after an ad the player taps Play for a fresh start. */
   private async playAgain(): Promise<void> {
     this.mode = "busy";
-    if (await this.breaks.beforeNextRun()) this.toTitle();
-    else this.play();
+    // After an ad the new run is set up but frozen on a "Tap to play" screen, so the player does not land on the title.
+    if (await this.breaks.beforeNextRun()) {
+      this.play();
+      this.pauseRun("Ready?", "Tap to play");
+    } else this.play();
   }
 
   private play(): void {
@@ -377,6 +430,7 @@ export class PlayScene extends Scene {
     this.mode = "playing";
     this.modeTime = 0;
     this.overlay.visible = false;
+    this.pauseLayer.visible = false;
     this.cards.visible = false;
     this.world.visible = true;
     this.hud.visible = true;
@@ -472,7 +526,11 @@ export class PlayScene extends Scene {
       this.overlay.addChild(button.root, text);
     });
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.world, this.hud, this.cards, this.overlay, this.mute.root);
+    this.pauseTitle.anchor.set(0.5);
+    this.pauseHint.anchor.set(0.5);
+    this.pauseLayer.addChild(this.pauseG, this.pauseTitle, this.pauseHint);
+    this.pauseLayer.visible = false;
+    this.root.addChild(this.world, this.hud, this.cards, this.pauseLayer, this.overlay, this.mute.root);
   }
 
   private layout(): void {
@@ -492,6 +550,9 @@ export class PlayScene extends Scene {
       r.text.position.set(vw / 2 - 360, y);
       r.button.place(vw / 2 + 280, y);
     });
+    this.pauseG.clear().rect(0, 0, vw, H).fill({ color: T.overlay, alpha: 0.75 });
+    this.pauseTitle.position.set(vw / 2, H / 2 - 50);
+    this.pauseHint.position.set(vw / 2, H / 2 + 30);
     this.timerText.position.set(vw / 2, 12);
     this.bannerText.position.set(vw / 2, 150);
     this.stillText.position.set(vw / 2, 60);
@@ -515,7 +576,7 @@ export class PlayScene extends Scene {
       }
       for (const gem of s.gems) g.poly([ox + gem.x, gem.y - 8, ox + gem.x + 6, gem.y, ox + gem.x, gem.y + 8, ox + gem.x - 6, gem.y]).fill(M.slime!);
       for (const e of s.enemies) {
-        const c = e.hit > 0 ? T.text : (ENEMY[e.kind as keyof typeof ENEMY] ?? ENEMY.grunt);
+        const c = e.hit > 0 ? T.text : ENEMY[e.kind];
         if (e.kind === "boss") {
           // A big pulsing body with a ring and a health bar over it.
           g.circle(ox + e.x, e.y, e.r + 8 + Math.sin(this.time * 6) * 3).stroke({ color: T.danger, width: 4, alpha: 0.7 });
@@ -525,7 +586,14 @@ export class PlayScene extends Scene {
           continue;
         }
         if (e.kind === "dasher") g.poly([ox + e.x + e.r, e.y, ox + e.x - e.r * 0.7, e.y - e.r * 0.8, ox + e.x - e.r * 0.7, e.y + e.r * 0.8]).fill(c);
-        else g.circle(ox + e.x, e.y, e.r).fill(c);
+        else if (e.kind === "bat") {
+          // Bat: a diamond body with two flapping wings, so it reads differently from the round brute.
+          const x = ox + e.x;
+          const flap = Math.sin(this.time * 18 + e.id) * 0.25;
+          g.poly([x - e.r * 1.5, e.y - e.r * (0.5 + flap), x - e.r * 0.4, e.y - e.r * 0.2, x - e.r * 0.4, e.y + e.r * 0.4]).fill(c);
+          g.poly([x + e.r * 1.5, e.y - e.r * (0.5 + flap), x + e.r * 0.4, e.y - e.r * 0.2, x + e.r * 0.4, e.y + e.r * 0.4]).fill(c);
+          g.poly([x, e.y - e.r * 0.8, x + e.r * 0.6, e.y, x, e.y + e.r * 0.8, x - e.r * 0.6, e.y]).fill(c);
+        } else g.circle(ox + e.x, e.y, e.r).fill(c);
       }
       for (const sh of s.shots) g.circle(ox + sh.x, sh.y, 5).fill(T.primary);
       // Player: glows while standing still (shooting), dims while moving.
