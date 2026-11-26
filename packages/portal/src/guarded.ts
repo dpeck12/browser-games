@@ -37,6 +37,7 @@ export class GuardedPortal implements Portal {
   private playing = false;
   private adRunning = false;
   private loaded = false;
+  private gameplayListener: ((event: "start" | "stop") => void) | null = null;
 
   constructor(
     private readonly driver: PortalDriver,
@@ -91,12 +92,22 @@ export class GuardedPortal implements Portal {
     if (this.playing || this.adRunning) return;
     this.playing = true;
     this.safe(() => this.driver.gameplayStart());
+    this.safe(() => this.gameplayListener?.("start"));
   }
 
   gameplayStop(): void {
     if (!this.playing) return;
     this.playing = false;
     this.safe(() => this.driver.gameplayStop());
+    this.safe(() => this.gameplayListener?.("stop"));
+  }
+
+  /**
+   * Listen to the de-duplicated gameplay start and stop events (one pair per run). For the opt-in playtest log;
+   * a listener that throws never reaches the game.
+   */
+  onGameplay(listener: (event: "start" | "stop") => void): void {
+    this.gameplayListener = listener;
   }
 
   async commercialBreak(): Promise<boolean> {

@@ -1,4 +1,4 @@
-﻿import { Game, GameAudio, loadThemeFonts } from "@bg/core";
+﻿import { Game, GameAudio, attachPlaytest, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
 import { theme } from "./theme";
@@ -45,6 +45,8 @@ const portal = createPortal({
   // CrazyGames' mute setting overrides the in-game sound toggle.
   onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
 });
+// Opt-in playtest log (?playtest=1). Only itch and local builds carry it, so other portals' bundles drop it.
+if (!import.meta.env.VITE_PORTAL || import.meta.env.VITE_PORTAL === "itch") attachPlaytest("ring-defense", portal);
 
 await portal.init();
 // CrazyGames saves through its Data module; other portals keep localStorage.

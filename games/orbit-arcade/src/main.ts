@@ -1,4 +1,4 @@
-import { Game, GameAudio, loadThemeFonts } from "@bg/core";
+import { Game, GameAudio, attachPlaytest, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
 import type { Command, OrbitState } from "./sim/orbit";
@@ -43,6 +43,8 @@ const portal = createPortal({
   // CrazyGames' mute setting overrides the in-game sound toggle.
   onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
 });
+// Opt-in playtest log (?playtest=1). Only itch and local builds carry it, so other portals' bundles drop it.
+if (!import.meta.env.VITE_PORTAL || import.meta.env.VITE_PORTAL === "itch") attachPlaytest("orbit-arcade", portal);
 
 let autopilot: ((s: OrbitState) => Command) | undefined;
 if (import.meta.env.DEV && params.has("autopilot")) {
