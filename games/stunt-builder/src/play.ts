@@ -1,9 +1,12 @@
-﻿import { FixedStep, Scene, Button as ThemedButton, bodyStyle, darken, displayStyle, drawPanel, themeCase, type Game, type TapTarget } from "@bg/core";
+﻿import { FixedStep, MusicBed, MuteButton, Scene, Shake, Button as ThemedButton, bodyStyle, darken, displayStyle, drawPanel, themeCase, type BurstOptions, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
+import { RunEvents } from "./events";
+import { InputGate } from "./gate";
 import { RunView } from "./render";
 import { PARTS, STOCK, type Loadout, type Slot } from "./sim/car";
 import { Run, scrapFor, type RunStatus } from "./sim/run";
+import { SFX, landingVolume } from "./sfx";
 import { COURSES } from "./sim/terrain";
 import { theme } from "./theme";
 
@@ -36,6 +39,12 @@ interface Button {
   label: string;
 }
 
+/** Pixi colours are 0xRRGGBB numbers. */
+const num = (hex: string): number => parseInt(hex.slice(1), 16);
+const CONFETTI = [theme.colors.primary, theme.colors.danger, theme.colors.positive, theme.colors.accent, theme.materials.gold!].map(num);
+const DEBRIS = [theme.colors.primary, theme.colors.accent, theme.colors.ink, theme.materials.metal!, theme.materials.rust!].map(num);
+const DUST = [num(theme.materials.sand!), num(theme.colors.surface)];
+
 const ENDINGS: Record<Exclude<RunStatus, "driving">, string> = {
   finished: "Finish!",
   crashed: "Bonk!",
@@ -56,6 +65,15 @@ export class PlayScene extends Scene {
   private resumeTo: Mode = "driving";
   private buttons: Button[] = [];
   private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
+  private readonly mute: MuteButton;
+  /** Background music, on only while a run is being driven. */
+  private readonly music: MusicBed;
+  private readonly shake = new Shake(12, 0, 2.2, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
+  /** Ignores gas/brake held over from the tap that started or resumed the run (#169). */
+  private readonly gate = new InputGate();
+  private events = new RunEvents(0);
+  /** Best distance (m) on the current course before this run. */
+  private prevBest = 0;
 
   private readonly hud = new Container();
   private readonly distText = new Text({ text: "", style: displayStyle(theme, 32) });
@@ -72,15 +90,19 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
   ) {
     super(game);
+    this.mute = new MuteButton(audio, 88);
+    this.music = MusicBed.forAudio(audio, "scrapyardClimb");
     this.progress = loadProgress(game);
     this.view = new RunView(game.designHeight);
     this.hud.addChild(this.hudGfx, this.hintGfx, this.distText, this.scrapText, this.hint);
     this.distText.position.set(28, 18);
     this.scrapText.position.set(28, 62);
     this.hint.anchor.set(0.5);
-    this.root.addChild(this.view.root, this.hud, this.panel);
+    // The mute button is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.view.root, this.hud, this.panel, this.mute.root);
   }
 
   override enter(): void {
@@ -99,6 +121,7 @@ export class PlayScene extends Scene {
   override resize(): void {
     this.view.setViewWidth(this.game.viewWidth);
     this.pauseRect = { x: this.game.viewWidth - 100, y: 8, w: 88, h: 88 };
+    this.mute.place(this.pauseRect.x - 88 - 12, this.pauseRect.y);
     this.hint.position.set(this.game.viewWidth / 2, this.game.designHeight * 0.88);
     if (this.mode === "garage") this.showGarage();
     if (this.mode === "results") this.showResults();
@@ -106,7 +129,7 @@ export class PlayScene extends Scene {
   }
 
   override tapTargets(): TapTarget[] {
-    const out: TapTarget[] = [{ ...this.pauseRect, label: "pause" }];
+    const out: TapTarget[] = [{ ...this.pauseRect, label: "pause" }, { x: this.pauseRect.x - 100, y: this.pauseRect.y, w: 88, h: 88, label: "mute" }];
     if (this.mode === "results" || this.mode === "garage") {
       for (const b of this.buttons) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.label });
     }
@@ -120,18 +143,25 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "driving") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const onPause = this.hit(this.pauseRect, p);
-    if (input.pressed && (this.mode === "results" || this.mode === "garage")) {
+    this.music.update(this.mode === "driving");
+    // Mute button / M key: never counts as gas, a menu button press or "tap to resume".
+    const muteTap = input.pointerPressed && this.mute.contains(p);
+    if (muteTap) this.mute.toggle();
+    if (input.wasPressed("KeyM")) this.mute.toggle();
+    const onPause = this.hit(this.pauseRect, p) || this.mute.contains(p);
+    if (input.pressed && !muteTap && (this.mode === "results" || this.mode === "garage")) {
       const b = this.buttons.find((b) => this.hit(b, p));
       b?.onTap();
     }
-    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && onPause);
+    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.hit(this.pauseRect, p));
 
     // Right half (or â†’/D/Space) = gas; left half (or â†/A) = brake.
     const touchGas = input.held && !onPause && p.x > this.game.viewWidth / 2;
     const touchBrake = input.held && !onPause && p.x <= this.game.viewWidth / 2;
-    const gas = touchGas || input.isDown("ArrowRight") || input.isDown("KeyD") || input.isDown("Space") || input.isDown("ArrowUp");
-    const brake = !gas && (touchBrake || input.isDown("ArrowLeft") || input.isDown("KeyA") || input.isDown("ArrowDown"));
+    const rawGas = touchGas || input.isDown("ArrowRight") || input.isDown("KeyD") || input.isDown("Space") || input.isDown("ArrowUp");
+    const rawBrake = !rawGas && (touchBrake || input.isDown("ArrowLeft") || input.isDown("KeyA") || input.isDown("ArrowDown"));
+
+    const { gas, brake } = this.gate.filter({ gas: rawGas, brake: rawBrake });
 
     switch (this.mode) {
       case "ready":
@@ -143,6 +173,7 @@ export class PlayScene extends Scene {
       case "driving":
         if (pausePressed) return this.pause();
         this.fixed.advance(dt, (s) => this.run.step(s, { gas, brake }));
+        for (const e of this.events.observe(this.run, gas, dt)) this.onEvent(e);
         if (this.run.status !== "driving") this.endRun();
         break;
       case "ending":
@@ -160,6 +191,8 @@ export class PlayScene extends Scene {
     }
 
     this.view.draw(this.run, dt);
+    this.shake.update(dt);
+    this.shake.apply(this.view.shakeLayer);
     this.updateHud();
   }
 
@@ -168,7 +201,11 @@ export class PlayScene extends Scene {
   private newRun(): void {
     const course = COURSES[this.progress.course]!;
     this.run = new Run(course, this.progress.loadout);
+    this.prevBest = this.progress.best[course.id] ?? 0;
+    this.view.bestMarker = this.prevBest;
+    this.events = new RunEvents(this.prevBest);
     this.view.resetCamera(this.run);
+    this.gate.lock();
     this.fixed.reset();
     this.panel.removeChildren();
     this.buttons = [];
@@ -187,6 +224,49 @@ export class PlayScene extends Scene {
     if (this.run.status === "finished") this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(ci + 1, COURSES.length - 1));
     saveProgress(this.game, this.progress);
     this.setMode("ending");
+    this.endEffects();
+  }
+
+  /** Sound, shake and particles for how the run ended. */
+  private endEffects(): void {
+    const car = this.run.car.position;
+    switch (this.run.status) {
+      case "finished":
+        this.audio.play(SFX.finish);
+        this.view.burst(car.x, car.y - 1, { count: 40, colors: CONFETTI, speed: [160, 520], life: [0.6, 1.3], size: [4, 9], gravity: 500, angle: -Math.PI / 2, spread: Math.PI });
+        break;
+      case "crashed":
+      case "flipped":
+        this.audio.play(SFX.crash);
+        this.shake.add(0.8);
+        this.view.burst(car.x, car.y, { count: 36, colors: DEBRIS, speed: [120, 480], life: [0.4, 1], size: [3, 8], gravity: 900 });
+        break;
+      default:
+        this.audio.play(SFX.stuck);
+        break;
+    }
+  }
+
+  private onEvent(e: ReturnType<RunEvents["observe"]>[number]): void {
+    switch (e.kind) {
+      case "engine":
+        this.audio.play(SFX.engine);
+        break;
+      case "boost":
+        this.audio.play(SFX.boost);
+        break;
+      case "landing": {
+        this.audio.play(SFX.landing, { volume: landingVolume(e.airtime) });
+        this.shake.add(Math.min(0.3, e.airtime * 0.2));
+        const dust: BurstOptions = { count: 10, colors: DUST, speed: [40, 200], life: [0.3, 0.7], size: [3, 7], gravity: 200, angle: -Math.PI / 2, spread: Math.PI * 0.9 };
+        this.view.burst(e.x, e.y + 0.6, dust);
+        break;
+      }
+      case "newBest":
+        this.audio.play(SFX.star);
+        this.view.burst(this.run.car.position.x, this.run.car.position.y - 1.2, { count: 14, colors: CONFETTI, speed: [100, 300], life: [0.5, 1], size: [3, 6], gravity: 300 });
+        break;
+    }
   }
 
   private async startFromMenu(): Promise<void> {
@@ -210,6 +290,7 @@ export class PlayScene extends Scene {
     this.panel.removeChildren();
     await this.portal.commercialBreak();
     this.fixed.reset();
+    this.gate.lock();
     this.portal.gameplayStart();
     this.setMode(this.resumeTo);
   }
@@ -251,8 +332,9 @@ export class PlayScene extends Scene {
     const pw = Math.min(1200, w - 40);
     this.openPanel("Garage", "", { w: pw, h: 688, y: 16, titleY: 58 });
     const scrap = new Text({ text: `Scrap: ${this.progress.scrap}`, style: displayStyle(theme, theme.scale.body, { fill: theme.colors.accent }) });
-    scrap.anchor.set(1, 0.5);
-    scrap.position.set(w / 2 + pw / 2 - 36, 58);
+    // Left side: the mute button sits over the panel's top-right corner.
+    scrap.anchor.set(0, 0.5);
+    scrap.position.set(w / 2 - pw / 2 + 36, 58);
     this.panel.addChild(scrap);
     const colW = (pw - 60) / 2;
     const slots: Slot[] = ["wheels", "chassis", "extra"];
@@ -291,6 +373,7 @@ export class PlayScene extends Scene {
       this.progress.scrap -= cost;
       this.progress.owned.push(id);
     }
+    if (!owned) this.audio.play(SFX.buy);
     (this.progress.loadout as unknown as Record<Slot, string>)[slot] = key;
     saveProgress(this.game, this.progress);
     this.showGarage();
@@ -374,7 +457,8 @@ export class PlayScene extends Scene {
     const course = COURSES[this.progress.course]!;
     const d = Math.floor(this.run.distance);
     setText(this.distText, `${d} / ${course.length} m`);
-    setText(this.scrapText, `Scrap ${this.progress.scrap}`);
+    const bestNow = Math.max(this.prevBest, Math.floor(this.run.best));
+    setText(this.scrapText, `Scrap ${this.progress.scrap}` + (bestNow > 0 ? `  Best ${bestNow} m` : ""));
     const g = this.hudGfx.clear();
     const hudW = Math.max(220, this.distText.width + 56);
     drawPanel(g, theme, 12, 8, hudW, 104);

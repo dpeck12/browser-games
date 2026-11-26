@@ -1,4 +1,5 @@
-﻿import { Container, Graphics } from "pixi.js";
+﻿import { Particles, type BurstOptions } from "@bg/core";
+import { Container, Graphics } from "pixi.js";
 import type { Body, CircleShape, PolygonShape } from "planck";
 import type { Run } from "./sim/run";
 import { theme } from "./theme";
@@ -33,6 +34,14 @@ const OUTLINE = theme.shape.outline;
 /** Draws a run with plain shapes; the camera follows the car. */
 export class RunView {
   readonly root = new Container();
+  /** Everything but the sky; shake this so the sky never shows a gap. */
+  readonly shakeLayer = new Container();
+  /** Distance (m) of the previous best on this course; draws a flag there. 0 = none. */
+  bestMarker = 0;
+  private readonly fx = new Particles(260);
+  private readonly fxLayer = new Container();
+  private lastCamX = 0;
+  private lastCamY = 0;
   private readonly sky = new Graphics();
   private readonly far = new Graphics();
   private readonly world = new Graphics();
@@ -41,7 +50,9 @@ export class RunView {
   private camY = 0;
 
   constructor(private readonly height: number) {
-    this.root.addChild(this.sky, this.far, this.world);
+    this.fxLayer.addChild(this.fx.root);
+    this.shakeLayer.addChild(this.far, this.world, this.fxLayer);
+    this.root.addChild(this.sky, this.shakeLayer);
     this.drawSky();
   }
 
@@ -55,6 +66,15 @@ export class RunView {
     const p = run.car.position;
     this.camX = p.x - (this.width * 0.3) / PPM;
     this.camY = p.y - (this.height * 0.6) / PPM;
+    this.lastCamX = this.camX;
+    this.lastCamY = this.camY;
+    this.fxLayer.position.set(0, 0);
+    this.fx.update(100);
+  }
+
+  /** Burst of particles at a world position (metres). Effects stay put in the world as the camera moves. */
+  burst(wx: number, wy: number, o: BurstOptions): void {
+    this.fx.burst(this.sx(wx) - this.fxLayer.x, this.sy(wy) - this.fxLayer.y, o);
   }
 
   draw(run: Run, dt: number): void {
@@ -62,6 +82,12 @@ export class RunView {
     const k = Math.min(1, dt * 5);
     this.camX += (p.x - (this.width * 0.3) / PPM - this.camX) * Math.min(1, dt * 8);
     this.camY += (p.y - (this.height * 0.6) / PPM - this.camY) * k;
+    // Particles sit in a layer that counter-scrolls with the camera, so they stay put in the world.
+    this.fxLayer.x -= (this.camX - this.lastCamX) * PPM;
+    this.fxLayer.y -= (this.camY - this.lastCamY) * PPM;
+    this.lastCamX = this.camX;
+    this.lastCamY = this.camY;
+    this.fx.update(dt);
     this.drawFar();
     const g = this.world.clear();
     this.drawTerrain(g, run);
@@ -133,6 +159,13 @@ export class RunView {
       const y = heightNear(pts, m);
       g.rect(this.sx(m) - 3, this.sy(y) - 46, 6, 46).fill(COLORS.marker);
       g.rect(this.sx(m) + 3, this.sy(y) - 46, 26, 18).fill(COLORS.flag).stroke({ color: COLORS.ink, width: 3 });
+    }
+    const bm = this.bestMarker;
+    if (bm > left && bm < right && bm < run.course.length) {
+      const bx = this.sx(bm);
+      const by = this.sy(heightNear(pts, bm));
+      g.rect(bx - 2, by - 90, 4, 90).fill(theme.colors.accent);
+      g.poly([bx + 2, by - 90, bx + 46, by - 74, bx + 2, by - 58]).fill(theme.colors.positive).stroke({ color: COLORS.ink, width: 3 });
     }
     const fx = run.course.length;
     if (fx > left && fx < right) {

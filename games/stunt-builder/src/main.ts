@@ -1,4 +1,4 @@
-﻿import { Game, loadThemeFonts } from "@bg/core";
+﻿import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { Rectangle } from "pixi.js";
 import { PlayScene } from "./play";
@@ -27,15 +27,23 @@ async function startGame(parent: HTMLElement): Promise<void> {
     // (Listing â†/A here made them count as a press on the right side = gas.)
     actionKeys: [],
   });
+  const audio = new GameAudio(game.storage);
   const portal = createPortal({
-    onAdStart: () => (game.paused = true),
-    onAdEnd: () => (game.paused = false),
+    onAdStart: () => {
+      game.paused = true;
+      audio.setAdPlaying(true);
+    },
+    onAdEnd: () => {
+      game.paused = false;
+      audio.setAdPlaying(false);
+    },
+    onPortalMute: (muted: boolean) => audio.setPortalMuted(muted),
   });
 
   // Load the portal SDK in parallel; enable play once it's ready (see Gust).
   const portalReady = portal.init();
   await game.start();
-  const scene = new PlayScene(game, portal);
+  const scene = new PlayScene(game, portal, audio);
   await game.scenes.switchTo(scene);
   await portalReady;
   portal.loadingFinished();

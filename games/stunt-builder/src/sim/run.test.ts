@@ -60,3 +60,28 @@ describe("courses", () => {
     expect(scrapFor(done, 0)).toBeGreaterThan(scrapFor(crashed, 0));
   });
 });
+
+describe("run events", () => {
+  it("reports an engine cue once per gas press and a new best after passing the old one", async () => {
+    const { RunEvents } = await import("../events");
+    const run = new Run(COURSES[0]!, STOCK);
+    const ev = new RunEvents(20);
+    const kinds: string[] = [];
+    for (let i = 0; i < 600 && run.status === "driving"; i++) {
+      run.step(DT, { gas: true, brake: false });
+      for (const e of ev.observe(run, true, DT)) kinds.push(e.kind);
+    }
+    expect(kinds.filter((k) => k === "engine")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "newBest")).toHaveLength(1);
+  });
+
+  it("no new-best chime on a first run (previous best 0)", async () => {
+    const { RunEvents } = await import("../events");
+    const run = new Run(COURSES[0]!, STOCK);
+    const ev = new RunEvents(0);
+    for (let i = 0; i < 300; i++) {
+      run.step(DT, { gas: true, brake: false });
+      expect(ev.observe(run, true, DT).some((e) => e.kind === "newBest")).toBe(false);
+    }
+  });
+});
