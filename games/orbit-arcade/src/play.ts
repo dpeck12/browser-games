@@ -1,5 +1,5 @@
 import { CommandBuffer } from "./cmd-buffer";
-import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { afterBreak, tipsDone } from "./flow";
@@ -93,6 +93,8 @@ export class PlayScene extends Scene {
   private readonly overlay = new Container();
   /** Background music: the shared `ringhop` preset, on while a run is being flown. */
   private readonly music: MusicBed;
+  /** Ghost-hand demo of the first tap (hop out) and first hold (drop in), shown once per device. */
+  private readonly teach: TeachOverlay;
   /** Game-over extras: progress towards the next hangar item, and (itch only) Rate and More games links. */
   private readonly end = new EndPanel(theme);
   private readonly overlayDim = new Graphics();
@@ -135,6 +137,9 @@ export class PlayScene extends Scene {
     super(game);
     this.music = MusicBed.forAudio(audio, "ringhop");
     this.progress = loadProgress(game.storage);
+    this.teach = new TeachOverlay(game.storage, "first-hop", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
+    // Players who already learned both moves before this overlay existed do not need the demo.
+    if (this.progress.tipsDone) this.teach.markTaught();
     this.state = initialState(this.nextSeed(), rulesFor(this.progress));
     this.view = new WorldView(game.viewWidth, game.designHeight);
     this.view.setLook(this.progress.ship, this.progress.trail);
@@ -192,7 +197,10 @@ export class PlayScene extends Scene {
       const onMute = this.muteVisible() && this.muteButton.contains(p);
       if (onMute) this.muteButton.toggle();
       pauseTapped = this.pauseVisible() && this.onPause(p);
-      this.pressOnButton = onMute || pauseTapped;
+      // Skip on the demo: not a hop, and it must not count as "learned".
+      const onSkip = this.teach.skipContains(p);
+      if (onSkip) this.teach.skip();
+      this.pressOnButton = onMute || pauseTapped || onSkip;
     }
     if (input.wasPressed("KeyM")) this.muteButton.toggle();
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && pauseTapped);
@@ -278,6 +286,7 @@ export class PlayScene extends Scene {
     const spin = this.mode === "title" || this.mode === "ready" ? Math.PI / 2 + this.time * 1.2 : undefined;
     if (spin !== undefined) this.state.angle = spin;
     this.drawWorld(spin);
+    this.updateTeach(dt);
     this.updateHud();
   }
 
@@ -529,7 +538,7 @@ export class PlayScene extends Scene {
     this.goalHint.addChild(this.goalIcons, this.goalDust, this.goalDebris);
     this.goalDust.anchor.set(0, 0.5);
     this.goalDebris.anchor.set(0, 0.5);
-    this.hud.addChild(this.scoreText, this.bestText, this.dustText, this.pauseButton, this.goalHint, this.hint, this.subHint);
+    this.hud.addChild(this.scoreText, this.bestText, this.dustText, this.pauseButton, this.goalHint, this.hint, this.subHint, this.teach.root);
 
     this.overlayTitle.anchor.set(0.5);
     this.overlayBody.anchor.set(0.5);
@@ -566,6 +575,7 @@ export class PlayScene extends Scene {
     this.goalDebris.position.set(72, gy + 62);
     this.hint.position.set(w / 2, h - 76);
     this.subHint.position.set(w / 2, h - 34);
+    this.teach.place(w, h);
 
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: colors.overlay, alpha: 0.75 });
     this.overlayTitle.position.set(w / 2, h * 0.24);
@@ -645,6 +655,26 @@ export class PlayScene extends Scene {
   private onPause(p: { x: number; y: number }): boolean {
     const b = this.pauseRect;
     return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+  }
+
+  /**
+   * The first-run demo: a ghost hand taps (hop out), then holds (drop in), following the same two lessons as the
+   * text hints under it. It sits on the free right side of the screen; the controls work anywhere.
+   */
+  private updateTeach(dt: number): void {
+    if (this.mode !== "playing" || this.progress.tipsDone || this.teach.progress.taught) {
+      this.teach.root.visible = false;
+      return;
+    }
+    const kind = !this.learnedHop ? "tap" : !this.learnedDrop ? "hold" : null;
+    if (!kind) {
+      this.teach.markTaught();
+      return;
+    }
+    const cur = this.teach.progress.step;
+    if (!this.teach.active || !cur || cur.kind !== kind) this.teach.start([{ kind, at: { x: 1010, y: 470 } }]);
+    this.teach.root.visible = true;
+    this.teach.update(dt);
   }
 
   private updateHud(): void {

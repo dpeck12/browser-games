@@ -19,6 +19,8 @@ import { BUTTON_LABEL } from "./test-hook-types";
 
 export type TeachStep =
   | { kind: "tap"; at: { x: number; y: number }; label?: string }
+  /** Press and keep pressed (a long press: Ringhop's "hold to drop in"). */
+  | { kind: "hold"; at: { x: number; y: number }; label?: string }
   | { kind: "drag"; from: { x: number; y: number }; to: { x: number; y: number }; label?: string };
 
 /** Seconds one loop of the demo takes, including the pause at the end. */
@@ -26,6 +28,8 @@ export const TEACH_LOOP = 2.4;
 /** Seconds the finger needs to arrive at the target (tap) or travel (drag). */
 const APPROACH = 0.7;
 const TRAVEL = 1.1;
+/** Seconds a hold demo keeps the finger down. */
+const HOLD = 1.2;
 
 export interface HandPose {
   x: number;
@@ -39,14 +43,14 @@ export interface HandPose {
 export function handPose(step: TeachStep, t: number): HandPose {
   const u = ((t % TEACH_LOOP) + TEACH_LOOP) % TEACH_LOOP;
   const easeOut = (v: number) => 1 - (1 - Math.min(1, Math.max(0, v))) ** 3;
-  if (step.kind === "tap") {
-    // Slides in from below-right, presses, holds, fades out.
+  if (step.kind === "tap" || step.kind === "hold") {
+    // Slides in from below-right, presses (briefly for a tap, HOLD seconds for a hold), fades out.
     const startX = step.at.x + 90;
     const startY = step.at.y + 120;
     const k = easeOut(u / APPROACH);
     const x = startX + (step.at.x - startX) * k;
     const y = startY + (step.at.y - startY) * k;
-    const pressed = u >= APPROACH && u < APPROACH + 0.45;
+    const pressed = u >= APPROACH && u < APPROACH + (step.kind === "hold" ? HOLD : 0.45);
     const alpha = u < 0.2 ? u / 0.2 : u > TEACH_LOOP - 0.35 ? Math.max(0, (TEACH_LOOP - u) / 0.35) : 1;
     return { x, y, pressed, alpha };
   }
@@ -227,7 +231,7 @@ export class TeachOverlay {
     this.root.visible = step !== null;
     this.caption.text = step?.label ?? "";
     if (step) {
-      const at = step.kind === "tap" ? step.at : step.from;
+      const at = step.kind === "drag" ? step.from : step.at;
       this.caption.position.set(at.x, at.y - 110);
       this.drawHand(step, handPose(step, 0));
     } else {

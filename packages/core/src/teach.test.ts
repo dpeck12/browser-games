@@ -25,6 +25,20 @@ describe("handPose", () => {
     expect(handPose(tap, TEACH_LOOP - 0.05).alpha).toBeLessThan(0.2);
   });
 
+  it("a hold lands on its target and stays pressed much longer than a tap", () => {
+    const hold: TeachStep = { kind: "hold", at: { x: 400, y: 300 } };
+    const pressedAt = (step: TeachStep, t: number) => handPose(step, t).pressed;
+    // 0.7 s to arrive: a tap is down for 0.45 s after that, a hold for 1.2 s.
+    expect(pressedAt(tap, 1.4)).toBe(false);
+    expect(pressedAt(hold, 1.4)).toBe(true);
+    expect(pressedAt(hold, 1.8)).toBe(true);
+    expect(pressedAt(hold, 2.2)).toBe(false);
+    const down = handPose(hold, 1.0);
+    expect(down.x).toBeCloseTo(400, 0);
+    expect(down.y).toBeCloseTo(300, 0);
+    expect(handPose(hold, 0).alpha).toBe(0);
+  });
+
   it("a drag travels from its start to its end while pressed", () => {
     const start = handPose(drag, 0.5);
     const mid = handPose(drag, 1.0);

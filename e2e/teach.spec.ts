@@ -9,7 +9,7 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
  * "taught" flag must hide it. Checked on the phone-landscape device only.
  */
 const TEACH_GAMES = [
-  "merge-dock", "ring-defense", "idle-colony",
+  "merge-dock", "ring-defense", "idle-colony", "orbit-arcade",
   // Third set (#173).
   "one-touch", "abyss-serpent", "ragdoll-duel", "stunt-builder", "demolition", "wet-paint", "moonlit-fang",
   "territory", "perfect-drop", "sprout-empire", "hold-still", "blast-chain", "block-spin", "tidal-merge",
