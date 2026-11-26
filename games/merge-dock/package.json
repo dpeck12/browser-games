@@ -12,6 +12,7 @@
     "build:y8": "vite build --mode y8",
     "build:gamemonetize": "vite build --mode gamemonetize",
     "build:gamepix": "vite build --mode gamepix",
+    "build:playgama": "vite build --mode playgama",
     "preview": "vite preview"
   },
   "dependencies": {

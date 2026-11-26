@@ -1,5 +1,26 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig, type UserConfig } from "vite";
+import { defineConfig, type Plugin, type UserConfig } from "vite";
+
+/**
+ * Playgama build only (`--mode playgama`). Their Bridge SDK must be the FIRST script in `<head>`, loaded
+ * normally (not async) and not added from code, and `playgama-bridge-config.json` must ship next to
+ * index.html (https://wiki.playgama.com/playgama/bridge-sdk/api.md, required steps 1 and 2). The config has
+ * no required keys, so an empty object is valid; add module settings here if a game needs them.
+ */
+export function playgamaPlugin(): Plugin {
+  return {
+    name: "playgama-bridge",
+    transformIndexHtml: {
+      order: "post",
+      handler: () => [
+        { tag: "script", attrs: { src: "https://bridge.playgama.com/v2/stable/playgama-bridge.js" }, injectTo: "head-prepend" },
+      ],
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "playgama-bridge-config.json", source: "{}\n" });
+    },
+  };
+}
 
 /**
  * PixiJS's own prebuilt single-file bundle. Bundling PixiJS from source with

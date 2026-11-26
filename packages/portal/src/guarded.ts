@@ -26,6 +26,8 @@ export interface PortalDriver {
   saveBackend?(): SaveBackend | null | undefined;
   /** Subscribe to the portal's mute setting, if it has one. */
   watchMute?(listener: (muted: boolean) => void): void;
+  /** Subscribe to the portal pausing and resuming the game (Playgama), if it does that. */
+  watchPause?(listener: (paused: boolean) => void): void;
 }
 
 /** Longest we wait for an SDK to initialise before playing without it. */
@@ -65,6 +67,23 @@ export class GuardedPortal implements Portal {
     }
     const onMute = this.hooks.onPortalMute;
     if (onMute && this.driver.watchMute) this.safe(() => this.driver.watchMute!(onMute));
+    if (this.driver.watchPause) this.safe(() => this.driver.watchPause!((paused) => this.onPlatformPause(paused)));
+  }
+
+  /**
+   * The portal paused or resumed us (not an ad). Pause and mute like an ad does, unless an ad is already
+   * holding the game, and give it back only if we were the one holding it.
+   */
+  private platformPaused = false;
+  private onPlatformPause(paused: boolean): void {
+    if (paused === this.platformPaused) return;
+    this.platformPaused = paused;
+    if (paused) {
+      this.gameplayStop();
+      if (!this.adRunning) this.safe(() => this.hooks.onAdStart());
+    } else if (!this.adRunning) {
+      this.safe(() => this.hooks.onAdEnd());
+    }
   }
 
   saveBackend(): SaveBackend | null | undefined {

@@ -25,6 +25,9 @@ import type { DayConfig } from "./sim/types";
  */
 type Mode = "title" | "ready" | "playing" | "paused" | "dayEnd" | "upgrades" | "busy";
 
+/** Playgama forbids the Esc key (rule 1.5.2); pause stays on P and the pause button. */
+const NO_ESCAPE = import.meta.env.VITE_PORTAL === "playgama";
+
 const W = 1280;
 const H = 720;
 const { colors } = theme;
@@ -222,7 +225,7 @@ export class PlayScene extends Scene {
       if (this.pressOnMute) this.mute.toggle();
     }
     if (input.wasPressed("KeyM")) this.mute.toggle();
-    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
+    const pausePressed = (!NO_ESCAPE && input.wasPressed("Escape")) || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
     const tap = input.pressed && !this.pressOnPause && !this.pressOnMute && !this.pressOnSkip;
     let dropAt: { x: number; y: number } | null = null;
 
@@ -272,7 +275,7 @@ export class PlayScene extends Scene {
       }
 
       case "upgrades":
-        if (input.wasPressed("Escape") || (input.pressed && !this.pressOnMute && hit(this.shopBack.rect, p))) this.closeShop();
+        if ((!NO_ESCAPE && input.wasPressed("Escape")) || (input.pressed && !this.pressOnMute && hit(this.shopBack.rect, p))) this.closeShop();
         else if (input.pressed && !this.pressOnMute) this.tapShop(p);
         break;
 
