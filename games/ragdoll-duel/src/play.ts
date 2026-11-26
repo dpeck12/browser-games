@@ -1,10 +1,11 @@
-import { Button, FixedStep, Rng, Scene, bodyStyle, displayStyle, drawPanel, themeCase, type Game, type TapTarget } from "@bg/core";
+import { Button, FixedStep, MusicBed, MuteButton, Rng, Scene, bodyStyle, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Opponent } from "@bg/ai";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ArenaView, PLAYER_LOOK, rivalLook, type KnightLook } from "./render";
 import { ACTIONS, RIVALS, createRivalAI, observe } from "./sim/ai";
 import { Match, type Action } from "./sim/match";
+import { playCue } from "./sfx";
 import { theme } from "./theme";
 
 /**
@@ -54,10 +55,16 @@ export class PlayScene extends Scene {
   private modeTime = 0;
   private time = 0;
   private sdkReady = false;
+  /** The press began on the pause or mute button, so it must not swing or resume. */
   private pressOnButton = false;
+  private pressOnPause = false;
+  private muteX = 0;
   private queuedSwing = false;
   private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
   private resumeTo: Mode = "fighting";
+  private readonly mute: MuteButton;
+  /** Background music: the shared floppyKnights preset, only while a round is being fought. */
+  private readonly music: MusicBed;
 
   private readonly hud = new Container();
   private readonly nameLeft = new Text({ text: themeCase(theme, "You"), style: displayStyle(theme, 30, { fill: C.text }) });
@@ -81,14 +88,18 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     private readonly options: PlayOptions = {},
   ) {
     super(game);
+    this.mute = new MuteButton(audio, 88);
+    this.music = MusicBed.forAudio(audio, "floppyKnights");
     this.progress = game.storage.get<Progress>("progress-v1", { rival: 0, wins: 0 });
     this.rivalIndex = clampRival(options.startRival ?? this.progress.rival);
     this.view = new ArenaView(game.designHeight);
     this.buildHud();
-    this.root.addChild(this.view.root, this.hud, this.overlay);
+    // Mute is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.view.root, this.hud, this.overlay, this.mute.root);
   }
 
   override enter(): void {
@@ -111,8 +122,17 @@ export class PlayScene extends Scene {
     const input = this.game.input;
     if (this.game.blocked && (this.mode === "fighting" || this.mode === "banner")) this.pause();
 
-    if (input.pressed) this.pressOnButton = this.pointerOnPauseButton();
-    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnButton);
+    const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+    if (input.pointerPressed && this.mute.contains(p)) this.mute.toggle();
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
+    if (input.pressed) {
+      this.pressOnPause = this.pointerOnPauseButton();
+      this.pressOnButton = this.pressOnPause || this.mute.contains(p);
+    }
+    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
     const tap = input.pressed && !this.pressOnButton;
 
     switch (this.mode) {
@@ -155,6 +175,7 @@ export class PlayScene extends Scene {
         break;
     }
 
+    this.music.update(this.mode === "fighting");
     this.view.draw(this.match, [PLAYER_LOOK, this.rivalLook()], dt);
     this.updateHud();
   }
@@ -191,12 +212,26 @@ export class PlayScene extends Scene {
     }
     this.queuedSwing = false;
     const rival = ACTIONS[this.rival.act(observe(this.match, 1))]!;
+    const [a, b] = this.match.fighters;
+    const wasBracing: [boolean, boolean] = [a.bracing, b.bracing];
+    const wasSwinging: [boolean, boolean] = [a.phase !== "none", b.phase !== "none"];
     this.match.step(dt, [player, rival]);
+    this.playStepSounds(wasSwinging, wasBracing);
+  }
+
+  /** Sounds for what changed in the step that just ran: swings starting, your brace going up, hits landing. */
+  private playStepSounds(wasSwinging: [boolean, boolean], wasBracing: [boolean, boolean]): void {
+    this.match.fighters.forEach((f, i) => {
+      if (!wasSwinging[i] && f.phase !== "none") playCue(this.audio, { kind: "swing", own: i === 0 });
+      if (i === 0 && !wasBracing[i] && f.bracing) playCue(this.audio, { kind: "brace" });
+    });
+    for (const e of this.match.events) playCue(this.audio, { kind: "hit", head: e.head, blocked: e.blocked });
   }
 
   private onRoundDecided(): void {
     const r = this.match.result!;
     const youWon = r.winner === 0;
+    playCue(this.audio, { kind: "round", won: youWon });
     const how = r.how === "ringout" ? "Ring out!" : r.how === "knockdown" ? "Knockout!" : "Time!";
     this.banner.text = themeCase(theme, how);
     this.banner.style.fill = youWon ? C.accent : C.danger;
@@ -236,6 +271,7 @@ export class PlayScene extends Scene {
   private async continueAfterMatch(): Promise<void> {
     const won = this.match.winner === 0;
     this.setMode("busy");
+    playCue(this.audio, { kind: "advance" });
     await this.portal.commercialBreak();
     if (won && this.rivalIndex < RIVALS.length - 1) this.rivalIndex++;
     this.startMatch();
@@ -298,7 +334,9 @@ export class PlayScene extends Scene {
       .roundRect(b.x + 28, b.y + 22, 12, 44, 3)
       .roundRect(b.x + 48, b.y + 22, 12, 44, 3)
       .fill(C.text);
-    this.nameRight.position.set(b.x - NAME_INSET, 32);
+    this.muteX = b.x - 12 - 88;
+    this.mute.place(this.muteX, b.y);
+    this.nameRight.position.set(this.muteX - NAME_INSET, 32);
     this.banner.position.set(w / 2, h * 0.32);
     this.hint.position.set(w / 2, h * 0.9);
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: C.overlay, alpha: 0.75 });
@@ -342,7 +380,7 @@ export class PlayScene extends Scene {
       else g.poly([ex, 32 - r - 3, ex + r + 3, 32, ex, 32 + r + 3, ex - r - 3, 32], true).fill(look.color).stroke({ color: C.ink, width: OUT * 0.6, join: "round" });
     };
     drawBar(24, you.balance, PLAYER_LOOK, false);
-    drawBar(this.pauseRect.x - 20 - barW, them.balance, this.rivalLook(), true);
+    drawBar(this.muteX - 20 - barW, them.balance, this.rivalLook(), true);
     // Round pips.
     for (let i = 0; i < 2; i++) {
       g.circle(w / 2 - 50 - i * 26, 40, 9).fill(i < this.match.score[0] ? C.accent : C.ink).stroke({ color: C.ink, width: 2 });
@@ -352,7 +390,8 @@ export class PlayScene extends Scene {
   }
 
   override tapTargets(): TapTarget[] {
-    return this.mode === "paused" || this.mode === "busy" ? [] : [{ ...this.pauseRect, label: "pause" }];
+    const mute: TapTarget = { x: this.muteX, y: this.pauseRect.y, w: 88, h: 88, label: "mute" };
+    return this.mode === "paused" || this.mode === "busy" ? [mute] : [{ ...this.pauseRect, label: "pause" }, mute];
   }
 
   private pointerOnPauseButton(): boolean {
