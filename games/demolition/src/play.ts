@@ -1,8 +1,9 @@
-import { Button, Scene, bodyStyle, darken, displayStyle, drawPanel, themeCase, type Game, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { Button, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { LEVELS } from "./levels";
 import { PPM, SiteView } from "./render";
+import { LandingTracker, type Landing, SFX, blastTrauma, blastVoice, starPitch, thudVolume } from "./sfx";
 import { Demolition, GROUND_Y, type Result } from "./sim/world";
 import { theme } from "./theme";
 
@@ -17,6 +18,8 @@ type Mode = "plan" | "fuse" | "blast" | "results" | "paused" | "busy";
 
 const FUSE_S = 0.6;
 const PICK_RADIUS_M = 0.6;
+/** Pixi particles take 0xRRGGBB numbers. */
+const num = (hex: string): number => parseInt(hex.slice(1), 16);
 
 interface Progress {
   unlocked: number;
@@ -45,6 +48,17 @@ export class PlayScene extends Scene {
   private progress: Progress;
   private resumeTo: Mode = "plan";
   private stepAcc = 0;
+  private fuseTicks = 0;
+  private starsShown = 0;
+  private landings: Landing[] = [];
+  private landCooldown = 0;
+  private readonly landing = new LandingTracker();
+  private readonly mute: MuteButton;
+  private readonly music: MusicBed;
+  private readonly breaks: RunBreaks;
+  private readonly shake = new Shake(16, 0, 2);
+  private readonly particles = new Particles(240);
+  private readonly shaken = new Container();
 
   private readonly hud = new Container();
   private readonly ui = new Graphics();
@@ -54,6 +68,7 @@ export class PlayScene extends Scene {
   private readonly detonateText = new Text({ text: themeCase(theme, "Detonate!"), style: displayStyle(theme, theme.scale.button, { fill: theme.colors.onPrimary }) });
   private readonly panel = new Container();
   private pauseRect: Rect = { x: 0, y: 8, w: 88, h: 88 };
+  private muteRect: Rect = { x: 0, y: 8, w: 88, h: 88 };
   private trayRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private detonateRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private buttons: Array<Rect & { onTap: () => void; label: string }> = [];
@@ -65,9 +80,13 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     startLevel?: number,
   ) {
     super(game);
+    this.mute = new MuteButton(audio, 88);
+    this.music = MusicBed.forAudio(audio, "toppleCrew");
+    this.breaks = new RunBreaks(portal);
     this.progress = game.storage.get<Progress>("progress-v1", { unlocked: 0, stars: {} });
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
     this.view = new SiteView(game.designHeight, theme);
@@ -76,7 +95,9 @@ export class PlayScene extends Scene {
     this.hint.anchor.set(0.5);
     this.detonateText.anchor.set(0.5);
     this.hud.addChild(this.ui, this.title, this.goal, this.hint, this.detonateText);
-    this.root.addChild(this.view.root, this.hud, this.panel);
+    this.shaken.addChild(this.view.root, this.particles.root);
+    // Mute is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.shaken, this.hud, this.panel, this.mute.root);
   }
 
   override enter(): void {
@@ -101,12 +122,15 @@ export class PlayScene extends Scene {
     this.detonateRect = { x: w - 284, y: h - 118, w: 260, h: 88 };
     this.detonateText.position.set(this.detonateRect.x + 130, this.detonateRect.y + 44);
     this.hint.position.set(w / 2, 130);
+    this.muteRect = { x: w - 200, y: 8, w: 88, h: 88 };
+    this.mute.place(this.muteRect.x, this.muteRect.y);
+    this.mute.place(w - 200, 8);
     if (this.mode === "results") this.showResults();
     if (this.mode === "paused") this.showPaused();
   }
 
   override tapTargets(): TapTarget[] {
-    const out: TapTarget[] = [];
+    const out: TapTarget[] = [{ ...this.muteRect, label: "mute" }];
     if (this.mode === "plan" || this.mode === "fuse" || this.mode === "blast") out.push({ ...this.pauseRect, label: "pause" });
     if (this.mode === "plan") {
       out.push({ ...this.trayRect, label: "charge tray" }, { ...this.detonateRect, label: "Detonate" });
@@ -120,39 +144,61 @@ export class PlayScene extends Scene {
     const input = this.game.input;
     if (this.game.blocked && this.mode !== "paused" && this.mode !== "busy" && this.mode !== "results") this.pause();
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && hit(this.pauseRect, p));
+    // A press on the mute button is that button's alone: it must not also place a charge, pause or tap through.
+    const muteTap = input.pointerPressed && this.mute.contains(p);
+    if (muteTap) this.mute.toggle();
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
+    const pressed = input.pressed && !muteTap;
+    this.music.update(this.mode === "plan" || this.mode === "fuse" || this.mode === "blast");
+    const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (pressed && hit(this.pauseRect, p));
 
     switch (this.mode) {
       case "plan":
         if (pausePressed) return this.pause();
-        if (this.sdkReady) this.updatePlanning(p);
+        if (this.sdkReady) this.updatePlanning(p, pressed);
         break;
-      case "fuse":
+      case "fuse": {
+        const ticks = Math.floor(this.modeTime / 0.2);
+        if (ticks > this.fuseTicks) {
+          this.fuseTicks = ticks;
+          this.audio.play(SFX.fuse, { pitch: 1 + ticks * 0.12 });
+        }
         if (this.modeTime >= FUSE_S) {
           this.site.detonate(this.charges);
           this.site.time = 0;
+          this.explode();
           this.setMode("blast");
         }
         break;
+      }
       case "blast":
         if (pausePressed) return this.pause();
         this.stepAcc += dt;
         while (this.stepAcc >= 1 / 60) {
           this.site.step();
           this.stepAcc -= 1 / 60;
+          this.trackLandings();
         }
         if (this.site.settled || this.modeTime > 9) this.finish();
         break;
       case "results":
-        if (input.pressed) this.buttons.find((b) => hit(b, p))?.onTap();
+        this.updateStars();
+        if (pressed) this.buttons.find((b) => hit(b, p))?.onTap();
         break;
       case "paused":
-        if (input.pressed || pausePressed) void this.resume();
+        if (pressed || pausePressed) this.resume();
         break;
       default:
         break;
     }
 
+    this.landCooldown = Math.max(0, this.landCooldown - dt);
+    this.shake.update(dt);
+    this.shake.apply(this.shaken);
+    this.particles.update(dt);
     const shown = this.dragging ? [...this.charges, this.dragging] : this.charges;
     this.view.draw(this.site, shown, dt, this.mode === "fuse" ? this.modeTime : 0);
     this.drawHud();
@@ -160,26 +206,30 @@ export class PlayScene extends Scene {
 
   // --- planning -------------------------------------------------------------------
 
-  private updatePlanning(p: { x: number; y: number }): void {
+  private updatePlanning(p: { x: number; y: number }, pressed: boolean): void {
     const input = this.game.input;
     const world = this.view.toWorld(p.x, p.y);
     const left = this.site.level.charges - this.charges.length;
 
-    if (input.pressed) {
+    if (pressed) {
       if (hit(this.detonateRect, p) && this.charges.length > 0) {
         this.begin();
+        this.fuseTicks = 0;
+        this.audio.play(SFX.fuse);
         this.setMode("fuse");
         return;
       }
       if (hit(this.trayRect, p) && left > 0) {
         this.begin();
         this.dragging = world;
+        this.audio.play(SFX.pickup);
       } else {
         // Pick up a placed charge to move or remove it.
         const i = this.charges.findIndex((c) => Math.hypot(c.x - world.x, c.y - world.y) < PICK_RADIUS_M);
         if (i >= 0) {
           this.begin();
           this.dragging = this.charges.splice(i, 1)[0]!;
+          this.audio.play(SFX.pickup);
         }
       }
     }
@@ -188,7 +238,10 @@ export class PlayScene extends Scene {
     }
     if (this.dragging && input.released) {
       // Dropped back on the tray (or below ground): charge returns to the tray.
-      if (!hit(this.trayRect, p) && world.y < GROUND_Y) this.charges.push(this.dragging);
+      if (!hit(this.trayRect, p) && world.y < GROUND_Y) {
+        this.charges.push(this.dragging);
+        this.audio.play(SFX.place);
+      } else this.audio.play(SFX.pickup, { pitch: 0.8 });
       this.dragging = null;
     }
   }
@@ -212,6 +265,8 @@ export class PlayScene extends Scene {
     this.dragging = null;
     this.result = null;
     this.started = false;
+    this.starsShown = 0;
+    this.landing.reset();
     this.panel.removeChildren();
     this.buttons = [];
     this.title.text = themeCase(theme, `${this.levelIndex + 1}/${LEVELS.length} · ${lv.name}`);
@@ -228,8 +283,56 @@ export class PlayScene extends Scene {
       this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(this.levelIndex + 1, LEVELS.length - 1));
       this.game.storage.set("progress-v1", this.progress);
     }
+    this.breaks.runEnded();
+    this.audio.play(this.result.cleared ? SFX.cleared : SFX.failed);
     this.setMode("results");
     this.showResults();
+  }
+
+  /** Blast: one bang per charge, shake and debris scaled by the charge count. */
+  private explode(): void {
+    const n = this.charges.length;
+    this.charges.forEach((_, i) => this.audio.play(SFX.blast, blastVoice(i, n)));
+    this.shake.add(blastTrauma(n));
+    const ox = this.view.arena.x;
+    const colors = [num(theme.materials.fire!), num(theme.materials.wood!), num(theme.colors.textMuted), num(theme.colors.onPrimary)];
+    for (const c of this.charges) {
+      this.particles.burst(ox + c.x * PPM, c.y * PPM, { count: 14, colors, speed: [120, 420], size: [3, 8], life: [0.4, 0.9], gravity: 700 });
+    }
+  }
+
+  /** Dust and a thud where falling blocks stop. Capped per step and by a short cooldown. */
+  private trackLandings(): void {
+    const bodies = this.site.blocks.map(({ body }) => {
+      const p = body.getPosition();
+      return { x: p.x, y: p.y, vy: body.getLinearVelocity().y };
+    });
+    this.landings.length = 0;
+    this.landing.update(bodies, this.landings);
+    if (this.landings.length === 0) return;
+    const ox = this.view.arena.x;
+    const dust = num(theme.colors.textMuted);
+    let loudest = 0;
+    for (const l of this.landings.slice(0, 3)) {
+      loudest = Math.max(loudest, l.speed);
+      this.particles.burst(ox + l.x * PPM, l.y * PPM + 18, { count: 4, colors: [dust], speed: [30, 110], spread: Math.PI, angle: -Math.PI / 2, size: [3, 7], life: [0.3, 0.6], gravity: 120 });
+    }
+    if (this.landCooldown <= 0) {
+      this.audio.play(SFX.thud, { volume: thudVolume(loudest) });
+      this.landCooldown = 0.08;
+    }
+  }
+
+  /** Stars light up one by one on the results panel, each with a chime and a burst. */
+  private updateStars(): void {
+    const r = this.result;
+    if (!r || !r.cleared || this.starsShown >= r.stars) return;
+    if (this.modeTime < 0.3 + 0.35 * this.starsShown) return;
+    this.starsShown++;
+    this.audio.play(SFX.star, { pitch: starPitch(this.starsShown) });
+    const w = this.game.viewWidth;
+    const y = Math.round((this.game.designHeight - 560) / 2) + 70;
+    this.particles.burst(w / 2 + (this.starsShown - 2) * 60, y, { count: 14, colors: [num(theme.materials.gold!), num(theme.colors.onPrimary)], speed: [100, 320], size: [3, 7], life: [0.4, 0.8], gravity: 400 });
   }
 
   private showResults(): void {
@@ -255,8 +358,8 @@ export class PlayScene extends Scene {
     this.setMode("busy");
     this.panel.removeChildren();
     this.buttons = [];
-    // Natural break between attempts: the right place for an ad.
-    await this.portal.commercialBreak();
+    // Natural break between attempts, at most before every second one and never before the first.
+    await this.breaks.beforeNextRun();
     this.loadLevel(next);
   }
 
@@ -272,10 +375,9 @@ export class PlayScene extends Scene {
     this.openPanel("Paused", LEVELS[this.levelIndex]!.name, "Tap to resume", 340);
   }
 
-  private async resume(): Promise<void> {
-    this.setMode("busy");
+  private resume(): void {
     this.panel.removeChildren();
-    await this.portal.commercialBreak();
+    // No ad on resume: breaks only come between attempts (see leaveResults).
     if (this.started) this.portal.gameplayStart();
     this.setMode(this.resumeTo);
   }
