@@ -16,7 +16,7 @@ const display = `"${f.display}", system-ui, sans-serif`;
 const body = `"${f.body}", system-ui, sans-serif`;
 const o = s.outline;
 const lip = s.lip;
-const btnH = "clamp(52px, 12vh, 88px)";
+const btnH = "clamp(64px, 14vh, 88px)";
 
 const css = `
 body, html, #app { background: ${c.bg}; }
@@ -42,14 +42,15 @@ body button:active { transform: translateY(${Math.round(lip / 2)}px); box-shadow
 body button.secondary { color: ${c.text}; background: ${c.secondary}; box-shadow: 0 ${lip}px 0 ${darken(c.secondary, 0.35)}; }
 body .levels { gap: clamp(8px, 1.6vh, 16px); width: min(480px, 84vw); margin-bottom: ${lip}px; }
 body button.level {
-  display: flex; justify-content: space-between; align-items: center; width: 100%; min-width: 0; min-height: clamp(52px, 11vh, 76px);
+  display: flex; justify-content: space-between; align-items: center; width: 100%; min-width: 0; min-height: 64px;
   font-size: clamp(22px, 3.6vw, 32px); text-align: left; padding: 0 22px;
   border: ${o}px solid ${c.ink}; color: ${c.text}; background: ${c.bg}; box-shadow: 0 ${lip}px 0 ${darken(c.surface, 0.3)}; margin-bottom: 0;
 }
 body button.level:disabled { opacity: 0.45; box-shadow: none; transform: none; }
 body .stars { color: ${m.gold}; font-size: clamp(26px, 4vw, 40px); letter-spacing: 2px; }
 body #result-stars { font-size: clamp(40px, 8vw, 72px); line-height: 1; }
-body #hud { font-family: ${display}; font-weight: ${f.displayWeight}; font-size: clamp(16px, 2.6vw, 26px); text-shadow: none; padding: 12px 130px 0 14px; align-items: flex-start; }
+body .panel { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+body #hud { font-family: ${display}; font-weight: ${f.displayWeight}; font-size: clamp(16px, 2.6vw, 26px); text-shadow: none; padding: max(12px, env(safe-area-inset-top)) 130px 0 max(14px, env(safe-area-inset-left)); align-items: flex-start; }
 body #hud .pill { white-space: nowrap; flex-shrink: 0; }
 body #hud #hud-level { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 body #hud .pill { background: ${c.surface}; border: 3px solid ${c.ink}; border-radius: ${s.radius}px; padding: 4px clamp(8px, 1.6vw, 16px); color: ${c.text}; }
@@ -57,7 +58,8 @@ body #toast { font-family: ${display}; font-weight: ${f.displayWeight}; font-siz
 body #hint { left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: 92vw; bottom: 16px; padding: 6px 18px; transition: opacity 0.4s;
   font-family: ${body}; font-weight: ${f.bodyWeight}; font-size: clamp(18px, 2.4vw, 24px); color: ${c.text}; text-shadow: none;
   background: ${c.surface}; border: 3px solid ${c.ink}; border-radius: ${s.radius}px; }
-body #pause { top: 12px; right: 12px; min-width: 0; min-height: 44px; padding: 0 18px; font-size: clamp(18px, 2.4vw, 24px); border-width: 3px; border-radius: ${s.radius}px; margin: 0;
+body #mute { position: absolute; z-index: 5; pointer-events: auto; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); min-width: 88px; min-height: 88px; padding: 0 14px; margin: 0; font-size: clamp(16px, 2.2vw, 22px); border-width: 3px; border-radius: ${s.radius}px; color: ${c.text}; background: ${c.secondary}; box-shadow: 0 4px 0 ${darken(c.secondary, 0.35)}; }
+body #pause { top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); min-width: 88px; min-height: 88px; padding: 0 18px; font-size: clamp(18px, 2.4vw, 24px); border-width: 3px; border-radius: ${s.radius}px; margin: 0;
   color: ${c.text}; background: ${c.secondary}; box-shadow: 0 4px 0 ${darken(c.secondary, 0.35)}; }
 `;
 

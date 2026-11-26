@@ -1,0 +1,11 @@
+/** Pure routing rules for the title screen, kept apart from the DOM so they can be tested. */
+
+/** Where the Play tap goes: straight into course 1 until any course has been finished, then the course list. */
+export function playTarget(bestStars: readonly number[]): "level" | "select" {
+  return bestStars.some((s) => s > 0) ? "select" : "level";
+}
+
+/** Whether the run is frozen: a portal ad is showing or the tab is hidden. */
+export function isFrozen(adPlaying: boolean, hidden: boolean): boolean {
+  return adPlaying || hidden;
+}

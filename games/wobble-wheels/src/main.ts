@@ -1,4 +1,6 @@
-import { createPortal } from "@bg/portal";
+import { RunBreaks, createPortal } from "@bg/portal";
+import { audio, cue, music } from "./sfx";
+import { isFrozen, playTarget } from "./flow";
 import { LEVELS, levelAt, rateRun } from "./levels";
 import { Renderer } from "./render";
 import { STEP, WobbleSim } from "./sim";
@@ -30,6 +32,7 @@ let level = 0;
 let sim = new WobbleSim(levelAt(0));
 let held = false;
 let adPlaying = false;
+let tabHidden = typeof document !== "undefined" && document.visibilityState === "hidden";
 let acc = 0;
 let lastFrame = performance.now();
 let crashTimer = 0;
@@ -39,18 +42,39 @@ let bestStars: number[] = loadStars();
 const portal = createPortal({
   onAdStart: () => {
     adPlaying = true;
+    audio.setAdPlaying(true);
+    held = false;
   },
   onAdEnd: () => {
     adPlaying = false;
+    audio.setAdPlaying(false);
+    lastFrame = performance.now();
+    acc = 0;
   },
 });
+const breaks = new RunBreaks(portal);
 void portal.init().then(() => portal.loadingFinished());
+
+const muteBtn = $("mute");
+const syncMute = (): void => {
+  muteBtn.textContent = audio.muted ? "Sound off" : "Sound on";
+  muteBtn.setAttribute("aria-pressed", String(audio.muted));
+};
+const toggleMute = (): void => {
+  audio.toggleMute();
+  syncMute();
+};
+muteBtn.addEventListener("click", toggleMute);
+syncMute();
+document.addEventListener("click", (e) => {
+  if (e.target instanceof HTMLElement && e.target.closest("button") && e.target !== muteBtn) cue("tap");
+});
 
 // Menus ------------------------------------------------------------------
 
 $("play").addEventListener("click", async () => {
-  await portal.playBreak();
-  show("select");
+  if (playTarget(bestStars) === "level") startLevel(0);
+  else show("select");
 });
 $("select-back").addEventListener("click", () => show("title"));
 $("pause").addEventListener("click", () => {
@@ -58,14 +82,24 @@ $("pause").addEventListener("click", () => {
   show("select");
 });
 $("result-next").addEventListener("click", async () => {
-  await portal.commercialBreak();
+  // A break comes before at most every second run. After an ad, land on the course list for a fresh tap.
+  if (await breaks.beforeNextRun()) {
+    show("select");
+    return;
+  }
   if (level + 1 < LEVELS.length) {
     startLevel(level + 1);
   } else {
     show("select");
   }
 });
-$("result-replay").addEventListener("click", () => startLevel(level));
+$("result-replay").addEventListener("click", async () => {
+  if (await breaks.beforeNextRun()) {
+    show("select");
+    return;
+  }
+  startLevel(level);
+});
 $("result-menu").addEventListener("click", () => show("select"));
 
 function buildLevelButtons(): void {
@@ -116,6 +150,7 @@ function startLevel(index: number): void {
   show("playing");
   portal.gameplayStart();
   hintTimer = HINT_SECONDS;
+  cue("start");
 }
 
 let hintTimer = 0;
@@ -124,6 +159,7 @@ function onCrash(): void {
   show("crashed");
   portal.gameplayStop();
   crashTimer = CRASH_PAUSE;
+  cue("crash");
   $("toast").textContent = "Crash!";
 }
 
@@ -133,6 +169,8 @@ function onFinish(): void {
   bestStars[level] = Math.max(bestStars[level] ?? 0, result.stars);
   saveStars(bestStars);
   portal.gameplayStop();
+  breaks.runEnded();
+  cue("finish");
 
   const lines = [`Time ${sim.time.toFixed(1)} s (par ${lv.par} s) ${result.timeStar ? "✓" : "✗"}`];
   lines.push(`Flips ${sim.flips} (target ${lv.flipTarget}) ${result.stuntStar ? "✓" : "✗"}`);
@@ -156,7 +194,18 @@ window.addEventListener("pointerdown", (e) => {
 window.addEventListener("pointerup", () => (held = false));
 window.addEventListener("pointercancel", () => (held = false));
 window.addEventListener("blur", () => (held = false));
+document.addEventListener("visibilitychange", () => {
+  tabHidden = document.visibilityState === "hidden";
+  held = false;
+  lastFrame = performance.now();
+  acc = 0;
+  if (screen === "playing") {
+    if (tabHidden) portal.gameplayStop();
+    else if (!adPlaying) portal.gameplayStart();
+  }
+});
 window.addEventListener("keydown", (e) => {
+  if (e.code === "KeyM" && !e.repeat) toggleMute();
   if (e.code === "Space" && !e.repeat) held = true;
 });
 window.addEventListener("keyup", (e) => {
@@ -166,10 +215,11 @@ window.addEventListener("keyup", (e) => {
 // Loop ---------------------------------------------------------------------
 
 function frame(now: number): void {
+  music.update(screen === "playing" && !isFrozen(adPlaying, tabHidden));
   const dt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
 
-  if (screen === "playing" && !adPlaying) {
+  if (screen === "playing" && !isFrozen(adPlaying, tabHidden)) {
     acc += dt;
     while (acc >= STEP && screen === "playing") {
       sim.step({ held });
@@ -181,7 +231,7 @@ function frame(now: number): void {
     $("hint").style.opacity = hintTimer > 0 ? "1" : "0";
   }
 
-  if (screen === "crashed" && !adPlaying) {
+  if (screen === "crashed" && !isFrozen(adPlaying, tabHidden)) {
     crashTimer -= dt;
     if (crashTimer <= 0) startLevel(level);
   }
