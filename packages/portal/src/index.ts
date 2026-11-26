@@ -11,6 +11,7 @@ import type { AdHooks } from "./types";
 
 export type { Portal, AdHooks, SaveBackend } from "./types";
 export { GuardedPortal, type PortalDriver } from "./guarded";
+export { RunBreaks } from "./run-breaks";
 export { LocalDriver } from "./local";
 export { PokiDriver } from "./poki";
 export { CrazyGamesDriver } from "./crazygames";

@@ -1,9 +1,10 @@
-import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { MusicPlayer, MuteButton, Particles, Scene, Shake, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { META, buy, nextPrice, normalise, recordRun, type MetaId, type Progress } from "./meta";
 import { DURATION, H, PLAYER_R, STEP, UPGRADES, W, choose, newRun, novaRadius, runCoins, step, xpNeeded, type State, type UpgradeId } from "./sim/arena";
 import { PLAYERS, type Player } from "./sim/bots";
+import { SFX } from "./sfx";
 import { Button, style } from "./ui";
 
 /**
@@ -13,7 +14,7 @@ import { Button, style } from "./ui";
  * levelup   pick 1 of 3 upgrades (the sim is paused)
  * over      run summary
  */
-type Mode = "title" | "shop" | "playing" | "levelup" | "over";
+type Mode = "title" | "shop" | "playing" | "levelup" | "over" | "busy";
 
 const STICK = 70;
 const CARD_W = 330;
@@ -36,6 +37,8 @@ export class PlayScene extends Scene {
   private hurtFlash = 0;
 
   private readonly mute: MuteButton;
+  private readonly music: MusicPlayer;
+  private readonly breaks: RunBreaks;
   private readonly shake = new Shake(12, 0, 2.5);
   private readonly particles = new Particles(300);
   private readonly world = new Container();
@@ -70,6 +73,8 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
+    this.music = new MusicPlayer(gameAudioHost(audio));
+    this.breaks = new RunBreaks(portal);
     this.progress = normalise(game.storage.get<Partial<Progress> | null>("progress", null));
     this.run = newRun(this.seed(), this.progress.levels);
     this.build();
@@ -149,7 +154,7 @@ export class PlayScene extends Scene {
           const i = this.run.choices.findIndex((_, k) => this.inRect(p, this.cardRect(k)));
           if (i >= 0) {
             choose(this.run, this.run.choices[i]!);
-            this.audio.play("coin");
+            this.audio.play(SFX.pick);
             this.afterChoice();
           }
         }
@@ -157,7 +162,7 @@ export class PlayScene extends Scene {
 
       case "over":
         if (tap && this.modeTime > 0.7) {
-          if (this.againButton.contains(p)) this.play();
+          if (this.againButton.contains(p)) void this.playAgain();
           else if (this.menuButton.contains(p)) this.toTitle();
         }
         break;
@@ -202,6 +207,8 @@ export class PlayScene extends Scene {
     if (this.bot) [mx, my] = this.bot(this.run);
     this.stick = { x: mx, y: my };
 
+    // The music builds over the run (checked twice a second, not every frame).
+    if (Math.floor(this.run.t * 2) !== Math.floor((this.run.t - dt) * 2)) this.music.setEnergy(0.35 + 0.6 * Math.min(1, this.run.t / DURATION), 3);
     this.acc = Math.min(this.acc + dt, STEP * 5);
     while (this.acc >= STEP && this.mode === "playing") {
       this.acc -= STEP;
@@ -225,28 +232,29 @@ export class PlayScene extends Scene {
     for (const e of s.events) {
       switch (e) {
         case "shoot":
-          if (this.shotCount++ % 3 === 0) this.audio.play("click");
+          if (this.shotCount++ % 3 === 0) this.audio.play(SFX.shoot);
           break;
         case "hurt":
-          this.audio.play("hit");
+          this.audio.play(SFX.hurt);
+          this.music.duck(0.6, 0.2, 0.5);
           this.shake.add(0.5);
           this.hurtFlash = 0.25;
           break;
         case "gem":
-          this.audio.play("coin");
+          this.audio.play(SFX.gem);
           break;
         case "nova":
-          this.audio.play("whoosh");
+          this.audio.play(SFX.nova);
           this.shake.add(0.2);
           break;
         case "levelup":
-          this.audio.play("win");
+          this.audio.play(SFX.levelup);
           break;
         case "dead":
-          this.audio.play("lose");
+          this.audio.play(SFX.dead);
           break;
         case "win":
-          this.audio.play("win");
+          this.audio.play(SFX.win);
           break;
       }
     }
@@ -267,6 +275,7 @@ export class PlayScene extends Scene {
     this.mode = "title";
     this.modeTime = 0;
     this.portal.gameplayStop();
+    this.music.stop(1);
     this.world.visible = false;
     this.hud.visible = false;
     this.cards.visible = false;
@@ -319,6 +328,13 @@ export class PlayScene extends Scene {
     this.coinText.visible = showCoins || buttons.includes(this.backButton);
   }
 
+  /** "Play again": every second run a commercial break comes first; after an ad the player taps Play for a fresh start. */
+  private async playAgain(): Promise<void> {
+    this.mode = "busy";
+    if (await this.breaks.beforeNextRun()) this.toTitle();
+    else this.play();
+  }
+
   private play(): void {
     this.run = newRun(this.seed(), this.progress.levels);
     this.acc = 0;
@@ -330,6 +346,7 @@ export class PlayScene extends Scene {
     this.world.visible = true;
     this.hud.visible = true;
     this.portal.gameplayStart();
+    this.music.play("holdStill", { energy: 0.35 });
   }
 
   private afterChoice(): void {
@@ -342,6 +359,8 @@ export class PlayScene extends Scene {
 
   private endRun(): void {
     this.portal.gameplayStop();
+    this.music.stop(1);
+    this.breaks.runEnded();
     const s = this.run;
     const coins = runCoins(s);
     this.lastCoins = coins;

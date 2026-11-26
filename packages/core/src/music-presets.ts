@@ -104,12 +104,94 @@ export const PEBBLE_COLONY_MUSIC: MusicConfig = {
   },
 };
 
+/** Blast Chain: a calm thinking puzzle. Dorian, slow, soft pad and a sparse bell melody, no drums. */
+export const BLAST_CHAIN_MUSIC: MusicConfig = {
+  name: "blast-chain",
+  root: 50, // D3
+  mode: "dorian",
+  bpm: 76,
+  progression: [0, 3, 4, 0],
+  barsPerChord: 2,
+  seed: 6606,
+  energy: 0.3,
+  volume: 0.17,
+  layers: {
+    pad: { wave: "sine", minEnergy: 0, gain: 0.6, attack: 1.2, release: 1.8, filterHz: 1200, detune: 6 },
+    melody: { wave: "triangle", minEnergy: 0.1, gain: 0.35, transpose: 24, attack: 0.02, release: 1.0, filterHz: 2600, density: 0.3 },
+    bass: { wave: "sine", minEnergy: 0.4, gain: 0.45, transpose: -12, attack: 0.05, release: 0.8, filterHz: 380, density: 0 },
+    arp: { wave: "sine", minEnergy: 0.7, gain: 0.22, transpose: 24, attack: 0.01, release: 0.6, filterHz: 2200, density: 0.4 },
+  },
+};
+
+/** Block Spin: tidy and bright. Major pentatonic-feel (major), light pulse, soft drums at high energy. */
+export const BLOCK_SPIN_MUSIC: MusicConfig = {
+  name: "block-spin",
+  root: 53, // F3
+  mode: "major",
+  bpm: 92,
+  progression: [0, 5, 3, 4],
+  barsPerChord: 1,
+  seed: 7707,
+  energy: 0.35,
+  volume: 0.18,
+  layers: {
+    pad: { wave: "triangle", minEnergy: 0, gain: 0.4, attack: 0.4, release: 0.7, filterHz: 1400 },
+    bass: { wave: "triangle", minEnergy: 0.2, gain: 0.5, transpose: -12, attack: 0.01, release: 0.25, filterHz: 650, density: 0.5 },
+    arp: { wave: "sine", minEnergy: 0.3, gain: 0.3, transpose: 24, attack: 0.01, release: 0.2, filterHz: 2600, density: 0.7 },
+    melody: { wave: "sine", minEnergy: 0.5, gain: 0.35, transpose: 24, attack: 0.02, release: 0.4, filterHz: 3000, density: 0.5 },
+  },
+  drums: { minEnergy: 0.6, gain: 0.4, kickSteps: [0, 8], hatSteps: [4, 12], hatChance: 0.7 },
+};
+
+/** Hold Still: tense survival. Phrygian, driving bass, drums from the start; raise energy as the run goes on. */
+export const HOLD_STILL_MUSIC: MusicConfig = {
+  name: "hold-still",
+  root: 41, // E2
+  mode: "phrygian",
+  bpm: 124,
+  progression: [0, 1, 0, 6],
+  barsPerChord: 1,
+  seed: 8808,
+  energy: 0.35,
+  volume: 0.2,
+  layers: {
+    pad: { wave: "triangle", minEnergy: 0, gain: 0.4, attack: 0.4, release: 0.6, filterHz: 800, detune: 10 },
+    bass: { wave: "triangle", minEnergy: 0, gain: 0.65, transpose: -12, attack: 0.01, release: 0.18, filterHz: 500, density: 0.8 },
+    arp: { wave: "triangle", minEnergy: 0.45, gain: 0.28, transpose: 24, attack: 0.005, release: 0.12, filterHz: 2000, density: 0.9 },
+    melody: { wave: "sine", minEnergy: 0.75, gain: 0.32, transpose: 24, attack: 0.02, release: 0.25, filterHz: 2400, density: 0.5 },
+  },
+  drums: { minEnergy: 0.2, gain: 0.55, kickSteps: [0, 4, 8, 12], hatSteps: [2, 6, 10, 14], hatChance: 0.8 },
+};
+
+/** Tidal Merge: watery and flowing. Lydian, slow, long pads and a soft rolling arp. */
+export const TIDAL_MERGE_MUSIC: MusicConfig = {
+  name: "tidal-merge",
+  root: 48, // C3
+  mode: "lydian",
+  bpm: 84,
+  progression: [0, 1, 4, 0],
+  barsPerChord: 2,
+  seed: 9909,
+  energy: 0.35,
+  volume: 0.17,
+  layers: {
+    pad: { wave: "sine", minEnergy: 0, gain: 0.6, attack: 1.6, release: 2.2, filterHz: 1000, detune: 8 },
+    arp: { wave: "sine", minEnergy: 0.15, gain: 0.3, transpose: 24, attack: 0.02, release: 0.7, filterHz: 2200, density: 0.55 },
+    bass: { wave: "sine", minEnergy: 0.3, gain: 0.45, transpose: -12, attack: 0.08, release: 0.9, filterHz: 380, density: 0.2 },
+    melody: { wave: "triangle", minEnergy: 0.6, gain: 0.32, transpose: 24, attack: 0.03, release: 0.8, filterHz: 2400, density: 0.4 },
+  },
+};
+
 export const MUSIC_PRESETS = {
   ringhop: RINGHOP_MUSIC,
   beamBlend: BEAM_BLEND_MUSIC,
   mergeDock: MERGE_DOCK_MUSIC,
   ringKeep: RING_KEEP_MUSIC,
   pebbleColony: PEBBLE_COLONY_MUSIC,
+  blastChain: BLAST_CHAIN_MUSIC,
+  blockSpin: BLOCK_SPIN_MUSIC,
+  holdStill: HOLD_STILL_MUSIC,
+  tidalMerge: TIDAL_MERGE_MUSIC,
 } as const satisfies Record<string, MusicConfig>;
 
 export type MusicPresetName = keyof typeof MUSIC_PRESETS;

@@ -165,11 +165,11 @@ describe("generateBar", () => {
     expect(withDrums.has("drums")).toBe(true);
   });
 
-  it("has five distinct presets", () => {
+  it("has nine distinct presets", () => {
     const cfgs = Object.values(MUSIC_PRESETS);
-    expect(cfgs).toHaveLength(5);
-    expect(new Set(cfgs.map((c) => c.name)).size).toBe(5);
-    expect(new Set(cfgs.map((c) => `${c.mode}/${c.bpm}/${c.root}`)).size).toBe(5);
+    expect(cfgs).toHaveLength(9);
+    expect(new Set(cfgs.map((c) => c.name)).size).toBe(9);
+    expect(new Set(cfgs.map((c) => `${c.mode}/${c.bpm}/${c.root}`)).size).toBe(9);
     for (const c of cfgs) expect(c.volume ?? 0.2).toBeLessThanOrEqual(0.25);
   });
 });

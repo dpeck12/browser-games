@@ -1,7 +1,8 @@
-import { MuteButton, Particles, Scene, Shake, ease, type Game, type GameAudio, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { MusicPlayer, MuteButton, Particles, Scene, Shake, ease, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { SHAPES, SIZE, TRAY, fits, newGame, place, shapeSize, untilTurn, type GameState, type Grid, type PlaceResult, type Shape } from "./sim/board";
+import { SFX } from "./sfx";
 import { Button, style } from "./ui";
 
 /**
@@ -45,6 +46,8 @@ export class PlayScene extends Scene {
   private seenHint = false;
 
   private readonly mute: MuteButton;
+  private readonly music: MusicPlayer;
+  private readonly breaks: RunBreaks;
   private readonly shake = new Shake(14, 0, 2.2);
   private readonly particles = new Particles(400);
   private readonly world = new Container();
@@ -56,10 +59,10 @@ export class PlayScene extends Scene {
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly scoreText = new Text({ text: "0", style: style(84, { stroke: { color: "#000000", width: 6 } }) });
-  private readonly scoreLabel = new Text({ text: "score", style: style(26, { fill: "#cfd8ff" }) });
-  private readonly bestText = new Text({ text: "", style: style(28, { fill: "#cfd8ff" }) });
-  private readonly turnText = new Text({ text: "", style: style(28, { fill: "#ffe36b", align: "center", lineHeight: 36 }) });
-  private readonly notice = new Text({ text: "", style: style(28, { fill: "#ffe36b", align: "center" }) });
+  private readonly scoreLabel = new Text({ text: "score", style: style(30, { fill: "#cfd8ff" }) });
+  private readonly bestText = new Text({ text: "", style: style(30, { fill: "#cfd8ff" }) });
+  private readonly turnText = new Text({ text: "", style: style(30, { fill: "#ffe36b", align: "center", lineHeight: 36 }) });
+  private readonly notice = new Text({ text: "", style: style(30, { fill: "#ffe36b", align: "center" }) });
   private readonly title = new Text({ text: "", style: style(76, { fill: "#6bd4ff", stroke: { color: "#101a33", width: 8 } }) });
   private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
   private readonly playButton = new Button("Loading…", "#8ee36b", 340);
@@ -74,6 +77,8 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
+    this.music = new MusicPlayer(gameAudioHost(audio));
+    this.breaks = new RunBreaks(portal);
     this.best = game.storage.get<number>("best", 0);
     this.seenHint = game.storage.get<boolean>("seenHint", false);
     this.state = newGame(this.seed());
@@ -157,7 +162,7 @@ export class PlayScene extends Scene {
 
       case "over":
         if (tap && this.modeTime > 0.6) {
-          if (this.againButton.contains(p)) this.play();
+          if (this.againButton.contains(p)) void this.playAgain();
           else if (this.menuButton.contains(p)) this.toTitle();
         }
         break;
@@ -183,6 +188,7 @@ export class PlayScene extends Scene {
     this.mode = "title";
     this.modeTime = 0;
     this.portal.gameplayStop();
+    this.music.stop(1);
     this.drag = null;
     this.steps = [];
     this.hud.visible = false;
@@ -200,6 +206,13 @@ export class PlayScene extends Scene {
     this.layout();
   }
 
+  /** "Play again": every second run a commercial break comes first; after an ad the player taps Play for a fresh start. */
+  private async playAgain(): Promise<void> {
+    this.mode = "anim"; // input is ignored while the break runs
+    if (await this.breaks.beforeNextRun()) this.toTitle();
+    else this.play();
+  }
+
   private play(): void {
     this.state = newGame(this.seed());
     this.shownGrid = this.state.grid;
@@ -215,6 +228,7 @@ export class PlayScene extends Scene {
     this.world.visible = true;
     this.notice.text = this.seenHint ? "" : "Only full rows clear. The board turns after every 3 pieces.";
     this.portal.gameplayStart();
+    this.music.play("blockSpin");
     this.layout();
   }
 
@@ -227,7 +241,7 @@ export class PlayScene extends Scene {
       this.game.storage.set("seenHint", true);
       this.notice.text = "";
     }
-    this.audio.play("click");
+    this.audio.play(SFX.place);
     this.mode = "anim";
     this.queueSteps(res);
   }
@@ -248,7 +262,10 @@ export class PlayScene extends Scene {
       });
     }
     if (r.turned) {
-      at(0.2, () => this.audio.play("whoosh"));
+      at(0.2, () => {
+        this.audio.play(SFX.turn);
+        this.music.duck(0.5, 0.3, 0.6);
+      });
       for (let k = 1; k <= 12; k++) at(0.04, () => (this.turnAngle = (Math.PI / 2) * ease.inOutQuad(k / 12)));
       at(0.04, () => {
         this.turnAngle = 0;
@@ -286,7 +303,7 @@ export class PlayScene extends Scene {
 
   private flash(rows: number[]): void {
     this.flashRows = rows;
-    this.audio.play("coin");
+    this.audio.play(SFX.clear, { pitch: 1 + 0.12 * (rows.length - 1) });
   }
 
   private burstRows(rows: number[], grid: Grid): void {
@@ -302,12 +319,14 @@ export class PlayScene extends Scene {
 
   private gameOver(): void {
     this.portal.gameplayStop();
+    this.music.stop(1);
+    this.breaks.runEnded();
     if (this.state.score > this.best) {
       this.best = this.state.score;
       this.newBest = true;
       this.game.storage.set("best", this.best);
-      this.audio.play("win");
-    } else this.audio.play("lose");
+      this.audio.play(SFX.win);
+    } else this.audio.play(SFX.lose);
     this.mode = "over";
     this.modeTime = 0;
     this.title.text = "No room left";

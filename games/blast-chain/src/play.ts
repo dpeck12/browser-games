@@ -1,8 +1,9 @@
-import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { MusicPlayer, MuteButton, Particles, Scene, Shake, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyPuzzle, dayKey, emptyDaily, liveStreak, puzzleNumber, recordDaily, shareText, type DailySave } from "./daily";
 import { COLS, ROWS, cleared, generatePuzzle, newBoard, seeds, solve, spark, stars, type BoardState, type Puzzle } from "./sim/chain";
+import { SFX } from "./sfx";
 import { Button, style } from "./ui";
 
 /**
@@ -11,7 +12,7 @@ import { Button, style } from "./ui";
  * chain      the blast is running; taps are ignored until it ends
  * result     board cleared: stars, share
  */
-type Mode = "title" | "playing" | "chain" | "result";
+type Mode = "title" | "playing" | "chain" | "result" | "busy";
 
 const CELL = 88;
 const WAVE_DELAY = 0.17;
@@ -45,6 +46,8 @@ export class PlayScene extends Scene {
   private tapConsumed = false;
 
   private readonly mute: MuteButton;
+  private readonly music: MusicPlayer;
+  private readonly breaks: RunBreaks;
   private readonly shake = new Shake(14, 0, 2.5);
   private readonly particles = new Particles(300);
   private readonly world = new Container();
@@ -75,6 +78,8 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
+    this.music = new MusicPlayer(gameAudioHost(audio));
+    this.breaks = new RunBreaks(portal);
     this.daily = this.loadDaily();
     this.puzzle = dailyPuzzle(this.today);
     this.board = newBoard(this.puzzle);
@@ -127,8 +132,8 @@ export class PlayScene extends Scene {
 
     switch (this.mode) {
       case "title":
-        if (tap && this.sdkReady && this.dailyButton.contains(p)) this.startPuzzle(true);
-        else if (tap && this.practiceButton.contains(p)) this.startPuzzle(false);
+        if (tap && this.sdkReady && this.dailyButton.contains(p)) void this.startPuzzle(true);
+        else if (tap && this.practiceButton.contains(p)) void this.startPuzzle(false);
         break;
 
       case "playing": {
@@ -148,7 +153,7 @@ export class PlayScene extends Scene {
       case "result":
         if (!tap || this.modeTime < 0.5) break;
         if (this.shareButton.contains(p) && this.isDaily) void this.share();
-        else if (this.againButton.contains(p)) this.reset();
+        else if (this.againButton.contains(p)) void this.retry();
         else if (this.menuButton2.contains(p)) this.toTitle();
         break;
     }
@@ -175,6 +180,7 @@ export class PlayScene extends Scene {
     this.modeTime = 0;
     this.today = dayKey(new Date());
     this.portal.gameplayStop();
+    this.music.stop(1);
     this.hud.visible = false;
     this.world.visible = false;
     this.overlay.visible = true;
@@ -202,7 +208,16 @@ export class PlayScene extends Scene {
     for (const b of [this.shareButton, this.againButton, this.menuButton2]) b.root.visible = false;
   }
 
-  private startPuzzle(daily: boolean): void {
+  /** Every second cleared puzzle, the next start is preceded by a commercial break. The tap already happened, so play continues straight after it. */
+  private async retry(): Promise<void> {
+    this.mode = "busy";
+    await this.breaks.beforeNextRun();
+    this.reset();
+  }
+
+  private async startPuzzle(daily: boolean): Promise<void> {
+    this.mode = "busy";
+    await this.breaks.beforeNextRun();
     this.isDaily = daily;
     this.today = dayKey(new Date());
     this.puzzle = daily ? dailyPuzzle(this.today) : generatePuzzle((Math.random() * 1e9) >>> 0, Math.floor(Math.random() * 7));
@@ -224,6 +239,7 @@ export class PlayScene extends Scene {
     this.say(FIRST_HINT);
     this.noticeUntil = Infinity;
     this.portal.gameplayStart();
+    if (!this.music.playing) this.music.play("blastChain");
     this.layout();
   }
 
@@ -233,7 +249,7 @@ export class PlayScene extends Scene {
     const waves = spark(this.board, x, y);
     this.flash.set(y * COLS + x, this.time);
     if (!hadBombsNearby) {
-      this.audio.play("click");
+      this.audio.play(SFX.dud);
       this.say("Nothing touching that square");
       return;
     }
@@ -254,7 +270,7 @@ export class PlayScene extends Scene {
         this.rings.push({ x: c.x, y: c.y, r: b.r, at: this.time });
         this.particles.burst(c.x, c.y, { count: 14 + b.r * 6, colors: [RADIUS_COLOURS[b.r - 1]!, 0xffffff, 0xffe36b], speed: [120, 380], size: [3, 8], life: [0.3, 0.8], gravity: 300 });
       }
-      this.audio.play(w.index === 0 ? "explode" : "hit");
+      this.audio.play(w.index === 0 ? SFX.boom : SFX.chain, { pitch: 1 + Math.min(0.6, w.index * 0.08) });
       this.shake.add(Math.min(0.9, 0.18 + w.wave.length * 0.12));
       w.at = Infinity;
     }
@@ -269,7 +285,9 @@ export class PlayScene extends Scene {
 
   private onCleared(): void {
     this.portal.gameplayStop();
-    this.audio.play("win");
+    this.audio.play(SFX.win);
+    this.music.duck(0.4, 0.8, 1.2);
+    this.breaks.runEnded();
     this.shake.add(0.6);
     const par = this.puzzle.par;
     const sparks = this.board.sparks;

@@ -1,9 +1,10 @@
-import { MuteButton, Particles, Scene, Shake, type Game, type GameAudio, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { MusicPlayer, MuteButton, Particles, Scene, Shake, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { toMetres, toPixels } from "@bg/physics";
 import { JAR_H, JAR_W, LINE_Y, LOSE_TIME, NAMES, RADII, STEP, TIDE_MAX, TIERS, canDrop, clampDropX, drop, floorY, newJar, step, DROP_Y, type Jar } from "./sim/jar";
 import { aimBot } from "./sim/bots";
+import { SFX, mergePitch } from "./sfx";
 import { Button, style } from "./ui";
 
 /**
@@ -11,7 +12,7 @@ import { Button, style } from "./ui";
  * playing   drag to aim, let go to drop
  * over      score screen
  */
-type Mode = "title" | "playing" | "over";
+type Mode = "title" | "playing" | "over" | "busy";
 
 const COLOURS = [0xffd6a5, 0xffadad, 0xfdffb6, 0xcaffbf, 0x9bf6ff, 0xa0c4ff, 0xbdb2ff, 0xffc6ff, 0xff9f68, 0xfff275];
 const JAR_TOP = 56;
@@ -31,6 +32,8 @@ export class PlayScene extends Scene {
   private tapConsumed = false;
 
   private readonly mute: MuteButton;
+  private readonly music: MusicPlayer;
+  private readonly breaks: RunBreaks;
   private readonly shake = new Shake(10, 0, 2.5);
   private readonly particles = new Particles(400);
   private readonly world = new Container();
@@ -62,6 +65,8 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
+    this.music = new MusicPlayer(gameAudioHost(audio));
+    this.breaks = new RunBreaks(portal);
     this.best = game.storage.get<number>("best", 0);
     this.jar = newJar(this.seed());
     this.build();
@@ -116,7 +121,7 @@ export class PlayScene extends Scene {
 
       case "over":
         if (tap && this.modeTime > 0.7) {
-          if (this.againButton.contains(p)) this.play();
+          if (this.againButton.contains(p)) void this.playAgain();
           else if (this.menuButton.contains(p)) this.toTitle();
         }
         break;
@@ -143,7 +148,7 @@ export class PlayScene extends Scene {
     const released = (input.released && this.aiming) || input.wasPressed("Space") || input.wasPressed("Enter") || input.wasPressed("ArrowDown");
     if (this.bot && canDrop(j)) this.aimX = aimBot(j) ?? this.aimX;
     if (released || (this.bot && canDrop(j))) {
-      if (drop(j, this.aimX)) this.audio.play("click");
+      if (drop(j, this.aimX)) this.audio.play(SFX.drop);
       this.aiming = false;
     }
 
@@ -154,6 +159,8 @@ export class PlayScene extends Scene {
       step(j);
     }
     this.handleEvents();
+    // The music swells as the tide rises (checked twice a second, not every frame).
+    if (Math.floor(this.time * 2) !== Math.floor((this.time - dt) * 2)) this.music.setEnergy(0.3 + 0.6 * Math.min(1, j.tide / TIDE_MAX), 2);
     if (j.over) this.endRun();
   }
 
@@ -164,17 +171,18 @@ export class PlayScene extends Scene {
     for (const m of j.merged) {
       const x = this.jarX() + toPixels(m.x);
       const y = JAR_TOP + toPixels(m.y);
+      if (m.tier < TIERS - 1) this.audio.play(SFX.merge, { pitch: mergePitch(m.tier) });
       this.particles.burst(x, y, { count: 10 + m.tier * 4, colors: [COLOURS[m.tier]!, 0xffffff], speed: [80, 300], size: [3, 8], life: [0.3, 0.8], gravity: 300 });
     }
     j.merged.length = 0;
     for (const e of j.events) {
       if (e === "merge") {
-        this.audio.play("coin");
         this.shake.add(0.08 + j.combo * 0.05);
       } else if (e === "big") {
-        this.audio.play("win");
+        this.audio.play(SFX.big);
+        this.music.duck();
         this.shake.add(0.8);
-      } else if (e === "over") this.audio.play("lose");
+      } else if (e === "over") this.audio.play(SFX.over);
     }
     j.events.length = 0;
   }
@@ -189,6 +197,7 @@ export class PlayScene extends Scene {
     this.mode = "title";
     this.modeTime = 0;
     this.portal.gameplayStop();
+    this.music.stop(1);
     this.world.visible = false;
     this.hud.visible = false;
     this.overlay.visible = true;
@@ -206,6 +215,13 @@ export class PlayScene extends Scene {
     this.layout();
   }
 
+  /** "Play again": every second run a commercial break comes first; after an ad the player taps Play for a fresh start. */
+  private async playAgain(): Promise<void> {
+    this.mode = "busy";
+    if (await this.breaks.beforeNextRun()) this.toTitle();
+    else this.play();
+  }
+
   private play(): void {
     this.jar = newJar(this.seed());
     this.acc = 0;
@@ -219,10 +235,13 @@ export class PlayScene extends Scene {
     this.hud.visible = true;
     this.legal.visible = false;
     this.portal.gameplayStart();
+    this.music.play("tidalMerge");
   }
 
   private endRun(): void {
     this.portal.gameplayStop();
+    this.music.stop(1);
+    this.breaks.runEnded();
     const j = this.jar;
     if (j.score > this.best) {
       this.best = j.score;
