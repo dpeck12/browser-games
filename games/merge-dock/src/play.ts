@@ -1,4 +1,4 @@
-import { Button as CoreButton, EndPanel, FixedStep, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, itchLinks, openLink, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button as CoreButton, EndPanel, FixedStep, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, itchLinks, openLink, type ButtonKind, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
@@ -325,7 +325,6 @@ export class PlayScene extends Scene {
     if (inShipZone(p.x, p.y)) {
       done = deliver(s, from);
       if (done) {
-        this.sfx("ship", "coin", 0.6);
         if (this.teachDeliver) {
           this.teachDeliver = false;
           this.hint.visible = false;
@@ -343,10 +342,9 @@ export class PlayScene extends Scene {
           this.hint.text = "Drag cargo a ship wants onto the ship to fill its order";
           this.hint.visible = true;
         }
-        this.sfx("merge", "coin", 0.6);
       } else if (move(s, from, target)) {
         done = true;
-        this.sfx("move", "click", 0.5);
+        this.sound.play("move");
       }
     }
     if (!done) view.snapBack(from, p.x, p.y);
@@ -457,14 +455,9 @@ export class PlayScene extends Scene {
     this.portal.gameplayStart();
   }
 
-  /** Kenney Interface Sounds (CC0) with the synth sound as fallback if the file didn't load. */
-  private sfx(name: string, fallback: SoundName, volume: number): void {
-    if (!this.audio.playSample(name, volume)) this.audio.play(fallback);
-  }
-
   private endDay(): void {
     this.cancelDrag();
-    this.sfx("day", "win", 0.7);
+    this.sound.play("day");
     this.portal.gameplayStop();
     const day = DAYS[this.dayIndex]!;
     const s = this.state;
@@ -747,8 +740,8 @@ export class PlayScene extends Scene {
     const id = UPGRADES[i]!.id;
     if (buyUpgrade(this.progress, id)) {
       saveProgress(this.game.storage, this.progress);
-      this.sfx("merge", "coin", 0.7);
-    } else if (!isMaxed(this.progress, id)) this.audio.play("lose");
+      this.sound.play("pop");
+    } else if (!isMaxed(this.progress, id)) this.sound.play("sad", 0.4);
     this.refreshShop();
   }
 

@@ -1,21 +1,32 @@
-import { MUSIC_PRESETS, SOUNDS, type GameAudio } from "@bg/core";
+import type { GameAudio } from "@bg/core";
 import { describe, expect, it, vi } from "vitest";
-import { DockSound, SFX, TIDE_EVERY, mergePop } from "./sound";
+import { DockSound, LEVELS, SAMPLE_FILES, loadDockSamples, mergeRate } from "./sound";
 
-function fakeAudio() {
-  const play = vi.fn();
-  return { audio: { play } as unknown as GameAudio, play };
+function fakeAudio(loopHandle: { stop: ReturnType<typeof vi.fn> } | null = { stop: vi.fn() }) {
+  const playSample = vi.fn(() => true);
+  const playSampleLoop = vi.fn(() => loopHandle);
+  const loadSample = vi.fn(async () => undefined);
+  return { audio: { playSample, playSampleLoop, loadSample } as unknown as GameAudio, playSample, playSampleLoop, loadSample, loopHandle };
 }
 
-describe("Merge Dock sound (#144)", () => {
-  it("the merge pop climbs with the crate tier", () => {
-    const pitches = [1, 2, 3, 4, 5, 6].map((t) => mergePop(t).from);
-    for (let i = 1; i < pitches.length; i++) expect(pitches[i]!).toBeGreaterThan(pitches[i - 1]!);
-    expect(mergePop(99).from).toBe(mergePop(8).from);
+describe("Merge Dock sound: recorded files only (Playgama 3.3.1 and 3.3.2)", () => {
+  it("loads every file through GameAudio with a relative URL", () => {
+    const { audio, loadSample } = fakeAudio();
+    loadDockSamples(audio);
+    expect(loadSample.mock.calls.map((c) => String((c as unknown[])[0])).sort()).toEqual(Object.keys(SAMPLE_FILES).sort());
+    for (const url of Object.values(SAMPLE_FILES)) expect(url).toMatch(/^\.\/(sfx|music)\/[a-z]+\.ogg$/);
   });
 
-  it("every cue plays one sound through GameAudio (so mute and ad breaks cover it)", () => {
-    const { audio, play } = fakeAudio();
+  it("the merge pop climbs with the crate tier", () => {
+    const rates = [1, 2, 3, 4, 5, 6].map(mergeRate);
+    for (let i = 1; i < rates.length; i++) expect(rates[i]!).toBeGreaterThan(rates[i - 1]!);
+    expect(mergeRate(99)).toBe(mergeRate(8));
+    expect(mergeRate(1)).toBeGreaterThan(0.85);
+    expect(mergeRate(8)).toBeLessThan(1.4);
+  });
+
+  it("every cue plays one recorded sample through GameAudio (so mute and ad breaks cover it)", () => {
+    const { audio, playSample } = fakeAudio();
     const s = new DockSound(audio);
     s.cue({ kind: "merge", tier: 3 });
     s.cue({ kind: "deliver" });
@@ -23,37 +34,52 @@ describe("Merge Dock sound (#144)", () => {
     s.cue({ kind: "sail", happy: true });
     s.cue({ kind: "sail", happy: false });
     s.cue({ kind: "lost" });
-    expect(play.mock.calls.map((c) => c[0])).toEqual([mergePop(3), SFX.thunk, SFX.horn, SFX.happy, SFX.sad, SFX.lost]);
+    expect(playSample.mock.calls as unknown[]).toEqual([
+      ["pop", LEVELS.pop, mergeRate(3)],
+      ["thunk", LEVELS.thunk, 1],
+      ["horn", LEVELS.horn, 1],
+      ["happy", LEVELS.happy, 1],
+      ["sad", LEVELS.sad, 1],
+      ["lost", LEVELS.lost, 1],
+    ]);
   });
 
-  it("the tide swells every few seconds while a day is played, and never on other screens", () => {
-    const { audio, play } = fakeAudio();
+  it("music loops only while a day is played, and stops on other screens", () => {
+    const { audio, playSample, playSampleLoop, loopHandle } = fakeAudio();
     const s = new DockSound(audio);
     for (let i = 0; i < 600; i++) s.update(0.1, "title");
     for (let i = 0; i < 600; i++) s.update(0.1, "paused");
-    expect(play).not.toHaveBeenCalled();
-    // The music is not exercised here (it needs a real audio context); only the tide is counted.
-    const swells = () => play.mock.calls.filter((c) => c[0] === SFX.tide).length;
-    try {
-      for (let i = 0; i < 300; i++) s.update(0.1, "playing");
-    } catch {
-      /* the music player needs Web Audio; ignore it in this environment */
-    }
-    expect(swells()).toBeGreaterThanOrEqual(Math.floor(30 / TIDE_EVERY) - 1);
+    expect(playSample).not.toHaveBeenCalled();
+    expect(playSampleLoop).not.toHaveBeenCalled();
+    for (let i = 0; i < 300; i++) s.update(0.1, "playing");
+    expect(playSampleLoop).toHaveBeenCalledOnce();
+    expect((playSampleLoop.mock.calls[0] as unknown[])[0]).toBe("music");
+    expect(playSample).not.toHaveBeenCalled();
+    s.update(0.1, "paused");
+    expect(loopHandle!.stop).toHaveBeenCalledOnce();
+    // Back to play: a new loop starts.
+    s.update(0.1, "playing");
+    expect(playSampleLoop).toHaveBeenCalledTimes(2);
   });
 
-  it("levels match Ringhop: same music bed volume, and no cue louder than the core fallback sounds", () => {
-    expect(MUSIC_PRESETS.mergeDock.volume).toBe(MUSIC_PRESETS.ringhop.volume);
-    const loudestCore = Math.max(...Object.values(SOUNDS).map((x) => x.volume ?? 1));
-    for (const [name, spec] of Object.entries(SFX)) expect(spec.volume, name).toBeLessThanOrEqual(loudestCore);
-    expect(mergePop(8).volume).toBeLessThanOrEqual(loudestCore);
-    // The tide is background: much quieter than any event cue.
-    expect(SFX.tide.volume).toBeLessThan(SFX.thunk.volume / 3);
+  it("keeps trying to start the music until audio is unlocked and the file has decoded", () => {
+    const { audio, playSampleLoop } = fakeAudio(null);
+    const s = new DockSound(audio);
+    for (let i = 0; i < 5; i++) s.update(0.1, "playing");
+    expect(playSampleLoop).toHaveBeenCalledTimes(5);
   });
 
-  it("no source file has a TODO(sound) left", () => {
+  it("the mix keeps the music well under the cues", () => {
+    for (const [name, level] of Object.entries(LEVELS)) expect(level, name).toBeLessThanOrEqual(1);
+    expect(LEVELS.music).toBeLessThan(LEVELS.thunk / 2);
+  });
+
+  it("no source file synthesises sound or uses the procedural music player", () => {
     const files = import.meta.glob("./*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     expect(Object.keys(files).length).toBeGreaterThan(5);
-    for (const [name, text] of Object.entries(files)) if (!name.endsWith(".test.ts")) expect(text, name).not.toContain("TODO(sound)");
+    for (const [name, text] of Object.entries(files)) {
+      if (name.endsWith(".test.ts")) continue;
+      expect(text, name).not.toMatch(/createOscillator|MusicPlayer|audio\.play\(|SoundSpec|TODO\(sound\)/);
+    }
   });
 });

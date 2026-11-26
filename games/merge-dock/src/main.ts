@@ -1,6 +1,7 @@
 import { Game, GameAudio, attachPlaytest, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
+import { loadDockSamples } from "./sound";
 import { theme } from "./theme";
 
 // Merge Dock. Plan: docs/games/merge-dock.md
@@ -31,11 +32,8 @@ const game = new Game({ id: "merge-dock", parent, background: theme.colors.bg, o
   }
 }
 const audio = new GameAudio(game.storage);
-// Kenney Interface Sounds (CC0). Synth sounds are the fallback if a file fails to load.
-void audio.loadSample("move", "./sfx/move.ogg");
-void audio.loadSample("merge", "./sfx/merge.ogg");
-void audio.loadSample("ship", "./sfx/ship.ogg");
-void audio.loadSample("day", "./sfx/day.ogg");
+// Recorded CC0 files only (public/CREDITS.md); nothing is synthesised, so a file that fails to load is silent.
+loadDockSamples(audio);
 const portal = createPortal({
   onAdStart: () => {
     game.paused = true;

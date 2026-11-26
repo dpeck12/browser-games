@@ -175,18 +175,51 @@ export class GameAudio {
   }
 
   /** Play a loaded sample through the same mute and ad rules. Returns false if it isn't loaded. */
-  playSample(name: string, volume = 1): boolean {
+  playSample(name: string, volume = 1, rate = 1): boolean {
     const ctx = this.ctx;
     const buffer = this.samples.get(name);
     if (!ctx || !this.master || !buffer) return false;
     if (this.silent) return true;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
+    if (rate !== 1) src.playbackRate.value = rate;
     const g = ctx.createGain();
     g.gain.value = volume;
     src.connect(g).connect(this.master);
     src.start();
     return true;
+  }
+
+  /**
+   * Loop a loaded sample (background music) through the same mute, ad and hidden-tab rules as every other
+   * sound (they all pass through the master gain). Returns null if the sample isn't loaded or audio isn't
+   * unlocked yet, so the caller can try again later. `stop` fades out, then ends the source.
+   */
+  playSampleLoop(name: string, volume = 1, fadeIn = 1.5): { stop(fadeOut?: number): void } | null {
+    const ctx = this.ctx;
+    const buffer = this.samples.get(name);
+    if (!ctx || !this.master || !buffer) return null;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const g = ctx.createGain();
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(Math.max(volume, 0.0002), t + Math.max(fadeIn, 0.01));
+    src.connect(g).connect(this.master);
+    src.start();
+    let stopped = false;
+    return {
+      stop: (fadeOut = 1) => {
+        if (stopped) return;
+        stopped = true;
+        const now = ctx.currentTime;
+        g.gain.cancelScheduledValues(now);
+        g.gain.setValueAtTime(Math.max(g.gain.value, 0.0002), now);
+        g.gain.linearRampToValueAtTime(0.0001, now + Math.max(fadeOut, 0.01));
+        src.stop(now + Math.max(fadeOut, 0.01) + 0.05);
+      },
+    };
   }
 
   private async decodeSample(name: string, bytes: ArrayBuffer): Promise<void> {
