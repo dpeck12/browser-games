@@ -1,5 +1,5 @@
 import { CommandBuffer } from "./cmd-buffer";
-import { Button, EndPanel, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { afterBreak, tipsDone } from "./flow";
@@ -91,6 +91,8 @@ export class PlayScene extends Scene {
   private readonly hopArrow = new Graphics();
 
   private readonly overlay = new Container();
+  /** Background music: the shared `ringhop` preset, on while a run is being flown. */
+  private readonly music: MusicBed;
   /** Game-over extras: progress towards the next hangar item, and (itch only) Rate and More games links. */
   private readonly end = new EndPanel(theme);
   private readonly overlayDim = new Graphics();
@@ -131,6 +133,7 @@ export class PlayScene extends Scene {
     private readonly autopilot?: (s: OrbitState) => Command,
   ) {
     super(game);
+    this.music = MusicBed.forAudio(audio, "ringhop");
     this.progress = loadProgress(game.storage);
     this.state = initialState(this.nextSeed(), rulesFor(this.progress));
     this.view = new WorldView(game.viewWidth, game.designHeight);
@@ -168,6 +171,7 @@ export class PlayScene extends Scene {
   }
 
   update(dt: number): void {
+    this.music.update(this.mode === "playing");
     this.time += dt;
     this.modeTime += dt;
     const input = this.game.input;

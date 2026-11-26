@@ -1,4 +1,4 @@
-import { Button, EndPanel, MuteButton, Particles, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, EndPanel, MusicBed, MuteButton, Particles, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
@@ -133,6 +133,8 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   /** Ghost-hand demo of the first tap on the rock; shown once per device. */
   private readonly teach: TeachOverlay;
+  /** Background music: the shared `pebbleColony` preset, on while playing and on the upgrades screen. */
+  private readonly music: MusicBed;
   /** Launch-screen extras: metal towards the next upgrade, and (itch only) Rate and More games links. */
   private readonly end: EndPanel;
 
@@ -199,6 +201,7 @@ export class PlayScene extends Scene {
       if (gained > 0 && seconds >= WELCOME_MIN_S) this.away = { seconds, gained };
     }
     this.mute = new MuteButton(audio, BUTTON);
+    this.music = MusicBed.forAudio(audio, "pebbleColony");
     this.end = new EndPanel(theme);
     this.teach = new TeachOverlay(game.storage, "first-mine", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
     this.buttonA.place(this.rectA.x + this.rectA.w / 2, this.rectA.y + this.rectA.h / 2);
@@ -250,6 +253,7 @@ export class PlayScene extends Scene {
   }
 
   update(dt: number): void {
+    this.music.update(this.mode === "playing" || this.mode === "upgrades");
     this.time += dt;
     const input = this.game.input;
     if (this.game.blocked && this.mode === "playing") this.pause();

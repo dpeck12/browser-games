@@ -1,4 +1,4 @@
-import { Button, EndPanel, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, itchLinks, openLink, themeCase, type EndGoal, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, itchLinks, openLink, themeCase, type ButtonKind, type EndGoal, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
@@ -174,6 +174,8 @@ export class PlayScene extends Scene {
   private readonly buildBtns: PickBtn[];
   /** Ghost-hand demo of the first build (tap a slot, tap a tower); shown once per device. */
   private readonly teach: TeachOverlay;
+  /** Background music: the shared `ringKeep` preset, on while a map is being played (build and wave phases). */
+  private readonly music: MusicBed;
   /** End-screen extras: progress towards the next goal, and (itch only) Rate and More games links. */
   private readonly end: EndPanel;
 
@@ -200,6 +202,7 @@ export class PlayScene extends Scene {
     super(game);
     this.progress = loadProgress(game.storage);
     this.muteButton = new MuteButton(audio, TAP);
+    this.music = MusicBed.forAudio(audio, "ringKeep");
     this.end = new EndPanel(theme);
     this.teach = new TeachOverlay(game.storage, "first-build", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
     // Players who built a tower before this overlay existed have already been taught.
@@ -239,6 +242,7 @@ export class PlayScene extends Scene {
   }
 
   update(dt: number): void {
+    this.music.update(this.mode === "build" || this.mode === "wave");
     this.time += dt;
     this.modeTime += dt;
     const input = this.game.input;
