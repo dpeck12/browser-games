@@ -36,7 +36,7 @@ describe("Ring Keep difficulty ramp (#146)", () => {
   }
 
   it("a novice (looks twice a second, turns at half speed, no upgrades) clears the 5-wave quick run untouched, then starts to leak", () => {
-    for (const [name, map] of CASES.slice(0, 2) as [string, MapDef][]) {
+    for (const [name, map] of CASES.slice(0, 2)) {
       const p = waveProfile(map, 12, "novice");
       expect(p.keepLost.slice(0, 5).every((k) => k === 0), `${name} novice ${p.keepLost.join(",")}`).toBe(true);
       expect(p.won, `${name} novice should not breeze it`).toBe(false);
@@ -46,7 +46,7 @@ describe("Ring Keep difficulty ramp (#146)", () => {
   });
 
   it("an expert (the bot) wins both authored maps with keep to spare", () => {
-    for (const [name, map] of CASES.slice(0, 2) as [string, MapDef][]) {
+    for (const [name, map] of CASES.slice(0, 2)) {
       const p = waveProfile(map, 12, "expert");
       expect(p.won, name).toBe(true);
       const left = TUNING.keepHp - p.keepLost.reduce((a, b) => a + b, 0);
