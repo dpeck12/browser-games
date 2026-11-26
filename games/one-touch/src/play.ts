@@ -6,6 +6,8 @@ import {
   drawPanel,
   FixedStep,
   GameAudio,
+  MusicBed,
+  MuteButton,
   objectRadius,
   Particles,
   Scene,
@@ -14,7 +16,7 @@ import {
   type Game,
   type TapTarget,
 } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { LEVELS } from "./levels";
 import { loadProgress, recordAttempt, recordCrash, recordFinish, saveProgress, type Progress } from "./progress";
@@ -53,6 +55,8 @@ export class PlayScene extends Scene {
   private crashTimer = 0;
   /** True if the current press started on a button, so it doesn't fly the kite. */
   private pressOnButton = false;
+  /** True if the current press started on the pause button (a mute press sets only pressOnButton). */
+  private pressOnPause = false;
   private readonly analytics = new Analytics("gust", import.meta.env.DEV ? [consoleSink] : [], this.game.storage);
   private readonly shake = new Shake();
   private readonly particles = new Particles();
@@ -65,6 +69,11 @@ export class PlayScene extends Scene {
   private readonly pauseButton = new Graphics();
   private readonly hint = new Text({ text: "", style: body(34, { stroke: { color: C.bg, width: 6 } }) });
   private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
+  private readonly mute: MuteButton;
+  /** Background music: the shared "gust" preset, on only while the kite is flying. */
+  private readonly music: MusicBed;
+  /** Ad pacing: a level clear counts as a run; a break at most before every second one, never from pause. */
+  private readonly breaks: RunBreaks;
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly overlayPanel = new Graphics();
@@ -92,11 +101,14 @@ export class PlayScene extends Scene {
     private readonly autopilot?: (level: Level) => boolean[],
   ) {
     super(game);
+    this.mute = new MuteButton(audio, 88);
+    this.music = MusicBed.forAudio(audio, "gust");
+    this.breaks = new RunBreaks(portal);
     this.progress = loadProgress(game.storage);
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
     this.view = new WorldView(game.viewWidth, game.designHeight);
     this.buildHud();
-    this.root.addChild(this.view.root, this.particles.root, this.hud, this.overlay);
+    this.root.addChild(this.view.root, this.particles.root, this.hud, this.overlay, this.mute.root);
   }
 
   override enter(): void {
@@ -114,13 +126,22 @@ export class PlayScene extends Scene {
     this.shake.update(dt);
     this.shake.apply(this.view.root);
     this.particles.update(dt);
-    if (input.wasPressed("KeyM")) this.audio.toggleMute();
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
     // Phone turned upright mid-flight: pause rather than let the kite crash.
     if (this.game.blocked && this.mode === "flying") this.pause();
 
-    if (input.pressed) this.pressOnButton = this.pointerOnPauseButton();
+    if (input.pressed) {
+      // Only a pointer press can land on a button; a key press leaves the (stale) pointer position alone.
+      const onMute = input.pointerPressed && this.mute.contains(this.game.toDesign(input.pointer.x, input.pointer.y));
+      this.pressOnPause = input.pointerPressed && !onMute && this.pointerOnPauseButton();
+      this.pressOnButton = onMute || this.pressOnPause;
+      if (onMute) this.mute.toggle();
+    }
     const pausePressed =
-      input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnButton);
+      input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
     const tap = input.pressed && !this.pressOnButton;
     const holding = input.held && !this.pressOnButton;
 
@@ -154,7 +175,7 @@ export class PlayScene extends Scene {
         break;
 
       case "paused":
-        if (tap || pausePressed) void this.resumeFromPause();
+        if (tap || pausePressed) this.resumeFromPause();
         break;
 
       case "resuming":
@@ -169,6 +190,9 @@ export class PlayScene extends Scene {
       case "busy":
         break;
     }
+
+    // Music only while actually flying: off on ready, crash, complete, pause, resume-wait and ads.
+    this.music.update(this.mode === "flying");
 
     const bob = this.mode === "ready" ? Math.sin(this.time * 3) * 6 : 0;
     this.view.draw(this.level, this.state, this.time, this.mode === "crashed", bob);
@@ -233,6 +257,7 @@ export class PlayScene extends Scene {
 
   private onFinish(): void {
     this.portal.gameplayStop();
+    this.breaks.runEnded();
     this.analytics.levelComplete(this.level.id, { attempt: this.progress.attempts[this.level.id] ?? 1 });
     this.audio.play("win");
     this.shake.add(0.25);
@@ -262,8 +287,8 @@ export class PlayScene extends Scene {
 
   private async continueToNext(): Promise<void> {
     this.mode = "busy";
-    // Natural break between levels: the right place for an ad.
-    await this.portal.commercialBreak();
+    // Natural break between levels; RunBreaks lets one through at most every second clear.
+    await this.breaks.beforeNextRun();
     const next = this.levelIndex + 1 >= LEVELS.length ? 0 : this.levelIndex + 1;
     this.loadLevel(next);
   }
@@ -275,11 +300,9 @@ export class PlayScene extends Scene {
     this.showOverlay("Paused", this.level.name, "Tap to resume");
   }
 
-  private async resumeFromPause(): Promise<void> {
-    this.mode = "busy";
+  private resumeFromPause(): void {
+    // No ad here: resuming a pause is not a natural break.
     this.overlay.visible = false;
-    // Poki: commercialBreak when leaving a pause and heading back into play.
-    await this.portal.commercialBreak();
     this.mode = "resuming";
     this.hint.text = "Hold to continue";
     this.hint.visible = true;
@@ -293,6 +316,7 @@ export class PlayScene extends Scene {
     this.percentText.anchor.set(1, 0);
     this.hint.anchor.set(0.5);
     this.hud.addChild(this.progressBar, this.levelText, this.attemptText, this.percentText, this.pauseButton, this.hint);
+    // The mute button is a root child (after the overlay), so it stays visible and tappable on every screen.
 
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayPrompt);
@@ -313,7 +337,8 @@ export class PlayScene extends Scene {
       .roundRect(b.x + 28, b.y + 22, 12, 44, 6)
       .roundRect(b.x + 48, b.y + 22, 12, 44, 6)
       .fill(C.text);
-    this.percentText.position.set(b.x - 20, 24);
+    this.mute.place(b.x - 100, b.y);
+    this.percentText.position.set(b.x - 120, 24);
     this.hint.position.set(w / 2, h * 0.82);
 
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: C.overlay, alpha: 0.75 });
@@ -353,7 +378,8 @@ export class PlayScene extends Scene {
   }
 
   override tapTargets(): TapTarget[] {
-    return this.mode === "paused" || this.mode === "busy" ? [] : [{ ...this.pauseRect, label: "pause" }];
+    const mute = { x: this.pauseRect.x - 100, y: this.pauseRect.y, w: 88, h: 88, label: "mute" };
+    return this.mode === "paused" || this.mode === "busy" ? [mute] : [{ ...this.pauseRect, label: "pause" }, mute];
   }
 
   private pointerOnPauseButton(): boolean {
