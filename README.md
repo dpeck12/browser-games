@@ -60,7 +60,7 @@ npm test                   # vitest, every package and game (about 50 s)
 npm run build              # production build of every game into games/<folder>/dist
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm ci`, `typecheck`, `test`, `build` and a check that no portal build carries the test hook, on every push. [display-tests.yml](.github/workflows/display-tests.yml) runs the display tests when game or test code changes on main. Run typecheck, test and build locally before you push.
+There is no CI: the GitHub Actions workflows were removed on 26 Nov 2026 to stay within the free minutes. Run these locally before you push or release: `npm run typecheck`, `npm test`, `npm run build`, `node scripts/check-portal-bundles.mjs`, `node scripts/design/check-portfolio.mjs`, `node scripts/design/check-source.mjs`, `npm run perf:bundle -- --fail` and `npm run test:display`.
 
 Display tests ([docs/display-testing.md](docs/display-testing.md)) open every built game in a real browser at phone, tablet, desktop and portal-iframe sizes and check layout, tap targets, rotation and load time:
 

@@ -6,7 +6,7 @@ Everything is drawn from shapes in code (Pixi `Graphics`, or CSS for Wobble Whee
 
 ## Colour
 
-1. Every colour comes from the theme: `colors.*`, `materials.*` (through `materialOf`), `entities`, or a `darken`, `mix` or `withAlpha` of those. No raw hex (CI blocks it: `scripts/design/check-source.mjs`).
+1. Every colour comes from the theme: `colors.*`, `materials.*` (through `materialOf`), `entities`, or a `darken`, `mix` or `withAlpha` of those. No raw hex (`node scripts/design/check-source.mjs` fails on it; run it locally).
 2. A character or object uses **at most three fills plus its outline**: a body colour, one accent, and one detail (eyes, window, wheel hub). The body is one of the game's four `entities`, so it stays separate from the other objects.
 3. **Enemies, hazards and rewards are told apart by hue first, shape second.** Two things the player must not confuse may not both be blue or both be warm. Check the two nearest colours with `distance` (0.07 minimum, the portfolio rule).
 4. The player and the things that help the player sit on the lightest part of the palette; things that hurt are the most saturated or use `colors.danger`.

@@ -4,7 +4,7 @@ Ticket: [#102](https://github.com/dpeck12/browser-games/issues/102). Evidence: [
 
 **Decisions made (Dan, 25 Nov 2026):** each game gets its **own look**, generated from shared rules. **AI and agents create the art using tools**, so every rule below has to be something an agent can follow and a script can check.
 
-**Status (26 Nov 2026):** complete for the 20 games. Colour roles and derivation (sections 1 to 3), typography and shape language (3c, 3d), checks (4 and the CI section), the themed UI in `@bg/core` (`Button`, `drawPanel`, text styles, and the pixi-free `@bg/core/theme-helpers`), art rules for characters and scenery ([art-rules.md](art-rules.md)) and the new-game design brief ([new-game-checklist.md](new-game-checklist.md)) all exist. What is left is in section 6.
+**Status (26 Nov 2026):** complete for the 20 games. Colour roles and derivation (sections 1 to 3), typography and shape language (3c, 3d), checks (4 and the checks section), the themed UI in `@bg/core` (`Button`, `drawPanel`, text styles, and the pixi-free `@bg/core/theme-helpers`), art rules for characters and scenery ([art-rules.md](art-rules.md)) and the new-game design brief ([new-game-checklist.md](new-game-checklist.md)) all exist. What is left is in section 6.
 
 ## 1. Principle: a look is derived, not picked
 
@@ -233,7 +233,7 @@ Run `node scripts/design/fetch-fonts.mjs`, then `render-preview.mjs`, then `scre
 3. **Shape language:** done (3d), and the character and scenery rules are in [art-rules.md](art-rules.md). Those rules have not yet been applied back to Moonlit Fang's roofs or Wobble Wheels' buggy.
 4. **UI components:** done: `Button` (kind, size, icon), text styles, `drawPanel`, `EndPanel`, `MuteButton` read from the theme. Some older games still draw their own compact buttons.
 5. **Design brief template and agent workflow:** done: the game-level brief and the steps are in [new-game-checklist.md](new-game-checklist.md); the per-object art brief and the review checklist are in [art-rules.md](art-rules.md).
-6. **Check script:** done: `check-portfolio.mjs` and `check-source.mjs` run in CI.
+6. **Check script:** done: `check-portfolio.mjs` and `check-source.mjs` run locally (no CI).
 7. **Pilot:** the system was first applied by restyling the 16 existing games, then to the four newer games (Blast Chain, Block Spin, Hold Still, Tidal Merge) after they were built, so no game has yet been designed from its brief before its first line of code. The first new game should be the true end-to-end test.
 
 ## 7. Applied to the first 16 games (25 Nov 2026)
@@ -257,7 +257,7 @@ All 16 games were restyled onto the system: each has a brief in [scripts/design/
 
 **Update 26 Nov 2026:** the four newer games now have briefs and use the theme (#135); the small-label text-size issue is fixed (#27); some screens were still never viewed (listed in #139).
 
-## Checks that run in CI (#136)
+## Design checks (#136), run locally; there is no CI
 
 - `node scripts/design/check-portfolio.mjs`: contrast per theme, the four materials a game uses at least 0.07 apart (overrides included), type scale at least 31, and no two of the 20 games looking alike.
 - `node scripts/design/check-source.mjs`: each game's `index.html` background equals its theme background, each `theme.ts` matches its brief (nothing hand-edited, no stale type scale), and raw hex colours in game code may not grow past `scripts/design/hex-baseline.json` (now 0 everywhere except Beam Blend's beam table, 7). Colours belong in the theme; run `--update` only after removing some.
