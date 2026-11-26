@@ -1,6 +1,7 @@
-import { Button, Scene, bodyStyle, darken, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
+import { approach, fangScale, FloatTexts } from "./sim/fx";
 import { command, initialRun, step, TUNING, columnAt, type RunState } from "./sim/run";
 import { theme } from "./theme";
 
@@ -26,6 +27,8 @@ const ROOF_EDGE = darken(theme.entities[0], 0.3);
 const BAT = C.danger;
 const MOON = C.accent;
 const FANG = C.primary;
+/** Pixi particles take 0xRRGGBB numbers. */
+const num = (hex: string): number => parseInt(hex.slice(1), 16);
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -36,6 +39,20 @@ export class PlayScene extends Scene {
   private newBest = false;
   /** One-button state: the current press already did its action (a drop, the run-starting tap, or a resume). */
   private dropped = false;
+  private readonly mute: MuteButton;
+  private readonly music: MusicBed;
+  private readonly shake = new Shake(10, 0, 2.5);
+  private readonly particles = new Particles(200);
+  private readonly floats = new FloatTexts(6);
+  private readonly floatPool: Text[] = [];
+  private readonly field = new Container();
+  /** A press that landed on the mute button must not also hop (the hop fires on release). */
+  private muteHeld = false;
+  /** Displayed fang y (eases to the lane) and its speed, the post-landing squash, and whether it is mid-hop. */
+  private fangY = LANE_Y[1]! - 22;
+  private fangVy = 0;
+  private squash = 0;
+  private airborne = false;
   private readonly world = new Graphics();
   private readonly hud = new Container();
   private readonly overlay = new Container();
@@ -68,8 +85,13 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.best = game.storage.get<number>("best", 0);
+    this.mute = new MuteButton(audio, 88);
+    this.music = MusicBed.forAudio(audio, "moonlitFang");
     this.buildHud();
-    this.root.addChild(this.world, this.hud, this.overlay);
+    this.field.addChild(this.world, this.particles.root);
+    // Mute is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.field, this.hud, this.overlay, this.mute.root);
+    this.layout();
   }
 
   override enter(): void {
@@ -87,13 +109,27 @@ export class PlayScene extends Scene {
     this.playButton.setText("Play");
   }
 
+  override resize(): void {
+    this.layout();
+  }
+
+  private layout(): void {
+    this.mute.place(this.game.viewWidth - 104, 12);
+  }
+
   update(dt: number): void {
     this.modeTime += dt;
     const input = this.game.input;
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const tap = input.pressed;
+    // The mute button is hit-tested first: a press on it is not a hop, drop, start, resume or button press.
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      this.muteHeld = true;
+    } else if (input.pointerPressed) this.muteHeld = false;
+    if (!input.held && !input.pressed) this.muteHeld = false;
+    const tap = input.pressed && !this.muteHeld;
     const auto = this.autopilot !== undefined && this.modeTime > 1;
 
     switch (this.mode) {
@@ -118,14 +154,22 @@ export class PlayScene extends Scene {
           this.pause();
           break;
         }
-        if (input.wasPressed("KeyM")) this.audio.toggleMute();
-        const action = auto && this.autopilot ? this.autopilot(this.state) : this.oneButton(input);
+        const action = auto && this.autopilot ? this.autopilot(this.state) : this.muteHeld ? 0 : this.oneButton(input);
         if (action === -1) command(this.state, -1);
         else if (action === 1) command(this.state, 1);
-        if (this.state.hopped) this.sfx("hop", "click", 0.5);
-        if (this.state.fell) this.sfx("drop", "click", 0.5);
+        if (this.state.hopped) {
+          this.sfx("hop", "click", 0.5);
+          this.puff(-1);
+        }
+        if (this.state.fell) {
+          this.sfx("drop", "click", 0.5);
+          this.puff(1);
+        }
         step(this.state, dt);
-        if (this.state.pickedMoon) this.sfx("moon", "coin", 0.6);
+        if (this.state.pickedMoon) {
+          this.sfx("moon", "coin", 0.6);
+          this.moonPop();
+        }
         if (this.state.status === "over") this.onOver();
         else if (this.state.status === "dawn") this.onDawn();
         this.updateHud();
@@ -145,7 +189,66 @@ export class PlayScene extends Scene {
         break;
     }
 
+    // M works on every screen (the play-mode key used to be handled only while playing).
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
+    this.music.update(this.mode === "playing");
+    this.updateFx(dt);
     this.draw();
+  }
+
+  // --- effects -------------------------------------------------------------
+
+  private puff(dir: -1 | 1): void {
+    const colors = [num(C.text), num(ROOF_EDGE)];
+    this.particles.burst(PLAYER_X, LANE_Y[this.state.lane]! - 4, { count: 6, colors, speed: [40, 140], angle: dir < 0 ? Math.PI / 2 : -Math.PI / 2, spread: Math.PI, life: [0.2, 0.4], size: [2, 5], gravity: 200 });
+  }
+
+  private moonPop(): void {
+    const y = LANE_Y[this.state.lane]! - 70;
+    this.particles.burst(PLAYER_X + COL_W, y, { count: 10, colors: [num(MOON), num(C.text)], speed: [60, 220], life: [0.25, 0.5], size: [2, 5] });
+    this.floats.add(`+${TUNING.pointsPerMoon}`, PLAYER_X + COL_W / 2, y - 20);
+  }
+
+  private burstFang(count: number, colors: number[]): void {
+    this.particles.burst(PLAYER_X, this.fangY, { count, colors, speed: [80, 380], life: [0.4, 0.9], size: [3, 7], gravity: 300 });
+  }
+
+  private updateFx(dt: number): void {
+    const target = LANE_Y[this.state.lane]! - 22;
+    if (this.mode === "title" || this.mode === "ready") this.fangY = target;
+    const prev = this.fangY;
+    this.fangY = approach(this.fangY, target, dt);
+    this.fangVy = dt > 0 ? (this.fangY - prev) / dt : 0;
+    if (this.fangY !== target) this.airborne = true;
+    else if (this.airborne) {
+      this.airborne = false;
+      this.squash = 1;
+      if (this.mode === "playing") this.puff(1);
+    }
+    this.squash = Math.max(0, this.squash - dt * 6);
+
+    this.shake.update(dt);
+    this.shake.apply(this.field);
+    this.particles.update(dt);
+    this.floats.update(dt);
+    while (this.floatPool.length < this.floats.list.length) {
+      const t = new Text({ text: "", style: displayStyle(theme, 36, { fill: C.accent, stroke: { color: C.ink, width: 5 } }) });
+      t.anchor.set(0.5);
+      this.floatPool.push(t);
+      this.field.addChild(t);
+    }
+    this.floatPool.forEach((t, i) => {
+      const f = this.floats.list[i];
+      t.visible = f !== undefined;
+      if (!f) return;
+      const pose = this.floats.pose(f);
+      t.text = f.text;
+      t.position.set(f.x, pose.y);
+      t.alpha = pose.alpha;
+    });
   }
 
   /**
@@ -193,6 +296,7 @@ export class PlayScene extends Scene {
 
   private onDawn(): void {
     this.sfx("moon", "coin", 0.6);
+    this.burstFang(40, [num(C.accent), num(C.primary), num(C.text)]);
     const score = this.finishRun();
     this.showOverlay(
       "Dawn breaks!",
@@ -203,6 +307,8 @@ export class PlayScene extends Scene {
 
   private onOver(): void {
     this.sfx("over", "lose", 0.6);
+    this.shake.add(0.7);
+    this.burstFang(26, [num(FANG), num(BAT), num(C.text)]);
     const score = this.finishRun();
     const why = this.state.cause === "bat" ? "A bat got you." : "You fell into the night.";
     this.showOverlay(
@@ -312,8 +418,11 @@ export class PlayScene extends Scene {
       if (col.moon >= 0) g.circle(x + COL_W / 2, LANE_Y[col.moon]! - 70, 11).fill(MOON).stroke({ color: C.ink, width: theme.shape.outline });
     }
     // The fang: a small round body on the current roof.
-    const fy = LANE_Y[s.lane]! - 22;
-    g.circle(PLAYER_X, fy, 18).fill(FANG).stroke({ color: C.ink, width: theme.shape.outline });
-    g.poly([PLAYER_X - 14, fy - 12, PLAYER_X - 24, fy - 26, PLAYER_X - 4, fy - 14]).fill(FANG).stroke({ color: C.ink, width: theme.shape.outline });
+    // After a lost run the fang is replaced by the burst.
+    if (this.mode === "over" && s.status === "over") return;
+    const { sx, sy } = fangScale(this.fangVy, this.squash);
+    const fy = this.fangY + 18 * (1 - sy);
+    g.ellipse(PLAYER_X, fy, 18 * sx, 18 * sy).fill(FANG).stroke({ color: C.ink, width: theme.shape.outline });
+    g.poly([PLAYER_X - 14 * sx, fy - 12 * sy, PLAYER_X - 24 * sx, fy - 26 * sy, PLAYER_X - 4 * sx, fy - 14 * sy]).fill(FANG).stroke({ color: C.ink, width: theme.shape.outline });
   }
 }
