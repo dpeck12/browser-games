@@ -1,4 +1,4 @@
-import { Button, FixedStep, MusicBed, MuteButton, Rng, Scene, bodyStyle, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, FixedStep, MusicBed, MuteButton, Rng, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Opponent } from "@bg/ai";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
@@ -6,6 +6,7 @@ import { ArenaView, PLAYER_LOOK, rivalLook, type KnightLook } from "./render";
 import { ACTIONS, RIVALS, createRivalAI, observe } from "./sim/ai";
 import { Match, type Action } from "./sim/match";
 import { playCue } from "./sfx";
+import { teachShowing, teachSteps } from "./teach-steps";
 import { theme } from "./theme";
 
 /**
@@ -65,6 +66,9 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   /** Background music: the shared floppyKnights preset, only while a round is being fought. */
   private readonly music: MusicBed;
+  /** First-minute ghost-hand demo of the swing. */
+  private readonly teach: TeachOverlay;
+  private teachStarted = false;
 
   private readonly hud = new Container();
   private readonly nameLeft = new Text({ text: themeCase(theme, "You"), style: displayStyle(theme, 30, { fill: C.text }) });
@@ -94,7 +98,10 @@ export class PlayScene extends Scene {
     super(game);
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "floppyKnights");
+    this.teach = new TeachOverlay(game.storage, "first-swing", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
     this.progress = game.storage.get<Progress>("progress-v1", { rival: 0, wins: 0 });
+    // A save that already has a win has swung before: never demo it.
+    if (this.progress.wins > 0) this.teach.markTaught();
     this.rivalIndex = clampRival(options.startRival ?? this.progress.rival);
     this.view = new ArenaView(game.designHeight);
     this.buildHud();
@@ -123,6 +130,9 @@ export class PlayScene extends Scene {
     if (this.game.blocked && (this.mode === "fighting" || this.mode === "banner")) this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+    // Skip is a button press: it must never also swing. Mute and pause presses never complete the demo.
+    const onSkip = input.pointerPressed && this.teach.skipContains(p);
+    if (onSkip) this.teach.skip();
     if (input.pointerPressed && this.mute.contains(p)) this.mute.toggle();
     if (input.wasPressed("KeyM")) {
       this.audio.toggleMute();
@@ -130,7 +140,7 @@ export class PlayScene extends Scene {
     }
     if (input.pressed) {
       this.pressOnPause = this.pointerOnPauseButton();
-      this.pressOnButton = this.pressOnPause || this.mute.contains(p);
+      this.pressOnButton = this.pressOnPause || this.mute.contains(p) || onSkip;
     }
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
     const tap = input.pressed && !this.pressOnButton;
@@ -141,6 +151,11 @@ export class PlayScene extends Scene {
           this.overlay.visible = false;
           this.portal.gameplayStart();
           this.showBanner(`Round ${this.match.round}`);
+          // Start of the first run only; a taught save makes start() a no-op.
+          if (!this.teachStarted) {
+            this.teachStarted = true;
+            this.teach.start(teachSteps(this.game.viewWidth, this.game.designHeight));
+          }
         }
         break;
 
@@ -157,7 +172,10 @@ export class PlayScene extends Scene {
       case "fighting":
       case "decided":
         if (pausePressed && this.mode === "fighting") return this.pause();
-        if (tap && this.mode === "fighting") this.queuedSwing = true;
+        if (tap && this.mode === "fighting") {
+          this.queuedSwing = true;
+          this.teach.complete();
+        }
         this.fixed.advance(dt, (step) => this.stepMatch(step));
         if (this.mode === "fighting" && this.match.result) this.onRoundDecided();
         if (this.mode === "decided" && this.match.roundFinished) this.afterRound();
@@ -175,6 +193,10 @@ export class PlayScene extends Scene {
         break;
     }
 
+    // Real dt, and only while the demo can be seen (not paused, over an ad, or on a result screen).
+    const showTeach = this.teach.active && teachShowing(this.mode);
+    this.teach.root.visible = showTeach;
+    if (showTeach) this.teach.update(dt);
     this.music.update(this.mode === "fighting");
     this.view.draw(this.match, [PLAYER_LOOK, this.rivalLook()], dt);
     this.updateHud();
@@ -315,7 +337,7 @@ export class PlayScene extends Scene {
     this.hint.anchor.set(0.5);
     this.nameLeft.anchor.set(0, 0.5);
     this.nameRight.anchor.set(1, 0.5);
-    this.hud.addChild(this.bars, this.nameLeft, this.nameRight, this.pauseButton, this.banner, this.hint);
+    this.hud.addChild(this.bars, this.nameLeft, this.nameRight, this.pauseButton, this.banner, this.hint, this.teach.root);
     for (const t of [this.overlayTitle, this.overlayBody]) t.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayButton.root);
   }
@@ -336,6 +358,7 @@ export class PlayScene extends Scene {
       .fill(C.text);
     this.muteX = b.x - 12 - 88;
     this.mute.place(this.muteX, b.y);
+    this.teach.place(w, h);
     this.nameRight.position.set(this.muteX - NAME_INSET, 32);
     this.banner.position.set(w / 2, h * 0.32);
     this.hint.position.set(w / 2, h * 0.9);
@@ -385,7 +408,10 @@ export class PlayScene extends Scene {
     for (let i = 0; i < 2; i++) {
       g.circle(w / 2 - 50 - i * 26, 40, 9).fill(i < this.match.score[0] ? C.accent : C.ink).stroke({ color: C.ink, width: 2 });
       g.circle(w / 2 + 50 + i * 26, 40, 9).fill(i < this.match.score[1] ? C.accent : C.ink).stroke({ color: C.ink, width: 2 });
-    }    if (this.hint.visible) this.hint.alpha = this.mode === "fighting" ? Math.max(0, 1 - this.modeTime / 6) : 0.85;
+    }
+    // The demo's caption says the same thing, so the text hint waits until it is done.
+    if (this.hint.visible && this.teach.active) this.hint.alpha = 0;
+    else if (this.hint.visible) this.hint.alpha = this.mode === "fighting" ? Math.max(0, 1 - this.modeTime / 6) : 0.85;
     if (this.overlay.visible) this.overlayButton.root.alpha = 0.8 + 0.2 * Math.sin(this.time * 4);
   }
 
