@@ -1,9 +1,10 @@
-import { bodyStyle, Button, darken, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Particles, Scene, Shake, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, darken, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Particles, Scene, Shake, TeachOverlay, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import { harvestBurstCount, harvestedPlots, MAX_PARTICLES, MAX_POPUPS, popupLabel, Popups, Pulses, POPUP_LIFE } from "./fx";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, advanceBy, buy, canFestival, costOf, festival, harvestValue, isMaxed, newFarm, offlineSeconds, seasonGoal, tap, TUNING, type Farm, type Kind } from "./sim/farm";
 import type { AutopilotAction } from "./sim/player";
+import { firstReadyPlot, showHarvestDemo } from "./teach-plan";
 import { theme } from "./theme";
 
 /**
@@ -60,6 +61,7 @@ export class PlayScene extends Scene {
   private away: { seconds: number; gained: number } | null = null;
   private autoTime = 0;
   private readonly mute: MuteButton;
+  private readonly teach: TeachOverlay;
   private readonly music: MusicBed;
   private readonly stage = new Container();
   private readonly particles = new Particles(MAX_PARTICLES);
@@ -106,6 +108,9 @@ export class PlayScene extends Scene {
       if (gained > 0 && seconds >= 60) this.away = { seconds, gained };
     }
     this.mute = new MuteButton(audio, MUTE_SIZE);
+    this.teach = new TeachOverlay(game.storage, "first-harvest", { color: theme.colors.text, textColor: theme.colors.text, panelColor: theme.colors.bg });
+    // A save that already has play time is not a new player: never show the demo.
+    if (loaded.lastSeen !== null) this.teach.markTaught();
     this.music = MusicBed.forAudio(audio, "sproutEmpire");
     this.buildHud();
     for (let i = 0; i < MAX_POPUPS; i++) {
@@ -154,6 +159,11 @@ export class PlayScene extends Scene {
       this.mute.toggle();
       press = false;
     }
+    // Skip on the demo: not a harvest, a purchase or a resume.
+    if (input.pointerPressed && this.teach.skipContains(p)) {
+      this.teach.skip();
+      press = false;
+    }
     if (input.wasPressed("KeyM")) {
       this.audio.toggleMute();
       this.mute.draw();
@@ -174,6 +184,7 @@ export class PlayScene extends Scene {
         const before = this.farm.plots.slice();
         advance(this.farm, dt);
         this.onAutoHarvests(harvestedPlots(before, this.farm.plots));
+        this.updateTeach(dt);
         this.farmTick += dt;
         if (this.farmTick >= 5) {
           this.farmTick = 0;
@@ -188,6 +199,21 @@ export class PlayScene extends Scene {
 
     this.updateFx(dt);
     this.draw();
+  }
+
+  /** The ghost hand: shown only in live play, once a plot is ready, on a save that has not been taught. Never blocks input. */
+  private updateTeach(dt: number): void {
+    const t = this.teach;
+    if (t.progress.taught || !showHarvestDemo(this.mode === "farm" && !this.game.paused && !this.game.blocked, this.farm.plots)) {
+      t.root.visible = false;
+      return;
+    }
+    const i = firstReadyPlot(this.farm.plots)!;
+    const at = this.plotCentre(i);
+    const cur = t.progress.step;
+    if (!t.active || !cur || cur.kind !== "tap" || cur.at.x !== at.x || cur.at.y !== at.y) t.start([{ kind: "tap", at, label: "Tap a ready plot to harvest" }]);
+    t.root.visible = true;
+    t.update(dt);
   }
 
   private updateFx(dt: number): void {
@@ -259,6 +285,7 @@ export class PlayScene extends Scene {
       if (gained > 0) {
         this.sfx("harvest", "click", 0.5);
         this.harvestFx(a.tapPlot, gained, 1);
+        this.teach.complete();
       }
     }
   }
@@ -280,6 +307,7 @@ export class PlayScene extends Scene {
       if (gained > 0) {
         this.sfx("harvest", "click", 0.5);
         this.harvestFx(plot, gained, 1);
+        this.teach.complete();
       }
     }
   }
@@ -367,7 +395,9 @@ export class PlayScene extends Scene {
       this.hud.addChild(b.root);
     });
     this.festivalButton.place(SHOP_X + 160, 196 + SHOP.length * SHOP_STEP);
-    this.hud.addChild(this.festivalButton.root);
+    this.hud.addChild(this.festivalButton.root, this.teach.root);
+    // Skip sits in the free space left of the mute button, clear of the HUD panel and the shop.
+    this.teach.placeSkip(900, 20, 150);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: theme.colors.overlay, alpha: 0.75 });
     this.title.anchor.set(0.5);
