@@ -166,6 +166,22 @@ export function rowPoints(rows: number, combo: number): number {
   return rows === 0 ? 0 : rows * 10 * rows * Math.max(1, combo);
 }
 
+/**
+ * What the board would look like straight after the next turn, for the preview: optionally with a piece placed
+ * first (and any rows it fills cleared, as `place` does). Does not change `g`. `rows` are the rows that would be
+ * full after the turn and clear. Returns null if the piece does not fit.
+ */
+export function previewTurn(g: Grid, shape?: Shape, ax = 0, ay = 0): { grid: Grid; rows: number[] } | null {
+  const copy = cloneGrid(g);
+  if (shape) {
+    if (!fits(copy, shape, ax, ay)) return null;
+    for (const [dx, dy] of shape.cells) copy[ay + dy]![ax + dx] = 1;
+    clearRows(copy, fullRows(copy));
+  }
+  const grid = rotateClockwise(copy);
+  return { grid, rows: fullRows(grid) };
+}
+
 /** Place tray piece `i` with its top-left cell at (ax, ay). Returns null if it does not fit or was already used. */
 export function place(s: GameState, i: number, ax: number, ay: number): PlaceResult | null {
   const piece = s.tray[i];

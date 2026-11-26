@@ -1,7 +1,7 @@
 import { MusicPlayer, MuteButton, Particles, Scene, Shake, ease, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
-import { SHAPES, SIZE, TRAY, fits, newGame, place, shapeSize, untilTurn, type GameState, type Grid, type PlaceResult, type Shape } from "./sim/board";
+import { SHAPES, SIZE, TRAY, fits, newGame, place, previewTurn, shapeSize, untilTurn, type GameState, type Grid, type PlaceResult, type Shape } from "./sim/board";
 import { SFX } from "./sfx";
 import { Button, style } from "./ui";
 
@@ -46,6 +46,8 @@ export class PlayScene extends Scene {
   private seenHint = false;
 
   private readonly mute: MuteButton;
+  /** Caption over the small "after the turn" board in the left column. */
+  private readonly miniLabel = new Text({ text: "After the turn", style: style(26, { fill: "#9fb4e6", fontWeight: "500" }) });
   private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
   private readonly shake = new Shake(14, 0, 2.2);
@@ -392,7 +394,8 @@ export class PlayScene extends Scene {
     this.bestText.anchor.set(0.5, 0);
     this.turnText.anchor.set(0.5, 0);
     this.notice.anchor.set(0.5, 0.5);
-    this.hud.addChild(this.scoreText, this.scoreLabel, this.bestText, this.turnText, this.notice, this.hudMenu.root, this.trayG);
+    this.miniLabel.anchor.set(0.5, 0);
+    this.hud.addChild(this.miniLabel, this.scoreText, this.scoreLabel, this.bestText, this.turnText, this.notice, this.hudMenu.root, this.trayG);
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root, this.againButton.root, this.menuButton.root);
@@ -416,6 +419,7 @@ export class PlayScene extends Scene {
     this.turnText.position.set(left, 300);
     this.notice.position.set(vw / 2, BOARD_Y + SIZE * CELL + 22);
     this.hudMenu.place(left, 620);
+    this.miniLabel.position.set(left, 404);
     this.mute.place(vw - 104, 12);
     this.spin.pivot.set(bx + (SIZE * CELL) / 2, BOARD_Y + (SIZE * CELL) / 2);
     this.spin.position.copyFrom(this.spin.pivot);
@@ -470,6 +474,25 @@ export class PlayScene extends Scene {
       this.drawShape(o, piece.shape, pointer.x - (w * CELL) / 2, pointer.y - LIFT - (h * CELL) / 2, CELL, colour, 0.92);
     }
 
+    // Small board: how it will sit after the turn (with the dragged piece placed, if it fits). Rows that would clear glow.
+    {
+      const piece = this.drag ? this.state.tray[this.drag.index]! : null;
+      const a = this.drag && piece ? this.anchorFor(this.drag.index, pointer) : null;
+      const pv = (piece && a ? previewTurn(this.state.grid, piece.shape, a.x, a.y) : null) ?? previewTurn(this.state.grid);
+      const MC = 14;
+      const mx = bx / 2 - (SIZE * MC) / 2;
+      const my = 448;
+      tr.roundRect(mx - 6, my - 6, SIZE * MC + 12, SIZE * MC + 12, 8).fill({ color: "#000000", alpha: 0.3 });
+      if (pv) {
+        for (let y = 0; y < SIZE; y++) {
+          for (let x = 0; x < SIZE; x++) {
+            const v = pv.grid[y]![x]!;
+            tr.rect(mx + x * MC + 1, my + y * MC + 1, MC - 2, MC - 2).fill(v === 0 ? "#18233f" : COLOURS[(v - 1) % COLOURS.length]!);
+          }
+        }
+        for (const y of pv.rows) tr.rect(mx, my + y * MC, SIZE * MC, MC).fill({ color: "#ffffff", alpha: 0.55 });
+      }
+    }
     this.scoreText.text = String(this.state.score);
     this.bestText.text = `Best ${this.best}`;
     const left = untilTurn(this.state);

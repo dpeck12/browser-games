@@ -1,6 +1,6 @@
 import { Rng } from "@bg/core";
 import { describe, expect, it } from "vitest";
-import { SHAPES, SIZE, TRAY, canPlaceAnywhere, cloneGrid, drawTray, emptyGrid, fits, fullRows, newGame, place, rotateClockwise, rowPoints, untilTurn, type GameState, type Shape } from "./board";
+import { SHAPES, SIZE, TRAY, canPlaceAnywhere, cloneGrid, drawTray, emptyGrid, fits, fullRows, newGame, place, previewTurn, rotateClockwise, rowPoints, untilTurn, type GameState, type Shape } from "./board";
 
 const shape = (id: string): Shape => SHAPES.find((s) => s.id === id)!;
 
@@ -200,5 +200,33 @@ describe("Block Spin balance (bots)", () => {
 
   it("the turn happens: careful games rotate the board many times", () => {
     expect(median(careful.map((s) => s.turns))).toBeGreaterThan(3);
+  });
+});
+
+describe("previewTurn", () => {
+  it("shows a column turning into a full row, without changing the board", () => {
+    const g = emptyGrid();
+    for (let y = 0; y < SIZE - 1; y++) g[y]![0] = 1;
+    const before = cloneGrid(g);
+    const pv = previewTurn(g, shape("dot"), 0, SIZE - 1)!;
+    expect(pv.rows).toEqual([0]);
+    expect(g).toEqual(before);
+  });
+
+  it("matches what place() really does for the last piece of a tray", () => {
+    const g = emptyGrid();
+    for (let y = 0; y < SIZE - 1; y++) g[y]![0] = 1;
+    const s = stateWith(g, ["dot", "dot", "dot"], 2);
+    const pv = previewTurn(s.grid, shape("dot"), 0, SIZE - 1)!;
+    const res = place(s, 2, 0, SIZE - 1)!;
+    expect(pv.rows).toEqual(res.rows2);
+    expect(pv.grid.map((r) => r.map((c) => c !== 0))).toEqual(res.afterTurn.map((r) => r.map((c) => c !== 0)));
+  });
+
+  it("with no piece it previews the turn of the current board; a piece that does not fit gives null", () => {
+    const g = emptyGrid();
+    g[0]![0] = 1;
+    expect(previewTurn(g)!.grid[0]![SIZE - 1]).toBe(1);
+    expect(previewTurn(g, shape("dot"), 0, 0)).toBeNull();
   });
 });
