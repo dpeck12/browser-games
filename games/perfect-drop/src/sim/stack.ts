@@ -29,6 +29,8 @@ export const TUNING = {
   pointsPerPerfect: 1,
   /** Seconds after a miss before the run is shown as over (lets the fall play). */
   missPause: 0.6,
+  /** Seconds a new run's block sweeps before a tap can drop it, so the tap that started the run is never a drop. */
+  startGrace: 0.15,
 } as const;
 
 export interface Block {
@@ -54,6 +56,8 @@ export interface StackState {
   streak: number;
   /** Result of the most recent drop, for effects. */
   last: DropResult | null;
+  /** The part of the last block that was cut off (the whole block on a miss); null after a perfect drop. */
+  cut: Block | null;
   /** Points, computed from placed blocks and perfects. */
   score: number;
 }
@@ -72,6 +76,7 @@ export function initialStack(seed: number): StackState {
     perfects: 0,
     streak: 0,
     last: null,
+    cut: null,
     score: 0,
   };
 }
@@ -108,6 +113,11 @@ export function step(s: StackState, dt: number): void {
   }
 }
 
+/** True once a new run's block has swept for `startGrace` seconds, so a drop is accepted. */
+export function canDrop(s: StackState): boolean {
+  return s.status === "playing" && s.time >= TUNING.startGrace;
+}
+
 /** Drop the sweeping block onto the tower. */
 export function drop(s: StackState): DropResult | null {
   if (s.status !== "playing") return null;
@@ -123,6 +133,7 @@ export function drop(s: StackState): DropResult | null {
   if (hi - lo <= 0 || keptWidth <= 0) {
     s.status = "over";
     s.last = "miss";
+    s.cut = { left, right };
     return "miss";
   }
 
@@ -134,11 +145,13 @@ export function drop(s: StackState): DropResult | null {
     s.blocks.push({ left: top.left + inset, right: top.right - inset });
     s.perfects++;
     s.streak++;
+    s.cut = null;
     result = "perfect";
     s.score += TUNING.pointsPerBlock + TUNING.pointsPerPerfect;
   } else {
     s.blocks.push({ left: lo + inset, right: hi - inset });
     s.streak = 0;
+    s.cut = left < lo ? { left, right: lo } : { left: hi, right };
     result = "cut";
     s.score += TUNING.pointsPerBlock;
   }

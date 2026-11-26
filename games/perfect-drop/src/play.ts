@@ -1,17 +1,17 @@
-﻿import { Button, Scene, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+﻿import { Button, FixedStep, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
-import { drop, height, initialStack, movingWidth, step, type DropResult, type StackState } from "./sim/stack";
+import { TUNING, canDrop, drop, height, initialStack, movingWidth, step, type DropResult, type StackState } from "./sim/stack";
 
 /**
  * title     title screen with a Play button
- * ready     tower and block shown, waiting for the first tap
- * playing   blocks sweep; a tap drops the block
+ * playing   blocks sweep from the first tap on Play; a tap drops the block
+ * falling   a missed block falls off the tower before the end screen
  * over      score screen with Retry and Menu
  * paused    pause overlay; tap to resume
  */
-type Mode = "title" | "ready" | "playing" | "over" | "paused";
+type Mode = "title" | "playing" | "falling" | "over" | "paused";
 
 const BLOCK_H = 26;
 const BASE_Y = 620;
@@ -19,8 +19,23 @@ const DROP_Y = 150;
 
 /** Block colours, cycling per layer: seven theme materials chosen to stay apart on the purple background. */
 const PALETTE = ["fire", "gold", "slime", "glow", "water", "crystal", "wood"].map((m) => theme.materials[m]!);
+/** Pixi particles take 0xRRGGBB numbers. */
+const num = (c: string): number => parseInt(c.replace("#", "").slice(0, 6), 16);
+const GRAVITY = 2200;
 const T = theme.colors;
 const S = theme.scale;
+
+/** A cut-off piece of block falling off the tower. */
+interface Slice {
+  x: number;
+  y: number;
+  w: number;
+  vy: number;
+  vx: number;
+  rot: number;
+  vrot: number;
+  color: string;
+}
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -29,6 +44,16 @@ export class PlayScene extends Scene {
   private state: StackState;
   private best: number;
   private newBest = false;
+  private readonly fixed = new FixedStep();
+  private readonly music: MusicBed;
+  private readonly mute: MuteButton;
+  private readonly world = new Container();
+  private readonly shake = new Shake(14, 0.01, 1.8, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
+  private readonly particles = new Particles(300);
+  private readonly slices = new Graphics();
+  private slicePieces: Slice[] = [];
+  private streakPop = 0;
+  private readonly streakText = new Text({ text: "", style: displayStyle(theme, 40, { fill: T.secondary, stroke: { color: T.ink, width: theme.shape.outline } }) });
   private readonly tower = new Graphics();
   private readonly moving = new Graphics();
   private readonly hud = new Container();
@@ -60,16 +85,24 @@ export class PlayScene extends Scene {
     private readonly autopilot?: (s: StackState) => boolean,
   ) {
     super(game);
+    this.mute = new MuteButton(audio, 88);
+    this.music = MusicBed.forAudio(audio, "perfectDrop");
     this.best = game.storage.get<number>("best", 0);
     this.state = initialStack(this.nextSeed());
     this.buildHud();
-    this.root.addChild(this.tower, this.moving, this.hud, this.overlay);
+    this.world.addChild(this.tower, this.moving, this.slices, this.particles.root);
+    // Mute is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
     this.exposeState();
   }
 
   override enter(): void {
     document.addEventListener("visibilitychange", this.onVisibility);
     this.toTitle();
+  }
+
+  override resize(): void {
+    this.mute.place(this.game.viewWidth - 104, 12);
   }
 
   override exit(): void {
@@ -88,7 +121,16 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const tap = input.pressed;
+    // A press on the mute button is never also a drop, a start or a resume.
+    let tap = input.pressed;
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      tap = false;
+    }
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
     const confirm = input.wasPressed("Space") || input.wasPressed("Enter");
 
     const auto = this.autopilot !== undefined && this.modeTime > 1;
@@ -98,30 +140,18 @@ export class PlayScene extends Scene {
         if (this.sdkReady && ((tap && this.playButton.contains(p)) || confirm || auto)) this.play();
         break;
 
-      case "ready":
-        if (tap || confirm || (auto && this.autopilot!(this.state))) {
-          this.mode = "playing";
-          this.overlay.visible = false;
-          this.hint.visible = false;
-          this.drawTower();
-          this.drawMoving();
-          this.updateHud();
-          // Fall through to the first drop of the run.
-          this.dropBlock();
-        } else {
-          // The block sweeps while the player decides when to drop the first one.
-          step(this.state, dt);
-        }
-        break;
-
       case "playing":
         if (input.wasPressed("Escape") || input.wasPressed("KeyP")) {
           this.pause();
           break;
         }
-        if (input.wasPressed("KeyM")) this.audio.toggleMute();
-        if (tap || confirm || (this.autopilot && this.autopilot(this.state))) this.dropBlock();
-        if (this.mode === "playing") step(this.state, dt);
+        if ((tap || confirm || (this.autopilot && this.autopilot(this.state))) && canDrop(this.state)) this.dropBlock();
+        // The sweep runs on a fixed 60 Hz step, so it moves the same at any frame rate.
+        if (this.mode === "playing") this.fixed.advance(Math.min(dt, 0.1), (h) => step(this.state, h));
+        break;
+
+      case "falling":
+        if (this.modeTime >= TUNING.missPause) this.endRun();
         break;
 
       case "over":
@@ -140,9 +170,37 @@ export class PlayScene extends Scene {
         break;
     }
 
-    if (this.mode === "playing" || this.mode === "ready") {
-      this.drawMoving();
+    // Music only during a run, and not while an ad has the game blocked.
+    this.music.update(this.mode === "playing" && !this.game.blocked);
+
+    this.updateEffects(dt);
+    if (this.mode === "playing") this.drawMoving();
+  }
+
+  private updateEffects(dt: number): void {
+    this.shake.update(dt);
+    this.shake.apply(this.world);
+    this.particles.update(dt);
+    const g = this.slices.clear();
+    const h = BLOCK_H - 2;
+    for (const sl of this.slicePieces) {
+      sl.vy += GRAVITY * dt;
+      sl.y += sl.vy * dt;
+      sl.x += sl.vx * dt;
+      sl.rot += sl.vrot * dt;
+      // Rotate about the slice centre.
+      const cx = sl.x + sl.w / 2;
+      const cy = sl.y + h / 2;
+      const cos = Math.cos(sl.rot);
+      const sin = Math.sin(sl.rot);
+      const corners: [number, number][] = [[-sl.w / 2, -h / 2], [sl.w / 2, -h / 2], [sl.w / 2, h / 2], [-sl.w / 2, h / 2]];
+      const pts = corners.flatMap(([px, py]) => [cx + px * cos - py * sin, cy + px * sin + py * cos]);
+      g.poly(pts).fill(sl.color);
+      if (theme.shape.outline > 0) g.poly(pts).stroke({ color: T.ink, width: theme.shape.outline });
     }
+    this.slicePieces = this.slicePieces.filter((sl) => sl.y < 800);
+    if (this.streakPop > 0) this.streakPop = Math.max(0, this.streakPop - dt * 4);
+    this.streakText.scale.set(1 + this.streakPop * 0.4);
   }
 
   /** Dev only: the sim state, for headless checks. */
@@ -168,12 +226,17 @@ export class PlayScene extends Scene {
   }
 
   private play(): void {
-    this.mode = "ready";
+    // The tap on Play starts the sweep at once; there is no second "tap to drop" gate.
+    this.mode = "playing";
     this.modeTime = 0;
     this.overlay.visible = false;
     this.hud.visible = true;
     this.hint.visible = true;
     this.hint.text = "Tap to drop the block";
+    this.fixed.reset();
+    this.slicePieces = [];
+    this.particles.root.clear();
+    this.streakText.text = "";
     this.state = initialStack(this.nextSeed());
     this.newBest = false;
     this.portal.gameplayStart();
@@ -183,12 +246,50 @@ export class PlayScene extends Scene {
   }
 
   private dropBlock(): void {
+    const movingTop = this.movingTopY();
     const result = drop(this.state);
     if (result === null) return;
+    this.hint.visible = false;
     this.onDrop(result);
     this.drawTower();
     this.updateHud();
-    if (this.state.status === "over") this.endRun();
+    this.spawnEffects(result, movingTop);
+    if (this.state.status === "over") {
+      // Let the missed block fall before the end screen.
+      this.mode = "falling";
+      this.modeTime = 0;
+      this.moving.clear();
+    }
+  }
+
+  /** Top edge of the sweeping block on screen, before the drop moves the camera. */
+  private movingTopY(): number {
+    const y = this.blockY(this.state.blocks.length - 1) - BLOCK_H * 2.4;
+    return Math.min(DROP_Y, y) - BLOCK_H + 2;
+  }
+
+  private spawnEffects(result: DropResult, movingTop: number): void {
+    const top = this.state.blocks[this.state.blocks.length - 1]!;
+    const idx = this.state.blocks.length - 1;
+    const color = PALETTE[(idx - 1 + PALETTE.length) % PALETTE.length]!;
+    const placedY = this.blockY(idx) - BLOCK_H + 2;
+    if (result === "perfect") {
+      this.particles.burst((top.left + top.right) / 2, placedY, { count: 22, colors: [num(T.accent), num(T.text), num(color)], speed: [120, 380], angle: -Math.PI / 2, spread: Math.PI * 1.2, gravity: 700, size: [3, 7] });
+      this.shake.add(0.25);
+      this.streakPop = 1;
+    } else if (result === "cut" && this.state.cut) {
+      this.addSlice(this.state.cut, placedY, color);
+      this.shake.add(0.12);
+    } else if (result === "miss" && this.state.cut) {
+      this.addSlice(this.state.cut, movingTop, PALETTE[idx % PALETTE.length]!);
+      this.shake.add(0.6);
+    }
+    this.streakText.text = this.state.streak >= 2 ? `${this.state.streak} perfect in a row` : "";
+  }
+
+  private addSlice(b: { left: number; right: number }, y: number, color: string): void {
+    const dir = (b.left + b.right) / 2 < 640 ? -1 : 1;
+    this.slicePieces.push({ x: b.left, y, w: b.right - b.left, vy: 0, vx: dir * 60, rot: 0, vrot: dir * 1.5, color });
   }
 
   private onDrop(result: DropResult): void {
@@ -215,7 +316,6 @@ export class PlayScene extends Scene {
 
   private retry(): void {
     this.play();
-    this.mode = "ready";
   }
 
   private pause(): void {
@@ -238,7 +338,9 @@ export class PlayScene extends Scene {
     this.bestText.position.set(24, 24);
     this.hint.anchor.set(0.5);
     this.hint.position.set(640, 215);
-    this.hud.addChild(this.scoreText, this.bestText, this.hint);
+    this.streakText.anchor.set(0.5);
+    this.streakText.position.set(640, 112);
+    this.hud.addChild(this.scoreText, this.bestText, this.hint, this.streakText);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: T.overlay, alpha: 0.75 });
     this.title.anchor.set(0.5);
