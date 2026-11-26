@@ -1,4 +1,4 @@
-import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { toMetres, toPixels } from "@bg/physics";
@@ -6,6 +6,7 @@ import { JAR_H, JAR_W, LINE_Y, LOSE_TIME, NAMES, RADII, STEP, TIDE_MAX, TIERS, c
 import { aimBot } from "./sim/bots";
 import { SFX, mergePitch } from "./sfx";
 import { theme } from "./theme";
+import { teachDragStep } from "./sim/teach";
 import { TEXT_NUMBER, TIER_COLOURS, TIER_NUMBERS, mix } from "./ui";
 
 /**
@@ -39,6 +40,8 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
+  /** Ghost-hand demo of the first drop; shown once per device, on the first run of a fresh save. */
+  private readonly teach: TeachOverlay;
   private readonly shake = new Shake(10, 0, 2.5);
   private readonly particles = new Particles(400);
   private readonly world = new Container();
@@ -77,6 +80,9 @@ export class PlayScene extends Scene {
     this.music = new MusicPlayer(gameAudioHost(audio));
     this.breaks = new RunBreaks(portal);
     this.best = game.storage.get<number>("best", 0);
+    this.teach = new TeachOverlay(game.storage, "first-drop", { color: T.text, textColor: T.text, panelColor: T.surface, fontFamily: displayFamily(theme) });
+    // Players who finished a run before this overlay existed already know how to drop.
+    if (this.best > 0) this.teach.markTaught();
     this.jar = newJar(this.seed());
     this.build();
   }
@@ -111,6 +117,13 @@ export class PlayScene extends Scene {
     this.tapConsumed = false;
     if (input.pointerPressed && this.mute.contains(p)) {
       this.mute.toggle();
+      this.tapConsumed = true;
+    }
+    // The demo only shows while playing (never on the title, the end screen or during an ad).
+    this.teach.root.visible = this.mode === "playing" && this.teach.active;
+    // Skip is a button press: it never also aims or drops.
+    if (input.pointerPressed && !this.tapConsumed && this.teach.skipContains(p)) {
+      this.teach.skip();
       this.tapConsumed = true;
     }
     if (input.wasPressed("KeyM")) {
@@ -157,9 +170,13 @@ export class PlayScene extends Scene {
     const released = (input.released && this.aiming) || input.wasPressed("Space") || input.wasPressed("Enter") || input.wasPressed("ArrowDown");
     if (this.bot && canDrop(j)) this.aimX = aimBot(j) ?? this.aimX;
     if (released || (this.bot && canDrop(j))) {
-      if (drop(j, this.aimX)) this.audio.play(SFX.drop);
+      if (drop(j, this.aimX)) {
+        this.audio.play(SFX.drop);
+        this.teach.complete();
+      }
       this.aiming = false;
     }
+    if (this.teach.active) this.teach.update(dt);
 
     this.acc += dt;
     this.acc = Math.min(this.acc, STEP * 5);
@@ -245,6 +262,13 @@ export class PlayScene extends Scene {
     this.legal.visible = false;
     this.portal.gameplayStart();
     this.music.play("tidalMerge");
+    this.startTeach();
+  }
+
+  /** Fresh save only: show the first-drop demo (never for the bot, never once taught). */
+  private startTeach(): void {
+    if (this.bot || this.teach.progress.taught) return;
+    this.teach.start([teachDragStep(this.jarX(), this.jar.current)]);
   }
 
   private endRun(): void {
@@ -304,7 +328,7 @@ export class PlayScene extends Scene {
     this.legal.anchor.set(0.5, 1);
     this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal, this.playButton.root, this.againButton.root, this.menuButton.root);
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
+    this.root.addChild(this.world, this.hud, this.overlay, this.teach.root, this.mute.root);
   }
 
   private layout(): void {
@@ -326,6 +350,9 @@ export class PlayScene extends Scene {
     this.tideText.position.set(left, 470);
     this.comboText.position.set(left, 640);
     this.mute.place(vw - 104, 12);
+    // Skip sits in the left column under the tide meter: the top-centre is the dropper, the right is the ladder and mute.
+    this.teach.placeSkip(Math.max(8, left - 75), 536);
+    if (this.mode === "playing" && this.teach.active) this.startTeach();
   }
 
   private draw(): void {
