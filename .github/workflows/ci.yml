@@ -19,6 +19,9 @@ jobs:
       - run: npm run build
       # Portal builds must not carry the display-test hook (window.__bg).
       - run: node scripts/check-portal-bundles.mjs
+      # Design system (#136): portfolio distinctness and contrast, page background, generated themes, no new raw hex colours.
+      - run: node scripts/design/check-portfolio.mjs
+      - run: node scripts/design/check-source.mjs
 
   # Bundle budget (#28): every game, every portal build, under the gzip size that slow 4G fetches in 5 s.
   # A separate job so it runs beside the checks above instead of after them.

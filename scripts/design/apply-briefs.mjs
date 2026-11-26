@@ -2,7 +2,7 @@
 // (with their OFL licence text) into games/<folder>/public/fonts/.
 // Usage: node scripts/design/fetch-fonts.mjs && node scripts/design/apply-briefs.mjs [folder ...]
 // With no folder names, every game in briefs.mjs is generated. Re-run after changing a brief.
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRIEFS } from "./briefs.mjs";
 import { deriveTheme } from "./derive-theme.mjs";
@@ -70,5 +70,13 @@ ${files.map((f) => `      { family: ${q(f.family)}, weight: ${f.weight}, url: ${
 };
 `;
   writeFileSync(join(gameDir, "src", "theme.ts"), src);
+
+  // The page behind the canvas must be the theme's background, or the letterbox bars show another colour (#136).
+  const htmlPath = join(gameDir, "index.html");
+  if (existsSync(htmlPath)) {
+    const html = readFileSync(htmlPath, "utf8");
+    const fixed = html.replace(/(html, body[^}]*?background:\s*)#[0-9a-fA-F]{3,8}/, `$1${t.bg}`);
+    if (fixed !== html) writeFileSync(htmlPath, fixed);
+  }
   console.log("wrote", join("games", folder, "src", "theme.ts"), `(${d.family} + ${b.family}, ${t.font.kb} KB)`);
 }
