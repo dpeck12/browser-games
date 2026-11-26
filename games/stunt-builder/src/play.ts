@@ -1,4 +1,4 @@
-﻿import { FixedStep, MusicBed, MuteButton, Scene, Shake, Button as ThemedButton, bodyStyle, darken, displayStyle, drawPanel, themeCase, type BurstOptions, type Game, type GameAudio, type TapTarget } from "@bg/core";
+﻿import { FixedStep, MusicBed, MuteButton, Scene, Shake, TeachOverlay, Button as ThemedButton, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type BurstOptions, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { RunEvents } from "./events";
@@ -8,6 +8,7 @@ import { PARTS, STOCK, type Loadout, type Slot } from "./sim/car";
 import { Run, scrapFor, type RunStatus } from "./sim/run";
 import { SFX, landingVolume } from "./sfx";
 import { COURSES } from "./sim/terrain";
+import { firstRunSteps, gasZone, teachVisible } from "./teach-demo";
 import { theme } from "./theme";
 
 /**
@@ -71,6 +72,8 @@ export class PlayScene extends Scene {
   private readonly shake = new Shake(12, 0, 2.2, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
   /** Ignores gas/brake held over from the tap that started or resumed the run (#169). */
   private readonly gate = new InputGate();
+  /** First-minute ghost-hand demo of the gas zone; remembered in the save once finished or skipped. */
+  private readonly teach: TeachOverlay;
   private events = new RunEvents(0);
   /** Best distance (m) on the current course before this run. */
   private prevBest = 0;
@@ -95,6 +98,7 @@ export class PlayScene extends Scene {
     super(game);
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "scrapyardClimb");
+    this.teach = new TeachOverlay(game.storage, "first-run", { color: theme.colors.text, textColor: theme.colors.text, panelColor: theme.colors.surface, fontFamily: displayFamily(theme) });
     this.progress = loadProgress(game);
     this.view = new RunView(game.designHeight);
     this.hud.addChild(this.hudGfx, this.hintGfx, this.distText, this.scrapText, this.hint);
@@ -102,7 +106,7 @@ export class PlayScene extends Scene {
     this.scrapText.position.set(28, 62);
     this.hint.anchor.set(0.5);
     // The mute button is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.view.root, this.hud, this.panel, this.mute.root);
+    this.root.addChild(this.view.root, this.hud, this.teach.root, this.panel, this.mute.root);
   }
 
   override enter(): void {
@@ -123,6 +127,8 @@ export class PlayScene extends Scene {
     this.pauseRect = { x: this.game.viewWidth - 100, y: 8, w: 88, h: 88 };
     this.mute.place(this.pauseRect.x - 88 - 12, this.pauseRect.y);
     this.hint.position.set(this.game.viewWidth / 2, this.game.designHeight * 0.88);
+    this.teach.place(this.game.viewWidth, this.game.designHeight);
+    if (this.teach.active) this.teach.start(firstRunSteps(this.game.viewWidth, this.game.designHeight));
     if (this.mode === "garage") this.showGarage();
     if (this.mode === "results") this.showResults();
     if (this.mode === "paused") this.showPaused();
@@ -156,8 +162,14 @@ export class PlayScene extends Scene {
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.hit(this.pauseRect, p));
 
     // Right half (or â†’/D/Space) = gas; left half (or â†/A) = brake.
-    const touchGas = input.held && !onPause && p.x > this.game.viewWidth / 2;
-    const touchBrake = input.held && !onPause && p.x <= this.game.viewWidth / 2;
+    // Skip on the teach demo is a button press: never gas, and the gate holds input until that finger lifts.
+    const onSkip = input.pointerPressed && this.teach.skipContains(p);
+    if (onSkip) {
+      this.teach.skip();
+      this.gate.lock();
+    }
+    const touchGas = input.held && !onPause && !onSkip && p.x > this.game.viewWidth / 2;
+    const touchBrake = input.held && !onPause && !onSkip && p.x <= this.game.viewWidth / 2;
     const rawGas = touchGas || input.isDown("ArrowRight") || input.isDown("KeyD") || input.isDown("Space") || input.isDown("ArrowUp");
     const rawBrake = !rawGas && (touchBrake || input.isDown("ArrowLeft") || input.isDown("KeyA") || input.isDown("ArrowDown"));
 
@@ -166,6 +178,8 @@ export class PlayScene extends Scene {
     switch (this.mode) {
       case "ready":
         if (this.sdkReady && gas) {
+          // A real, ungated gas press starts the run: that is the demonstrated action.
+          this.teach.complete();
           this.portal.gameplayStart();
           this.setMode("driving");
         }
@@ -190,6 +204,10 @@ export class PlayScene extends Scene {
         break;
     }
 
+    // Ghost hand: only while waiting for the first press (never paused, in an ad break, or mid-run). Real dt.
+    this.teach.root.visible = teachVisible(this.mode, this.sdkReady, this.teach.active);
+    if (this.teach.root.visible) this.teach.update(dt);
+
     this.view.draw(this.run, dt);
     this.shake.update(dt);
     this.shake.apply(this.view.shakeLayer);
@@ -209,6 +227,7 @@ export class PlayScene extends Scene {
     this.fixed.reset();
     this.panel.removeChildren();
     this.buttons = [];
+    if (!this.teach.active) this.teach.start(firstRunSteps(this.game.viewWidth, this.game.designHeight));
     this.hint.text = this.sdkReady ? "Hold right side to drive Â· left side to brake" : "Loadingâ€¦";
     this.hint.visible = true;
     this.setMode("ready");
@@ -483,8 +502,9 @@ export class PlayScene extends Scene {
       const w = this.game.viewWidth;
       const h = this.game.designHeight;
       const a = 0.12 + 0.06 * Math.sin(this.time * 4);
+      const gz = gasZone(w, h);
       g.rect(0, 160, w / 2 - 4, h - 240).fill({ color: theme.colors.ink, alpha: a * 0.6 });
-      g.rect(w / 2 + 4, 160, w / 2 - 4, h - 240).fill({ color: theme.colors.primary, alpha: a });
+      g.rect(gz.x, gz.y, gz.w, gz.h).fill({ color: theme.colors.primary, alpha: a });
       this.hint.text = this.sdkReady ? "Hold right side to drive · left side to brake" : "Loading…";
       this.hint.visible = true;
     }
