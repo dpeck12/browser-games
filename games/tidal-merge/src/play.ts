@@ -39,6 +39,9 @@ export class PlayScene extends Scene {
   private readonly world = new Container();
   private readonly g = new Graphics();
   private readonly labels: Text[] = [];
+  /** Tier number (inside the circle) and name (under it) for the ladder on the right. */
+  private readonly ladderNums: Text[] = [];
+  private readonly ladderNames: Text[] = [];
   private readonly hud = new Container();
   private readonly hudG = new Graphics();
   private readonly scoreText = new Text({ text: "0", style: style(80, { stroke: { color: "#000000", width: 6 } }) });
@@ -203,7 +206,7 @@ export class PlayScene extends Scene {
     this.overlay.visible = true;
     this.title.text = "Tidal Merge";
     this.body.text = [
-      "Drag to aim, let go to drop.",
+      "Drag anywhere to aim (keep your finger below the jar), let go to drop.",
       "Two of the same merge into the next one up.",
       "The tide rises with every drop and falls with every merge,",
       "so keep merging. Don't let the pile cross the red line.",
@@ -276,12 +279,20 @@ export class PlayScene extends Scene {
       this.labels.push(t);
     }
     this.world.addChild(this.g, ...this.labels, this.particles.root);
+    for (let i = 0; i < TIERS; i++) {
+      const n = new Text({ text: String(i + 1), style: style(22, { fill: "#1c2a35" }) });
+      n.anchor.set(0.5);
+      const nm = new Text({ text: NAMES[i]!, style: style(20, { fill: "#cfe8ff", fontWeight: "500" }) });
+      nm.anchor.set(0.5, 0);
+      this.ladderNums.push(n);
+      this.ladderNames.push(nm);
+    }
     this.scoreText.anchor.set(0.5, 0);
     this.bestText.anchor.set(0.5, 0);
     this.nextText.anchor.set(0.5, 0);
     this.tideText.anchor.set(0.5, 0);
     this.comboText.anchor.set(0.5);
-    this.hud.addChild(this.hudG, this.scoreText, this.bestText, this.nextText, this.tideText, this.comboText);
+    this.hud.addChild(this.hudG, ...this.ladderNums, ...this.ladderNames, this.scoreText, this.bestText, this.nextText, this.tideText, this.comboText);
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
     this.legal.anchor.set(0.5, 1);
@@ -353,7 +364,9 @@ export class PlayScene extends Scene {
         const x = jx + toPixels(clampDropX(j, this.aimX));
         const y = JAR_TOP + toPixels(DROP_Y);
         const r = toPixels(RADII[j.current]!);
-        g.moveTo(x, y + r).lineTo(x, JAR_TOP + Hh).stroke({ color: "#ffffff", alpha: 0.18, width: 2 });
+        // A faint column the width of the piece shows where it will land, so the dropper stays readable with a finger on it.
+        g.rect(x - r, y + r, r * 2, JAR_TOP + Hh - y - r).fill({ color: "#ffffff", alpha: 0.06 });
+        g.moveTo(x, y + r).lineTo(x, JAR_TOP + Hh).stroke({ color: "#ffffff", alpha: 0.25, width: 2 });
         g.circle(x, y, r).fill({ color: COLOURS[j.current]!, alpha: canDrop(j) ? 1 : 0.35 }).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
       }
     } else for (const t of this.labels) t.visible = false;
@@ -373,12 +386,13 @@ export class PlayScene extends Scene {
         const row = Math.floor(i / 2);
         const cx = rx + 50 + col * 100;
         const cy = 150 + row * 90;
-        h.circle(cx, cy, 20).fill(COLOURS[i]!);
+        h.circle(cx, cy, 22).fill(COLOURS[i]!).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
+        this.ladderNums[i]!.position.set(cx, cy + 1);
+        this.ladderNames[i]!.position.set(cx, cy + 26);
       }
       this.scoreText.text = String(j.score);
       this.bestText.text = `Best ${this.best}`;
       this.comboText.text = j.combo > 1 ? `combo x${j.combo}` : "";
     }
-    void NAMES;
   }
 }
