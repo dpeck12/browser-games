@@ -387,7 +387,16 @@ export class DockView {
             .stroke({ color: "#000000", width: 3, alpha: 0.18 });
         }
         g.roundRect(c.x - 18, c.y - 4, 36, 28, 5).fill({ color: theme.colors.surface, alpha: 0.9 });
-        g.arc(c.x, c.y - 4, 11, Math.PI, 0).stroke({ color: theme.colors.surface, width: 5, alpha: 0.9 });
+        // The shackle is a half circle drawn from explicit points. `g.arc` with no current point is joined to the origin,
+        // which drew a long line from the top-left corner to every padlock (same bug as the mute button's waves).
+        for (let k = 0; k <= 10; k++) {
+          const t = Math.PI + (Math.PI * k) / 10;
+          const px = c.x + 11 * Math.cos(t);
+          const py = c.y - 4 + 11 * Math.sin(t);
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.stroke({ color: theme.colors.surface, width: 5, alpha: 0.9, cap: "round", join: "round" });
         continue;
       }
       g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).fill({ color: COLORS.slot, alpha: 0.7 });
