@@ -23,7 +23,13 @@ const LOAD_BUDGET_MS = 5_000;
 const HARD_LIMIT_MS = 30_000;
 /** Median frame time above this under 4x CPU means the title screen runs below 20 fps. */
 const FRAME_MEDIAN_LIMIT_MS = 50;
-const CPU_SLOWDOWN = 4;
+/**
+ * CI (npm run test:display:perf:ci, the load-time job in .github/workflows/ci.yml) runs this with PERF_CPU=1:
+ * a CI runner has no GPU, so WebGL is software-rendered, which is already slower than a phone's GPU
+ * for the same work. Only the load budget is checked there; frame time needs a real GPU.
+ */
+const CPU_SLOWDOWN = Number(process.env.PERF_CPU ?? 4);
+const CHECK_FRAMES = !process.env.PERF_SKIP_FRAMES;
 const NETWORK = { offline: false, latency: 70, downloadThroughput: (4 * 1024 * 1024) / 8, uploadThroughput: (1 * 1024 * 1024) / 8 };
 
 const NO_CORE = new Set(["wobble-wheels"]);
@@ -31,7 +37,7 @@ const device = selectDevices("iphone-15").find((d) => d.orientation === "landsca
 const OUT = join(ROOT, "test-results", "perf");
 
 for (const game of discoverGames()) {
-  test(`${game.folder}: load and frame time under 4x CPU on 4G`, async ({ playwright, browserName }) => {
+  test(`${game.folder}: load and frame time under ${CPU_SLOWDOWN}x CPU on 4G`, async ({ playwright, browserName }) => {
     test.skip(browserName !== "chromium", "CPU and network throttling use the Chromium DevTools protocol");
     test.setTimeout(HARD_LIMIT_MS + 30_000);
 
@@ -107,7 +113,7 @@ for (const game of discoverGames()) {
 
       expect(loadMs, `load-to-interactive over the ${HARD_LIMIT_MS / 1000} s hard limit`).toBeLessThan(HARD_LIMIT_MS);
       expect(loadMs, `load-to-interactive over the ${LOAD_BUDGET_MS / 1000} s budget`).toBeLessThan(LOAD_BUDGET_MS);
-      expect(result.frameMedianMs, "median frame time on the title screen under 4x CPU").toBeLessThan(FRAME_MEDIAN_LIMIT_MS);
+      if (CHECK_FRAMES) expect(result.frameMedianMs, "median frame time on the title screen under 4x CPU").toBeLessThan(FRAME_MEDIAN_LIMIT_MS);
       expect(errors, "console/page/network errors").toEqual([]);
     } finally {
       await close();

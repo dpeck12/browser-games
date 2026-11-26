@@ -32,3 +32,48 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run perf:bundle -- --fail
+
+  # Load-time budget (#28): every game, default build, on "regular 4G" (4 Mbit/s, 70 ms) in a real browser.
+  # Fails over 5 s (CrazyGames' budget). CPU is not slowed here: the runner renders WebGL in software, which is
+  # already slower than a phone GPU, and frame time is not checked in CI. The 4x-CPU numbers with a real GPU
+  # come from `npm run test:display:perf` locally (docs/display-test-perf.md).
+  load-time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm run build:display
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install browsers and system libraries
+        run: npx playwright install --with-deps chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+      - name: Install system libraries only (browsers cached)
+        run: npx playwright install-deps chromium
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+      - run: npm run test:display:perf:ci
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Load time on 4G (budget 5 s)" >> "$GITHUB_STEP_SUMMARY"
+          for f in test-results/perf/*.json; do
+            node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(`- ${j.game}: ${(j.loadMs/1000).toFixed(1)} s, ${j.transferredKB} KB`)' "$f" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-time
+          path: |
+            test-results/perf
+            test-results/artifacts
+          retention-days: 14
+          if-no-files-found: ignore
