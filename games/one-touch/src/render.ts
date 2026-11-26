@@ -74,6 +74,11 @@ export class WorldView {
     this.trail.length = 0;
   }
 
+  /** Forget the kite's tail. Call whenever the kite jumps back to the start (a retry), or the tail draws a line across the screen (#134). */
+  clearTrail(): void {
+    this.trail.length = 0;
+  }
+
   /**
    * `bob` offsets the kite visually while waiting to start. `kiteScale` draws
    * the kite larger than its collision size (used only for the store thumbnail).

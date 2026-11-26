@@ -192,6 +192,7 @@ export class PlayScene extends Scene {
 
   private resetToStart(): void {
     this.state = initialState(this.level);
+    this.view.clearTrail();
     this.fixed.reset();
     this.mode = "ready";
     this.readyTime = 0;
