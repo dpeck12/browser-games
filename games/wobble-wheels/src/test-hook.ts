@@ -50,6 +50,7 @@ export function installTestHook(): void {
 
   const api: BgApi = {
     gameId: "wobble-wheels",
+    insetAware: false,
     get scene() {
       return screenName;
     },

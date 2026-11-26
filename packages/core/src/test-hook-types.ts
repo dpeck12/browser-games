@@ -35,6 +35,8 @@ export interface BgText extends BgRect {
 
 export interface BgApi {
   gameId: string;
+  /** False for a game that does not use core's Game and so ignores the safe-area insets (Wobble Wheels). Default true. */
+  insetAware?: boolean;
   /** Class name of the active scene, e.g. "TitleScene". Minified in builds, so use sceneSerial to detect changes. */
   scene: string | null;
   /** Counts scene switches. Changes whenever the screen changes, even if class names are minified to the same thing. */

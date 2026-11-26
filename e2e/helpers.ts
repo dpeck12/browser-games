@@ -148,7 +148,7 @@ export async function canvasInfo(page: Runner): Promise<CanvasInfo> {
     // the area the canvas is expected to fill. The insets reach the page through the same custom properties.
     const root = getComputedStyle(document.documentElement);
     // Games that do not use @bg/core (no test hook) have no inset handling, so they fill the whole viewport.
-    const usesCore = Boolean((window as unknown as { __bg?: unknown }).__bg);
+    const usesCore = Boolean((window as unknown as { __bg?: { insetAware?: boolean } }).__bg) && (window as unknown as { __bg: { insetAware?: boolean } }).__bg.insetAware !== false;
     const inset = (side: string): number => (usesCore ? Number.parseFloat(root.getPropertyValue(`--bg-safe-${side}`)) || 0 : 0);
     return {
       count: canvases.length,

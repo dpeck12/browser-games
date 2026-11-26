@@ -1,3 +1,4 @@
+import { darken, withAlpha } from "@bg/core/theme-helpers";
 import { theme } from "./theme";
 
 /**
@@ -9,18 +10,7 @@ import { theme } from "./theme";
 
 const { colors: c, materials: m, shape: s, font: f } = theme;
 
-/** Darken a #rrggbb colour by a fraction (0..1), for button lips. Mirrors core `darken`. */
-function darken(hex: string, amount: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const ch = (shift: number): number => Math.round(((n >> shift) & 255) * (1 - amount));
-  return `rgb(${ch(16)}, ${ch(8)}, ${ch(0)})`;
-}
-
-/** #rrggbb to an rgba() string, for translucent overlays. */
-function alpha(hex: string, a: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
-}
+const alpha = withAlpha;
 
 const display = `"${f.display}", system-ui, sans-serif`;
 const body = `"${f.body}", system-ui, sans-serif`;

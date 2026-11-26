@@ -21,6 +21,9 @@ export {
   loadThemeFonts,
   objectRadius,
   themeCase,
+  mix,
+  withAlpha,
+  materialOf,
   type ButtonKind,
   type GameTheme,
 } from "./theme";
