@@ -35,3 +35,4 @@ export {
   type Summary,
 } from "./analytics";
 export { ease, Tween, Tweens, Shake, HitStop, Particles, type Easing, type BurstOptions } from "./juice";
+export { median, rampReport, describeRamp, type RampOptions, type RampReport } from "./ramp";

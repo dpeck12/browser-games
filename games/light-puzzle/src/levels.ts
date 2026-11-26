@@ -237,33 +237,94 @@ const TEXT: LevelText[] = [
       G> .  .  .  .  .  .  \  .
       .  .  B^ .  .  .  #  .  s/+`,
   },
-  // Levels 21-40: found by sim/gen.ts (seeded search, solver-proved par 6-9, at most 40k solver states).
+  // Levels 21-40: found by sim/gen.ts (seeded search, solver-proved par 4-9, at most 40k solver states), ordered by par then solver search size so difficulty only rises.
   {
-    id: "l21-805",
-    name: "Switchyard",
-    par: 6,
+    id: "l21-14",
+    name: "Skylight",
+    par: 4,
     map: String.raw`
-      . . Rv . \ . . Lr
-      . . . . . \+ . .
-      . . / . / Lr . s/
-      # . . . . . . .
-      . . . . . . . .
-      . . . # / . . .`,
+      .  Rv .  \  .  .  .  .
+      .  .  .  #  .  Lr .  .
+      .  /  .  /  .  .  /+ .
+      .  .  .  .  .  .  .  .
+      .  .  .  .  .  /  .  .
+      #  .  .  .  .  .  .  .`,
   },
   {
-    id: "l22-1276",
-    name: "Long Way Round",
-    par: 6,
+    id: "l22-95",
+    name: "Mirror Walk",
+    par: 4,
     map: String.raw`
-      . . . . . Rv . .
-      . . . / . . . .
-      . . . . . . . .
-      . \ . / . \ # .
-      s/ . Lr . \+ . . #
-      Lr . . . . . . .`,
+      .  Gv .  \  .  Lg .  #
+      #  .  .  .  .  \  .  R<
+      .  .  .  \  .  .  .  .
+      .  .  \  .  .  \  .  .
+      \+ .  .  .  .  .  .  .
+      .  .  Lr .  .  \  .  .`,
   },
   {
-    id: "l23-345",
+    id: "l23-7",
+    name: "Tidepool",
+    par: 5,
+    map: String.raw`
+      .  Lg .  .  .  .  .  .
+      .  .  .  #  \  .  .  R<
+      #  .  .  /  .  .  .  .
+      .  .  .  .  .  .  .  .
+      \  .  .  .  /  .  .  Lr
+      .  .  .  G^ .  .  /+ .`,
+  },
+  {
+    id: "l24-10",
+    name: "Lantern Row",
+    par: 5,
+    map: String.raw`
+      .  .  /  .  .  .  .  /+
+      .  .  .  .  .  .  .  .
+      .  #  .  .  .  .  .  .
+      .  \  .  Lr \  .  .  R<
+      .  .  .  #  .  .  .  .
+      .  .  .  .  \  .  .  .`,
+  },
+  {
+    id: "l25-69",
+    name: "Quiet Corner",
+    par: 5,
+    map: String.raw`
+      #  Lg .  .  .  .  .  .
+      .  .  .  .  .  .  /+ .
+      .  .  .  /  .  /  .  .
+      /  /  .  .  /  .  .  .
+      .  .  .  #  .  .  .  .
+      .  \  .  Lr R^ G^ .  .`,
+  },
+  {
+    id: "l26-42",
+    name: "Half Light",
+    par: 5,
+    map: String.raw`
+      \  .  .  .  .  .  .  .
+      .  .  .  .  .  .  .  .
+      Lr .  .  .  \  .  .  G<
+      R> .  \  #  .  .  Lg .
+      .  .  /  .  .  .  .  #
+      .  .  /+ .  \  .  \  .`,
+  },
+  {
+    id: "l27-1216",
+    name: "Hall of Mirrors",
+    par: 6,
+    tip: "Tinted glass lets only its own colour through",
+    map: String.raw`
+      . . Ly . . . . .
+      . . . . . /+ . .
+      . . / . . / . .
+      Y> . / . . . . /
+      # # . . . . . .
+      . . . . . s\ Fr Lr`,
+  },
+  {
+    id: "l28-345",
     name: "Cat's Cradle",
     par: 6,
     map: String.raw`
@@ -275,56 +336,7 @@ const TEXT: LevelText[] = [
       . . . . . \ . .`,
   },
   {
-    id: "l24-278",
-    name: "Tinted Glass",
-    par: 6,
-    map: String.raw`
-      \ . / . . # . .
-      . . . \ . \ . R<
-      . . . . / . . .
-      Lg /+ . . . / . /
-      . . . . . . # .
-      . . . . G^ Lr . \ `,
-  },
-  {
-    id: "l25-130",
-    name: "Stained Pane",
-    par: 6,
-    map: String.raw`
-      . Rv . / . . . .
-      . . . . . . # .
-      # / . \ /+ Lr . .
-      . \ . . \ . Lg .
-      . . / . . . . .
-      . G^ . . \ . \ .`,
-  },
-  {
-    id: "l26-569",
-    name: "Dusk",
-    par: 6,
-    map: String.raw`
-      . . . \ . \ # .
-      / # . . . . . \+
-      G> . . / . / . Lg
-      . . . . . \ . Lr
-      . . . . . . . .
-      . . R^ . . / . \ `,
-  },
-  {
-    id: "l27-805",
-    name: "Lattice",
-    par: 6,
-    tip: "Tinted glass lets only its own colour through",
-    map: String.raw`
-      . . Yv . \ . . Lr
-      . . . . . \+ . Fr
-      . . / . / Ly . s/
-      # . . . . . . .
-      . . . . . . . .
-      . . . # / . . .`,
-  },
-  {
-    id: "l28-922",
+    id: "l29-922",
     name: "Weave",
     par: 6,
     map: String.raw`
@@ -336,55 +348,31 @@ const TEXT: LevelText[] = [
       . . . . . Y^ . #`,
   },
   {
-    id: "l29-1216",
-    name: "Hall of Mirrors",
+    id: "l30-1276",
+    name: "Long Way Round",
     par: 6,
     map: String.raw`
-      . . Ly . . . . .
-      . . . . . /+ . .
-      . . / . . / . .
-      Y> . / . . . . /
-      # # . . . . . .
-      . . . . . s\ Fr Lr`,
+      . . . . . Rv . .
+      . . . / . . . .
+      . . . . . . . .
+      . \ . / . \ # .
+      s/ . Lr . \+ . . #
+      Lr . . . . . . .`,
   },
   {
-    id: "l30-1361",
-    name: "Gridlock",
+    id: "l31-917",
+    name: "Amber Gate",
     par: 7,
     map: String.raw`
-      . \ \ . . / . .
+      # . Rv . Gv . . .
+      . . . . . . . /+
+      . . . # \ . . /
+      \ Lr \! . / Lg # .
       . . . . . . . .
-      G> . \ Lg . \ . .
-      R> . . / /+ \ . Lr
-      # . . . # . . .
-      . . . / . . . .`,
+      . . . . \ / . \ `,
   },
   {
-    id: "l31-671",
-    name: "Bolt Hole",
-    par: 7,
-    map: String.raw`
-      \ . Lg . / . . /
-      . . . . . . . .
-      . . / /+ Lr . / .
-      . . . . . \ . /
-      G> . \ . . . # .
-      . . . # . R^ . .`,
-  },
-  {
-    id: "l32-857",
-    name: "Lock and Key",
-    par: 7,
-    map: String.raw`
-      \ . . . . Gv . #
-      . # . . . . . .
-      Lg . . / . \ . .
-      . . \ . . \ \ Lr
-      . . . . . . . .
-      . . R^ /+ . / . /`,
-  },
-  {
-    id: "l33-217",
+    id: "l32-217",
     name: "Prism Row",
     par: 7,
     map: String.raw`
@@ -396,16 +384,28 @@ const TEXT: LevelText[] = [
       . / . \ . . G^ #`,
   },
   {
-    id: "l34-917",
-    name: "Amber Gate",
+    id: "l33-857",
+    name: "Lock and Key",
     par: 7,
     map: String.raw`
-      # . Rv . Gv . . .
-      . . . . . . . /+
-      . . . # \ . . /
-      \ Lr \! . / Lg # .
+      \ . . . . Gv . #
+      . # . . . . . .
+      Lg . . / . \ . .
+      . . \ . . \ \ Lr
       . . . . . . . .
-      . . . . \ / . \ `,
+      . . R^ /+ . / . /`,
+  },
+  {
+    id: "l34-671",
+    name: "Bolt Hole",
+    par: 7,
+    map: String.raw`
+      \ . Lg . / . . /
+      . . . . . . . .
+      . . / /+ Lr . / .
+      . . . . . \ . /
+      G> . \ . . . # .
+      . . . # . R^ . .`,
   },
   {
     id: "l35-255",
@@ -420,19 +420,7 @@ const TEXT: LevelText[] = [
       . # / . . \ . .`,
   },
   {
-    id: "l36-1140",
-    name: "Kaleidoscope",
-    par: 8,
-    map: String.raw`
-      # . Gv . . . . \
-      . . . / . . . .
-      . # / . . \ . .
-      Ly Lr Fr s\ . . / Lg
-      . . . . \+ . . .
-      / . . \ . . Y^ .`,
-  },
-  {
-    id: "l37-604",
+    id: "l36-604",
     name: "Spectrum",
     par: 8,
     map: String.raw`
@@ -444,19 +432,19 @@ const TEXT: LevelText[] = [
       \ # Y^ G^ . / . .`,
   },
   {
-    id: "l38-602",
-    name: "Refraction",
-    par: 9,
+    id: "l37-1140",
+    name: "Kaleidoscope",
+    par: 8,
     map: String.raw`
-      . \ . . / . . .
-      . . . # . . . .
-      . . . Ly / . . Y<
-      Lg Fr . \ . / # s/+
-      . Lr . . / . . .
-      / . . \ . G^ . .`,
+      # . Gv . . . . \
+      . . . / . . . .
+      . # / . . \ . .
+      Ly Lr Fr s\ . . / Lg
+      . . . . \+ . . .
+      / . . \ . . Y^ .`,
   },
   {
-    id: "l39-1411",
+    id: "l38-1411",
     name: "Afterglow",
     par: 8,
     map: String.raw`
@@ -466,6 +454,18 @@ const TEXT: LevelText[] = [
       Lg . # / . . \ .
       . . . . / . . .
       \+ / . \ . . . #`,
+  },
+  {
+    id: "l39-602",
+    name: "Refraction",
+    par: 9,
+    map: String.raw`
+      . \ . . / . . .
+      . . . # . . . .
+      . . . Ly / . . Y<
+      Lg Fr . \ . / # s/+
+      . Lr . . / . . .
+      / . . \ . G^ . .`,
   },
   {
     id: "l40-602",

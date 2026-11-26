@@ -1,3 +1,4 @@
+import { describeRamp, rampReport } from "@bg/core";
 import { describe, expect, it } from "vitest";
 import { LEVELS } from "./levels";
 import { TUNING, initialBoard, isSolved } from "./sim/board";
@@ -44,10 +45,10 @@ describe("levels", () => {
 
 describe("levels 21-40", () => {
   const late = LEVELS.slice(20);
-  it("are hard but short: proved par 6 to 10, at most 3 loose tiles, solver search small enough for the in-game hint", () => {
+  it("are hard but short: proved par 4 to 10, at most 3 loose tiles, solver search small enough for the in-game hint", () => {
     for (const lv of late) {
       const r = solve(lv);
-      expect(r.minMoves, lv.id).toBeGreaterThanOrEqual(6);
+      expect(r.minMoves, lv.id).toBeGreaterThanOrEqual(4);
       expect(r.minMoves, lv.id).toBeLessThanOrEqual(10);
       expect(r.states, lv.id).toBeLessThanOrEqual(60_000);
       expect(lv.pieces.filter((p) => p.mobility === "loose").length, lv.id).toBeLessThanOrEqual(3);
@@ -57,5 +58,22 @@ describe("levels 21-40", () => {
   it("introduce colour filters", () => {
     expect(late.some((lv) => lv.filters.length > 0)).toBe(true);
     expect(LEVELS.slice(0, 20).every((lv) => lv.filters.length === 0)).toBe(true);
+  });
+});
+
+describe("difficulty ramp (#149)", () => {
+  const pars = LEVELS.map((l) => l.par);
+  it("par climbs across the 40 levels with no wall and no dip (windows of 5)", () => {
+    const r = rampReport(pars, { window: 5, maxRatio: 1.6 });
+    expect(r.ok, describeRamp(r)).toBe(true);
+  });
+
+  it("levels 21-40 never get easier by par from one level to the next", () => {
+    for (let i = 21; i < 40; i++) expect(pars[i]!, LEVELS[i]!.id).toBeGreaterThanOrEqual(pars[i - 1]!);
+  });
+
+  it("the first level of world 3 is no easier than the last of world 2 by more than one move", () => {
+    expect(pars[20]!).toBeGreaterThanOrEqual(pars[19]! - 1);
+    expect(pars[20]! - pars[19]!).toBeLessThanOrEqual(1);
   });
 });
