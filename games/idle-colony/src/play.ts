@@ -1,4 +1,4 @@
-import { Button, MuteButton, Particles, Rng, Scene, Shake, bodyStyle, darken, displayStyle, hashSeed, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, MuteButton, Particles, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
@@ -130,6 +130,8 @@ export class PlayScene extends Scene {
   private readonly pauseButton = new Graphics();
   private readonly pauseRect: Rect = { x: 1280 - 16 - BUTTON, y: 8, w: BUTTON, h: BUTTON };
   private readonly mute: MuteButton;
+  /** Ghost-hand demo of the first tap on the rock; shown once per device. */
+  private readonly teach: TeachOverlay;
 
   private readonly shop = new Graphics();
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
@@ -194,6 +196,7 @@ export class PlayScene extends Scene {
       if (gained > 0 && seconds >= WELCOME_MIN_S) this.away = { seconds, gained };
     }
     this.mute = new MuteButton(audio, BUTTON);
+    this.teach = new TeachOverlay(game.storage, "first-mine", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
     this.buttonA.place(this.rectA.x + this.rectA.w / 2, this.rectA.y + this.rectA.h / 2);
     this.buttonB.place(this.rectB.x + this.rectB.w / 2, this.rectB.y + this.rectB.h / 2);
     this.goalSeen = currentGoal(this.state);
@@ -254,10 +257,16 @@ export class PlayScene extends Scene {
       this.mute.toggle();
       click = null;
     }
+    // Skip on the tap demo: not a mining tap and not a "tap to begin".
+    if (input.pointerPressed && this.teach.skipContains(p)) {
+      this.teach.skip();
+      click = null;
+    }
     if (input.wasPressed("KeyM")) this.mute.toggle();
     const space = input.wasPressed("Space");
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (click !== null && inside(click, this.pauseRect));
 
+    this.updateTeach(dt);
     if (this.mode !== "launch") advance(this.state, dt * this.speed);
     // Ore events happen only in live play, never while paused, away or on the upgrades screen.
     if (this.mode === "playing") {
@@ -428,6 +437,27 @@ export class PlayScene extends Scene {
       }
     }
     if (inside(p, this.launchRect) && canLaunch(this.state)) this.doLaunch();
+  }
+
+  /** The first tap on the rock: a ghost hand taps it until the player does, or Skip. Never again after that. */
+  private updateTeach(dt: number): void {
+    if (this.teach.progress.taught) {
+      this.teach.root.visible = false;
+      return;
+    }
+    if (this.state.taps > 0) {
+      this.teach.markTaught();
+      return;
+    }
+    if (this.mode !== "ready" && this.mode !== "playing") {
+      this.teach.root.visible = false;
+      return;
+    }
+    const at = { x: ROCK.x, y: ROCK.y - ROCK.r * 0.3 };
+    const cur = this.teach.progress.step;
+    if (!this.teach.active || !cur || cur.kind !== "tap" || cur.at.x !== at.x || cur.at.y !== at.y) this.teach.start([{ kind: "tap", at }]);
+    this.teach.root.visible = true;
+    this.teach.update(dt);
   }
 
   private mineTap(x: number, y: number): void {
@@ -689,7 +719,7 @@ export class PlayScene extends Scene {
     const ur = this.upgradesRect;
     this.upgradesBtn.place(ur.x + ur.w / 2, ur.y + ur.h / 2);
     this.upgradesBtnHot.place(ur.x + ur.w / 2, ur.y + ur.h / 2);
-    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesBtn.root, this.upgradesBtnHot.root);
+    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesBtn.root, this.upgradesBtnHot.root, this.teach.root);
 
     // Upgrades and achievements screen (hidden until opened; above the HUD, below the mute button).
     this.upgTitle.visible = false;
@@ -732,6 +762,8 @@ export class PlayScene extends Scene {
     this.upg.visible = false;
     // Mute is added to the scene root (above the overlay) in the constructor; 12 px gap from pause.
     this.mute.place(this.pauseRect.x - BUTTON - 12, this.pauseRect.y);
+    // The top-centre holds the shop buttons here, so Skip goes in the gap between the rock and the shop column.
+    this.teach.placeSkip(674, 596, 108);
     for (const rect of this.shopRects) {
       const name = new Text({ text: "", style: displayStyle(theme, 31) });
       const info = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });

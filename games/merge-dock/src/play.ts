@@ -1,4 +1,4 @@
-import { Button as CoreButton, FixedStep, MuteButton, Scene, bodyStyle, displayStyle, drawPanel, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button as CoreButton, FixedStep, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
@@ -7,7 +7,7 @@ import { dayKey } from "./date";
 import { DAYS } from "./days";
 import { addBonusCoins, dayCleared, liveDailyStreak, loadProgress, recordDailyWin, recordLoss, recordPlay, recordRush, recordWin, saveProgress, type Progress } from "./progress";
 import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
-import { DockView, inShipZone, slotAt } from "./render";
+import { DockView, inShipZone, slotAt, slotCenter } from "./render";
 import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
 import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
 import type { DayConfig } from "./sim/types";
@@ -91,6 +91,9 @@ export class PlayScene extends Scene {
   /** Time (scene seconds) when a one-off day tip hides, or 0 for none. */
   private tipUntil = 0;
   private readonly mute: MuteButton;
+  /** Ghost-hand demo of the first merge on day 1; shown once per device. */
+  private readonly teach: TeachOverlay;
+  private pressOnSkip = false;
 
   private readonly hud = new Container();
   private readonly dayText = new Text({ text: "", style: displayStyle(theme, theme.scale.body) });
@@ -144,6 +147,7 @@ export class PlayScene extends Scene {
     this.rush = this.progress.rushOn;
     this.dayIndex = clampDay(startDay ?? this.progress.unlocked);
     this.mute = new MuteButton(audio, 88);
+    this.teach = new TeachOverlay(game.storage, "first-merge", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
     this.primary = new Btn(340);
     this.secondary = new Btn(520);
     this.prevDay = new Btn(88);
@@ -200,15 +204,17 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     // A new press (pointer or key) starts clean; only a pointer press can land on a button.
-    if (input.pressed) this.pressOnPause = this.pressOnMute = false;
+    if (input.pressed) this.pressOnPause = this.pressOnMute = this.pressOnSkip = false;
     if (input.pointerPressed) {
+      this.pressOnSkip = this.teach.skipContains(p);
+      if (this.pressOnSkip) this.teach.skip();
       this.pressOnPause = this.hud.visible && hit(this.pauseRect, p);
       this.pressOnMute = this.mute.contains(p);
       if (this.pressOnMute) this.mute.toggle();
     }
     if (input.wasPressed("KeyM")) this.mute.toggle();
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
-    const tap = input.pressed && !this.pressOnPause && !this.pressOnMute;
+    const tap = input.pressed && !this.pressOnPause && !this.pressOnMute && !this.pressOnSkip;
     let dropAt: { x: number; y: number } | null = null;
 
     switch (this.mode) {
@@ -259,6 +265,7 @@ export class PlayScene extends Scene {
         break;
     }
 
+    this.updateTeach(dt);
     this.view.consume(this.state, dropAt);
     this.view.draw(this.state, this.mode === "playing" || this.mode === "dayEnd" ? dt : 0, this.time);
     this.updateHud();
@@ -270,7 +277,7 @@ export class PlayScene extends Scene {
   private handleDrag(p: { x: number; y: number }): { x: number; y: number } | null {
     const input = this.game.input;
     const view = this.view;
-    if (input.pressed && !this.pressOnPause && !this.pressOnMute) {
+    if (input.pressed && !this.pressOnPause && !this.pressOnMute && !this.pressOnSkip) {
       const slot = slotAt(p.x, p.y);
       if (slot >= 0 && this.state.slots[slot]) view.drag = { slot, x: p.x, y: p.y };
     }
@@ -297,6 +304,7 @@ export class PlayScene extends Scene {
         done = true;
         this.teachMerge = false;
         this.hint.visible = false;
+        this.teach.markTaught();
         this.sfx("merge", "coin", 0.6);
       } else if (move(s, from, target)) {
         done = true;
@@ -546,6 +554,41 @@ export class PlayScene extends Scene {
     this.portal.gameplayStart();
   }
 
+  /** Day 1: show a ghost hand dragging one crate onto its twin, until the first merge or Skip. */
+  private updateTeach(dt: number): void {
+    if (this.mode !== "playing" || !this.teachMerge || this.teach.progress.taught) {
+      this.teach.root.visible = false;
+      return;
+    }
+    const pair = this.matchingPair();
+    if (!pair) {
+      this.teach.root.visible = false;
+      return;
+    }
+    const from = slotCenter(pair[0]);
+    const to = slotCenter(pair[1]);
+    const cur = this.teach.progress.step;
+    if (!this.teach.active || !cur || cur.kind !== "drag" || cur.from.x !== from.x || cur.from.y !== from.y || cur.to.x !== to.x || cur.to.y !== to.y) {
+      this.teach.start([{ kind: "drag", from, to }]);
+    }
+    this.teach.root.visible = true;
+    // Not while the player is already dragging a crate.
+    if (this.view.drag) this.teach.root.visible = false;
+    this.teach.update(dt);
+  }
+
+  /** Two visible crates of the same tier (and line) that the demo can merge, or null. */
+  private matchingPair(): [number, number] | null {
+    const s = this.state;
+    for (let i = 0; i < s.slots.length; i++) {
+      if (!s.slots[i] || s.fog[i]! > 0) continue;
+      for (let j = i + 1; j < s.slots.length; j++) {
+        if (s.slots[j] === s.slots[i] && !(s.fog[j]! > 0)) return [i, j];
+      }
+    }
+    return null;
+  }
+
   // --- HUD --------------------------------------------------------------
 
   private buildHud(): void {
@@ -563,7 +606,8 @@ export class PlayScene extends Scene {
       .rect(b.x + 27, b.y + 22, 12, 44)
       .rect(b.x + 49, b.y + 22, 12, 44)
       .fill(colors.onPrimary);
-    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hintPlate, this.hint);
+    this.teach.place(W, H);
+    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hintPlate, this.hint, this.teach.root);
 
     this.overlayDim.rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
     this.overlayTitle.anchor.set(0.5);

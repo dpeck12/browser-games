@@ -1,4 +1,4 @@
-import { Button, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, themeCase, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
@@ -169,6 +169,8 @@ export class PlayScene extends Scene {
   private readonly speedBtn: Btn;
   private readonly rewardBtn: Btn;
   private readonly buildBtns: PickBtn[];
+  /** Ghost-hand demo of the first build (tap a slot, tap a tower); shown once per device. */
+  private readonly teach: TeachOverlay;
 
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
@@ -193,6 +195,9 @@ export class PlayScene extends Scene {
     super(game);
     this.progress = loadProgress(game.storage);
     this.muteButton = new MuteButton(audio, TAP);
+    this.teach = new TeachOverlay(game.storage, "first-build", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
+    // Players who built a tower before this overlay existed have already been taught.
+    if (this.progress.taught) this.teach.markTaught();
 
     this.startBtn = this.makeButton("Start wave", "primary", SIDE_W, 100, () => this.beginWave());
     this.speedBtn = this.makeButton("1x", "secondary", 110, TAP, () => (this.speed = this.speed === 1 ? 2 : 1));
@@ -237,7 +242,9 @@ export class PlayScene extends Scene {
     let tapped: { x: number; y: number } | null = null;
     // Hit-test with pointerPressed: this game has no action keys, and a key press has no pointer position.
     // The mute button comes first so it works on every screen and never fires an overlay button under it.
-    const onMute = input.pointerPressed && this.muteButton.contains(p);
+    const onSkip = input.pointerPressed && this.teach.skipContains(p);
+    if (onSkip) this.teach.skip();
+    const onMute = (input.pointerPressed && this.muteButton.contains(p)) || onSkip;
     if (input.pointerPressed) {
       this.pressButton = onMute ? null : this.buttonAt(p.x, p.y);
       this.pressStart = { ...p };
@@ -246,7 +253,7 @@ export class PlayScene extends Scene {
       this.lastAngle = this.pointerAngle(p);
       if (this.pressButton) this.pressButton.onPress();
     }
-    if (input.wasPressed("KeyM") || onMute) this.muteButton.toggle();
+    if (input.wasPressed("KeyM") || (onMute && !onSkip)) this.muteButton.toggle();
     const onPause = input.pointerPressed && !onMute && this.pointerOnPause(p);
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || onPause;
     if (input.held && !this.pressButton && !onPause && !this.pressOnMute) this.trackDrag(p);
@@ -310,7 +317,35 @@ export class PlayScene extends Scene {
       guide: hint && this.selected < 0 ? guideSlot(this.state.towers) : -1,
     });
     this.updateJuice(dt);
+    this.updateTeach(dt);
     this.updateHud();
+  }
+
+  /** First build: a ghost hand taps the guide slot, then the first tower button, until a tower is built or Skip. */
+  private updateTeach(dt: number): void {
+    const slot = this.mode === "build" && this.buildHintOn() ? guideSlot(this.state.towers) : -1;
+    if (slot < 0 || this.teach.progress.taught) {
+      this.teach.root.visible = false;
+      return;
+    }
+    let at: { x: number; y: number };
+    let label: string;
+    if (this.selected < 0) {
+      at = this.view.slotScreen(this.state, slot);
+      label = "Tap a slot";
+    } else {
+      const b = this.buildBtns.find((x) => x.enabled && x.root.visible);
+      if (!b) {
+        this.teach.root.visible = false;
+        return;
+      }
+      at = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+      label = "Then pick a tower";
+    }
+    const cur = this.teach.progress.step;
+    if (!this.teach.active || !cur || cur.kind !== "tap" || cur.at.x !== at.x || cur.at.y !== at.y) this.teach.start([{ kind: "tap", at, label }]);
+    this.teach.root.visible = true;
+    this.teach.update(dt);
   }
 
   // --- juice --------------------------------------------------------------
@@ -706,6 +741,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       if (!this.progress.taught) {
         // First build done: the hint never shows again on this device.
         this.progress.taught = true;
+        this.teach.markTaught();
         saveProgress(this.game.storage, this.progress);
       }
       this.saveRun();
@@ -815,6 +851,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       this.pauseButton,
       this.banner,
       this.hint,
+      this.teach.root,
     );
     this.banner.anchor.set(0.5);
     this.banner.visible = false;
@@ -852,6 +889,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       .fill(C.text);
 
     this.muteButton.place(b.x - 12 - TAP, b.y);
+    this.teach.place(w, h);
 
     // Left panel: status. Right panel: building and wave controls.
     this.waveText.position.set(24, 20);
