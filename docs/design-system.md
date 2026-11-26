@@ -1,10 +1,10 @@
-# Design system (draft, 25 Nov 2026)
+# Design system (26 Nov 2026)
 
 Ticket: [#102](https://github.com/dpeck12/browser-games/issues/102). Evidence: [design-audit.md](design-audit.md).
 
 **Decisions made (Dan, 25 Nov 2026):** each game gets its **own look**, generated from shared rules. **AI and agents create the art using tools**, so every rule below has to be something an agent can follow and a script can check.
 
-**Status:** this file holds the colour roles and the derivation method only. Typography, shape language, UI components and the design brief template come next (see the end).
+**Status (26 Nov 2026):** complete for the 20 games. Colour roles and derivation (sections 1 to 3), typography and shape language (3c, 3d), checks (4 and the CI section), the themed UI in `@bg/core` (`Button`, `drawPanel`, text styles, and the pixi-free `@bg/core/theme-helpers`), art rules for characters and scenery ([art-rules.md](art-rules.md)) and the new-game design brief ([new-game-checklist.md](new-game-checklist.md)) all exist. What is left is in section 6.
 
 ## 1. Principle: a look is derived, not picked
 
@@ -226,17 +226,17 @@ Run `node scripts/design/fetch-fonts.mjs`, then `render-preview.mjs`, then `scre
 - **Contrast failures exist.** Using colour pairs found in the code (they may not be used together everywhere): white on Merge Dock's green button `#3fbf6a` is **2.37:1**, below even the 3:1 large-text minimum. White on Beam Blend's blue button `#2f7fd0` is **4.14:1**, below 4.5:1 and acceptable only because the label is large and bold. By contrast, the template's dark label on its green button is 12.05:1 and Ringhop's dark label on yellow is 13.14:1.
 - **Side bug seen while capturing:** Sprout Empire's `iphone-15-landscape` screenshot shows a lighter purple strip on the right (the page background `#2a1f4a` against a darker game area). It is a background mismatch, not part of the design system, but a theme `bg` role would remove this kind of mismatch.
 
-## 6. Still to do
+## 6. Status of the original to-do list (26 Nov 2026)
 
-1. **Seed table:** first draft done and rendered as mock-ups (section 3). Needs Dan's review of the hue choices. Material table done (section 3b); needs your review of the setting-to-material choices.
-2. **Typography:** done (3c): 7 display fonts plus Nunito, 25 to 37 KB per game, OFL licensed. Still to do: load fonts before first draw in a real game.
-3. **Shape language:** done (3d) for UI and simple objects. Still to do: rules for characters and scenery art, which matter most for agent-made art.
-4. **UI components:** shared `Button`, text style, panel and HUD in `packages/core`, reading from the theme.
-5. **Design brief template and agent workflow:** one page that an agent fills in and turns into theme, covers and art, plus a checklist for reviewing generated art (consistent style, not generic, matches theme).
-6. **Check script** (`scripts/`): contrast, role separation and portfolio distinctness from section 4.
-7. **Pilot** on the daily puzzle ([#97](https://github.com/dpeck12/browser-games/issues/97)), and restyle the five template games as a test of the rules.
+1. **Seed table:** done, rendered as mock-ups (section 3) and used by 20 games. The hue choices were not reviewed by a person; the portfolio check keeps them apart and readable.
+2. **Typography:** done (3c): 7 display fonts plus Nunito, 25 to 37 KB per game, OFL licensed, loaded before the first draw in all 20 games (`loadThemeFonts`).
+3. **Shape language:** done (3d), and the character and scenery rules are in [art-rules.md](art-rules.md). Those rules have not yet been applied back to Moonlit Fang's roofs or Wobble Wheels' buggy.
+4. **UI components:** done: `Button` (kind, size, icon), text styles, `drawPanel`, `EndPanel`, `MuteButton` read from the theme. Some older games still draw their own compact buttons.
+5. **Design brief template and agent workflow:** done: the game-level brief and the steps are in [new-game-checklist.md](new-game-checklist.md); the per-object art brief and the review checklist are in [art-rules.md](art-rules.md).
+6. **Check script:** done: `check-portfolio.mjs` and `check-source.mjs` run in CI.
+7. **Pilot:** the system was first applied by restyling the 16 existing games, then to the four newer games (Blast Chain, Block Spin, Hold Still, Tidal Merge) after they were built, so no game has yet been designed from its brief before its first line of code. The first new game should be the true end-to-end test.
 
-## 7. Applied to the 16 existing games (25 Nov 2026)
+## 7. Applied to the first 16 games (25 Nov 2026)
 
 All 16 games were restyled onto the system: each has a brief in [scripts/design/briefs.mjs](../scripts/design/briefs.mjs), a generated `src/theme.ts`, bundled fonts in `public/fonts`, and reads colours, fonts and shapes through `@bg/core` (`Button`, `displayStyle`, `bodyStyle`, `drawPanel`, `objectRadius`, `loadThemeFonts`). Wobble Wheels (Three.js with HTML menus) uses a local themed stylesheet instead.
 
@@ -255,7 +255,7 @@ All 16 games were restyled onto the system: each has a brief in [scripts/design/
 - The shared Playwright server port (4399) silently answers with another process's build when several runs overlap. Give every run a unique `DISPLAY_TEST_PORT`.
 - Weakest results: Moonlit Fang's rooftops and Wobble Wheels' small buggy (character and scenery rules, #137); Merge Dock and Topple Crew needed workarounds because some material colours are too close (#136).
 
-**Not yet done:** the four newer games (Blast Chain, Block Spin, Hold Still, Tidal Merge) have no brief (#135); some screens were never viewed (listed in #139).
+**Update 26 Nov 2026:** the four newer games now have briefs and use the theme (#135); the small-label text-size issue is fixed (#27); some screens were still never viewed (listed in #139).
 
 ## Checks that run in CI (#136)
 
