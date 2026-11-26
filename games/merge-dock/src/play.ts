@@ -9,9 +9,9 @@ import { DAYS } from "./days";
 import { endGoal } from "./goal";
 import { addBonusCoins, dayCleared, liveDailyStreak, loadProgress, recordDailyWin, recordLoss, recordPlay, recordRush, recordWin, saveProgress, type Progress } from "./progress";
 import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
-import { DockView, inShipZone, slotAt, slotCenter } from "./render";
+import { DockView, SHIP_ZONE, inShipZone, slotAt, slotCenter } from "./render";
 import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
-import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
+import { canDeliver, deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
 import type { DayConfig } from "./sim/types";
 
 /**
@@ -99,6 +99,10 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   /** Ghost-hand demo of the first merge on day 1; shown once per device. */
   private readonly teach: TeachOverlay;
+  /** Day 1, after the first merge: ghost-hand demo of delivering a crate to the ship; shown once per device. */
+  private readonly teachShip: TeachOverlay;
+  /** Day 1 delivery hint stays up until the first delivery. */
+  private teachDeliver = false;
   /** Day-end extras: progress towards the next dock upgrade, and (itch only) Rate and More games links. */
   private readonly end: EndPanel;
   private pressOnSkip = false;
@@ -159,6 +163,7 @@ export class PlayScene extends Scene {
     this.view.cue = (c) => this.sound.cue(c);
     this.end = new EndPanel(theme);
     this.teach = new TeachOverlay(game.storage, "first-merge", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
+    this.teachShip = new TeachOverlay(game.storage, "first-delivery", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
     this.primary = new Btn(340);
     this.secondary = new Btn(520);
     this.prevDay = new Btn(88);
@@ -218,8 +223,11 @@ export class PlayScene extends Scene {
     // A new press (pointer or key) starts clean; only a pointer press can land on a button.
     if (input.pressed) this.pressOnPause = this.pressOnMute = this.pressOnSkip = false;
     if (input.pointerPressed) {
-      this.pressOnSkip = this.teach.skipContains(p);
-      if (this.pressOnSkip) this.teach.skip();
+      this.pressOnSkip = this.teach.skipContains(p) || this.teachShip.skipContains(p);
+      if (this.pressOnSkip) {
+        this.teach.skip();
+        this.teachShip.skip();
+      }
       this.pressOnPause = this.hud.visible && hit(this.pauseRect, p);
       this.pressOnMute = this.mute.contains(p);
       if (this.pressOnMute) this.mute.toggle();
@@ -316,13 +324,25 @@ export class PlayScene extends Scene {
     let done = false;
     if (inShipZone(p.x, p.y)) {
       done = deliver(s, from);
-      if (done) this.sfx("ship", "coin", 0.6);
+      if (done) {
+        this.sfx("ship", "coin", 0.6);
+        if (this.teachDeliver) {
+          this.teachDeliver = false;
+          this.hint.visible = false;
+        }
+        this.teachShip.markTaught();
+      }
     } else if (target >= 0 && target !== from) {
       if (merge(s, from, target)) {
         done = true;
         this.teachMerge = false;
         this.hint.visible = false;
         this.teach.markTaught();
+        // Next lesson: the goal is to deliver cargo to the ship.
+        if (this.teachDeliver) {
+          this.hint.text = "Drag cargo a ship wants onto the ship to fill its order";
+          this.hint.visible = true;
+        }
         this.sfx("merge", "coin", 0.6);
       } else if (move(s, from, target)) {
         done = true;
@@ -419,6 +439,9 @@ export class PlayScene extends Scene {
     this.teachMerge = this.dayIndex === 0;
     this.hint.text = "Drag a crate onto a matching one to merge it";
     this.hint.visible = this.teachMerge;
+    // Players who already cleared day 1 do not need the delivery lesson again.
+    if (this.progress.unlocked > 0) this.teachShip.markTaught();
+    this.teachDeliver = this.dayIndex === 0 && !this.teachShip.progress.taught;
     // One-off tips when a new idea first appears: tea (first day with a second cargo line) and fog.
     this.tipUntil = 0;
     const day = this.cfg;
@@ -582,6 +605,7 @@ export class PlayScene extends Scene {
 
   /** Day 1: show a ghost hand dragging one crate onto its twin, until the first merge or Skip. */
   private updateTeach(dt: number): void {
+    this.updateTeachShip(dt);
     if (this.mode !== "playing" || !this.teachMerge || this.teach.progress.taught) {
       this.teach.root.visible = false;
       return;
@@ -601,6 +625,36 @@ export class PlayScene extends Scene {
     // Not while the player is already dragging a crate.
     if (this.view.drag) this.teach.root.visible = false;
     this.teach.update(dt);
+  }
+
+  /** Day 1, once the first merge is done: a ghost hand drags a crate a ship wants onto the ship zone, until the first delivery or Skip. */
+  private updateTeachShip(dt: number): void {
+    const overlay = this.teachShip;
+    if (this.mode !== "playing" || !this.teachDeliver || this.teachMerge || overlay.progress.taught) {
+      overlay.root.visible = false;
+      return;
+    }
+    const s = this.state;
+    let slot = -1;
+    for (let i = 0; i < s.slots.length; i++) {
+      if (s.slots[i] && !(s.fog[i]! > 0) && canDeliver(s, i)) {
+        slot = i;
+        break;
+      }
+    }
+    if (slot < 0) {
+      overlay.root.visible = false;
+      return;
+    }
+    const from = slotCenter(slot);
+    const to = { x: SHIP_ZONE.x + SHIP_ZONE.w / 2, y: SHIP_ZONE.y + SHIP_ZONE.h / 2 };
+    const cur = overlay.progress.step;
+    if (!overlay.active || !cur || cur.kind !== "drag" || cur.from.x !== from.x || cur.from.y !== from.y) {
+      overlay.start([{ kind: "drag", from, to }]);
+    }
+    // Not while the player is already dragging a crate.
+    overlay.root.visible = !this.view.drag;
+    overlay.update(dt);
   }
 
   /** Two visible crates of the same tier (and line) that the demo can merge, or null. */
@@ -633,7 +687,8 @@ export class PlayScene extends Scene {
       .rect(b.x + 49, b.y + 22, 12, 44)
       .fill(colors.onPrimary);
     this.teach.place(W, H);
-    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hintPlate, this.hint, this.teach.root);
+    this.teachShip.place(W, H);
+    this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hintPlate, this.hint, this.teach.root, this.teachShip.root);
 
     this.overlayDim.rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
     this.overlayTitle.anchor.set(0.5);
