@@ -1,10 +1,11 @@
-import { Button, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { LEVELS } from "./levels";
 import { PPM, SiteView } from "./render";
 import { LandingTracker, type Landing, SFX, blastTrauma, blastVoice, starPitch, thudVolume } from "./sfx";
 import { Demolition, GROUND_Y, type Result } from "./sim/world";
+import { TEACH_ID, shouldTeach, teachSteps } from "./teach";
 import { theme } from "./theme";
 
 /**
@@ -55,6 +56,8 @@ export class PlayScene extends Scene {
   private readonly landing = new LandingTracker();
   private readonly mute: MuteButton;
   private readonly music: MusicBed;
+  /** Ghost-hand demo of the first level (drag a charge, tap Detonate); once per save. */
+  private readonly teach: TeachOverlay;
   private readonly breaks: RunBreaks;
   private readonly shake = new Shake(16, 0, 2);
   private readonly particles = new Particles(240);
@@ -87,14 +90,17 @@ export class PlayScene extends Scene {
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "toppleCrew");
     this.breaks = new RunBreaks(portal);
+    this.teach = new TeachOverlay(game.storage, TEACH_ID, { color: theme.colors.text, textColor: theme.colors.text, panelColor: theme.colors.surface, fontFamily: displayFamily(theme) });
     this.progress = game.storage.get<Progress>("progress-v1", { unlocked: 0, stars: {} });
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
+    // Anyone who has already cleared a level knows the controls.
+    if (!shouldTeach(0, this.progress)) this.teach.markTaught();
     this.view = new SiteView(game.designHeight, theme);
     this.title.position.set(24, 14);
     this.goal.position.set(24, 58);
     this.hint.anchor.set(0.5);
     this.detonateText.anchor.set(0.5);
-    this.hud.addChild(this.ui, this.title, this.goal, this.hint, this.detonateText);
+    this.hud.addChild(this.ui, this.title, this.goal, this.hint, this.detonateText, this.teach.root);
     this.shaken.addChild(this.view.root, this.particles.root);
     // Mute is the last child, so it is visible and tappable on every screen.
     this.root.addChild(this.shaken, this.hud, this.panel, this.mute.root);
@@ -125,6 +131,8 @@ export class PlayScene extends Scene {
     this.muteRect = { x: w - 200, y: 8, w: 88, h: 88 };
     this.mute.place(this.muteRect.x, this.muteRect.y);
     this.mute.place(w - 200, 8);
+    this.teach.place(w, h);
+    this.restartTeach();
     if (this.mode === "results") this.showResults();
     if (this.mode === "paused") this.showPaused();
   }
@@ -151,7 +159,13 @@ export class PlayScene extends Scene {
       this.audio.toggleMute();
       this.mute.draw();
     }
-    const pressed = input.pressed && !muteTap;
+    // The demo only shows while planning with the portal ready: never while paused, in an ad break or in results.
+    const teachOn = this.mode === "plan" && this.sdkReady && this.teach.active;
+    this.teach.root.visible = teachOn;
+    // Skip is a button: its press never also places a charge, pauses or taps Detonate.
+    const onSkip = teachOn && !muteTap && input.pointerPressed && this.teach.skipContains(p);
+    if (onSkip) this.teach.skip();
+    const pressed = input.pressed && !muteTap && !onSkip;
     this.music.update(this.mode === "plan" || this.mode === "fuse" || this.mode === "blast");
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (pressed && hit(this.pauseRect, p));
 
@@ -200,6 +214,7 @@ export class PlayScene extends Scene {
     this.shake.apply(this.shaken);
     this.particles.update(dt);
     const shown = this.dragging ? [...this.charges, this.dragging] : this.charges;
+    if (this.mode === "plan" && this.sdkReady && this.teach.active) this.teach.update(dt);
     this.view.draw(this.site, shown, dt, this.mode === "fuse" ? this.modeTime : 0);
     this.drawHud();
   }
@@ -214,6 +229,7 @@ export class PlayScene extends Scene {
     if (pressed) {
       if (hit(this.detonateRect, p) && this.charges.length > 0) {
         this.begin();
+        if (this.teach.progress.step?.kind === "tap") this.teach.complete();
         this.fuseTicks = 0;
         this.audio.play(SFX.fuse);
         this.setMode("fuse");
@@ -240,6 +256,7 @@ export class PlayScene extends Scene {
       // Dropped back on the tray (or below ground): charge returns to the tray.
       if (!hit(this.trayRect, p) && world.y < GROUND_Y) {
         this.charges.push(this.dragging);
+        if (this.teach.progress.step?.kind === "drag") this.teach.complete();
         this.audio.play(SFX.place);
       } else this.audio.play(SFX.pickup, { pitch: 0.8 });
       this.dragging = null;
@@ -272,6 +289,24 @@ export class PlayScene extends Scene {
     this.title.text = themeCase(theme, `${this.levelIndex + 1}/${LEVELS.length} · ${lv.name}`);
     this.goal.text = `Drop ${Math.round(lv.goal * 100)}% of the blocks on the target · don't hit the cottage`;
     this.setMode("plan");
+    if (this.teach.active) {
+      // Only level 1 is ever demonstrated: anywhere else the demo is over.
+      if (this.levelIndex !== 0) this.teach.markTaught();
+    } else if (this.levelIndex === 0 && !this.teach.progress.taught) {
+      this.teach.start(this.teachSteps());
+    }
+  }
+
+  private teachSteps() {
+    return teachSteps(LEVELS[0]!, this.game.viewWidth, this.trayRect, this.detonateRect);
+  }
+
+  /** Re-aim the demo after a resize, keeping the step the player is on. */
+  private restartTeach(): void {
+    const cur = this.teach.progress.step;
+    if (!cur || !this.site) return;
+    const steps = this.teachSteps();
+    this.teach.start(cur.kind === "drag" ? steps : steps.slice(1));
   }
 
   private finish(): void {
@@ -398,7 +433,7 @@ export class PlayScene extends Scene {
     g.roundRect(b.x + 28, b.y + 22, 12, 44, 4).roundRect(b.x + 48, b.y + 22, 12, 44, 4).fill(theme.colors.ink);
     const planning = this.mode === "plan";
     this.detonateText.visible = planning;
-    this.hint.visible = planning && this.charges.length === 0 && !this.dragging;
+    this.hint.visible = planning && this.charges.length === 0 && !this.dragging && !this.teach.root.visible;
     this.hint.text = this.sdkReady ? "Drag a charge onto the tower" : "Loading…";
     if (!planning) return;
     const t = this.trayRect;
