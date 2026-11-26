@@ -1,4 +1,4 @@
-import { Button, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { approach, fangScale, FloatTexts } from "./sim/fx";
@@ -41,6 +41,8 @@ export class PlayScene extends Scene {
   private dropped = false;
   private readonly mute: MuteButton;
   private readonly music: MusicBed;
+  /** Ghost-hand demo of the first hop; shown once per device, at the start of the first run. */
+  private readonly teach: TeachOverlay;
   private readonly shake = new Shake(10, 0, 2.5);
   private readonly particles = new Particles(200);
   private readonly floats = new FloatTexts(6);
@@ -87,10 +89,13 @@ export class PlayScene extends Scene {
     this.best = game.storage.get<number>("best", 0);
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "moonlitFang");
+    this.teach = new TeachOverlay(game.storage, "first-hop", { color: C.text, textColor: C.text, panelColor: C.ink, fontFamily: displayFamily(theme) });
+    // Players with a saved best have already played; never demo to them.
+    if (this.best > 0) this.teach.markTaught();
     this.buildHud();
     this.field.addChild(this.world, this.particles.root);
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.field, this.hud, this.overlay, this.mute.root);
+    this.root.addChild(this.field, this.hud, this.overlay, this.teach.root, this.mute.root);
     this.layout();
   }
 
@@ -115,6 +120,8 @@ export class PlayScene extends Scene {
 
   private layout(): void {
     this.mute.place(this.game.viewWidth - 104, 12);
+    // Top-centre holds the score and top-right the mute button, so Skip sits under the Best/Moons text.
+    this.teach.placeSkip(24, 110);
   }
 
   update(dt: number): void {
@@ -123,9 +130,12 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    // The mute button is hit-tested first: a press on it is not a hop, drop, start, resume or button press.
+    // The mute and Skip buttons are hit-tested first: a press on either is not a hop, drop, start, resume or button press.
     if (input.pointerPressed && this.mute.contains(p)) {
       this.mute.toggle();
+      this.muteHeld = true;
+    } else if (input.pointerPressed && this.mode === "ready" && this.teach.skipContains(p)) {
+      this.teach.skip();
       this.muteHeld = true;
     } else if (input.pointerPressed) this.muteHeld = false;
     if (!input.held && !input.pressed) this.muteHeld = false;
@@ -141,6 +151,7 @@ export class PlayScene extends Scene {
         if (tap || input.wasPressed("Space") || (auto && this.autopilot!(this.state) === -1)) {
           this.mode = "playing";
           this.hint.visible = false;
+          this.teach.complete();
           // This press starts the run and hops; its release must not hop again.
           this.dropped = true;
           this.sfx("hop", "click", 0.5);
@@ -194,6 +205,9 @@ export class PlayScene extends Scene {
       this.audio.toggleMute();
       this.mute.draw();
     }
+    // The demo shows only while the run waits for its first tap (never paused, never over an ad), and never blocks input.
+    this.teach.root.visible = this.teach.active && this.mode === "ready" && !this.game.blocked;
+    if (this.teach.root.visible) this.teach.update(dt);
     this.music.update(this.mode === "playing");
     this.updateFx(dt);
     this.draw();
@@ -275,6 +289,7 @@ export class PlayScene extends Scene {
     this.hud.visible = true;
     this.hint.visible = true;
     this.hint.text = "Tap to hop up  ·  hold to drop";
+    this.teach.start([{ kind: "tap", at: { x: PLAYER_X + 90, y: LANE_Y[1]! - 70 }, label: "Tap to hop" }]);
     this.portal.gameplayStart();
     this.updateHud();
   }
