@@ -1,4 +1,4 @@
-import { FixedStep, MusicBed, MuteButton, Particles, Rng, Scene, Shake, bodyStyle, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { FixedStep, MusicBed, MuteButton, Particles, Rng, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Color, Container, Graphics, Text } from "pixi.js";
 import { BUTTON_SIZE, clock, hudButtons, inRect, pressGoesToWorld, type Rect } from "./hud";
@@ -7,6 +7,7 @@ import { SFX } from "./sfx";
 import { RIVALS, RivalController } from "./sim/ai";
 import { MAPS } from "./sim/maps";
 import { RULES, World, type WorldEvent } from "./sim/world";
+import { teachSteps } from "./teach-steps";
 import { theme } from "./theme";
 
 /**
@@ -47,6 +48,8 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   /** Ad breaks: never before the first match, at most before every second one, never on pause/resume. */
   private readonly breaks: RunBreaks;
+  /** First-minute ghost-hand demo of the first send. Shown only on a fresh save, only while playing. */
+  private readonly teach: TeachOverlay;
   private readonly fx = new Particles(300);
   private readonly shake = new Shake(10, 0.006, 2, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
   /** The map and its particles; shaken together, the HUD stays still. */
@@ -78,6 +81,7 @@ export class PlayScene extends Scene {
     this.music = MusicBed.forAudio(audio, "isleRivals");
     this.mute = new MuteButton(audio, BUTTON_SIZE);
     this.breaks = new RunBreaks(portal);
+    this.teach = new TeachOverlay(game.storage, "first-send", { color: theme.colors.primary, textColor: theme.colors.text, panelColor: theme.colors.surface, fontFamily: displayFamily(theme) });
     this.unlocked = game.storage.get("unlocked-v1", 0);
     this.mapIndex = clampMap(options.startMap ?? this.unlocked);
     this.view = new MapView(game.designHeight);
@@ -89,6 +93,7 @@ export class PlayScene extends Scene {
     this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayPrompt);
     this.stage.addChild(this.view.root, this.fx.root);
     // Mute is the last child, so it is visible and tappable on every screen.
+    this.hud.addChild(this.teach.root);
     this.root.addChild(this.stage, this.hud, this.overlay, this.mute.root);
   }
 
@@ -113,6 +118,9 @@ export class PlayScene extends Scene {
     const btn = hudButtons(w);
     this.pauseRect = btn.pause;
     this.mute.place(btn.mute.x, btn.mute.y);
+    this.teach.place(w, h);
+    this.teach.placeSkip(20, h - 108);
+    if (this.mode === "playing" && this.teach.active) this.startTeach();
     this.hint.position.set(w / 2, h - 30);
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: theme.colors.overlay, alpha: 0.75 });
     drawPanel(this.overlayPanel.clear(), theme, (w - 880) / 2, h / 2 - 220, 880, 440);
@@ -137,7 +145,10 @@ export class PlayScene extends Scene {
     const p = { x: screen.x - this.view.offsetX, y: screen.y };
     const hover = this.townAt(p);
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && onPause);
-    const tap = pressGoesToWorld(input.pressed, onPause, onMute);
+    // Skip is a button: pressing it never also selects or sends.
+    const onSkip = input.pointerPressed && this.teach.skipContains(screen);
+    if (onSkip) this.teach.skip();
+    const tap = pressGoesToWorld(input.pressed, onPause, onMute || onSkip);
 
     switch (this.mode) {
       case "intro":
@@ -145,6 +156,7 @@ export class PlayScene extends Scene {
           this.overlay.visible = false;
           this.portal.gameplayStart();
           this.setMode("playing");
+          if (!this.options.autoplay) this.startTeach();
         }
         break;
       case "playing":
@@ -168,6 +180,8 @@ export class PlayScene extends Scene {
         break;
     }
 
+    this.teach.root.visible = this.mode === "playing" && this.teach.active;
+    if (this.teach.root.visible) this.teach.update(dt);
     this.fx.update(dt);
     this.fx.root.x = this.view.offsetX;
     this.shake.update(dt);
@@ -194,6 +208,11 @@ export class PlayScene extends Scene {
     }
   }
 
+  /** Begin the demo for the current map; does nothing once it was finished or skipped. */
+  private startTeach(): void {
+    this.teach.start(teachSteps(MAPS[this.mapIndex]!, this.view.offsetX));
+  }
+
   private select(town: number): void {
     if (this.selected !== town) this.audio.play(SFX.select);
     this.selected = town;
@@ -212,7 +231,10 @@ export class PlayScene extends Scene {
   /** Sound and particles for what the sim reports. Only the player's squads make send/arrive sounds. */
   private onWorldEvent(e: WorldEvent): void {
     if (e.type === "send") {
-      if (e.owner === 0) this.audio.play(SFX.send);
+      if (e.owner === 0) {
+        this.audio.play(SFX.send);
+        this.teach.complete();
+      }
       return;
     }
     const town = this.world.towns[e.town]!;
