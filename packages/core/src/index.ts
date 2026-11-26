@@ -31,6 +31,7 @@ export {
 export { BUTTON_LABEL, type BgApi, type BgInteractive, type BgText, type BgRect } from "./test-hook-types";
 export { GameAudio, SOUNDS, varyPitch, type SoundName, type SoundSpec } from "./audio";
 export * from "./music";
+export { MusicBed } from "./music-bed";
 export {
   Analytics,
   consoleSink,
