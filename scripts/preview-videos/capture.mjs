@@ -2,7 +2,7 @@
 // MediaRecorder: no ffmpeg, no encoder on disk (see issue #150 and #68).
 //
 // Usage (from the repo root, after `npm run build:display` or a build of the games you want):
-//   node scripts/preview-videos/capture.mjs [game ...]          all five games when none are named
+//   node scripts/preview-videos/capture.mjs [game ...]          every game in scripts.mjs when none are named
 //   node scripts/preview-videos/capture.mjs merge-dock --seconds 12 --out release/preview-videos/webm
 //
 // Two steps per game, kept apart on purpose. Recording while the game renders starved the encoders (a few frames
@@ -17,7 +17,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import { FOCUS, RATIOS, SCRIPTS, cropFor } from "./scripts.mjs";
+import { FOCUS, RATIOS, SCRIPTS, TAUGHT_INIT, cropFor } from "./scripts.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const args = process.argv.slice(2);
@@ -31,7 +31,7 @@ const named = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1
 const games = named.length ? named : Object.keys(SCRIPTS);
 mkdirSync(out, { recursive: true });
 
-const port = 4760 + (process.pid % 100);
+const port = 5200 + Math.floor(Math.random() * 3000); // random, so two runs (or another tool's server) never clash
 const server = spawn(process.execPath, ["e2e/serve.mjs", String(port)], { stdio: "ignore", cwd: root });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const gpuArgs = process.platform === "win32" ? ["--use-gl=angle", "--use-angle=d3d11", "--ignore-gpu-blocklist"] : [];
@@ -97,10 +97,12 @@ try {
       continue;
     }
     // --- 1. play and collect screencast frames ---------------------------------------------------------------
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    // script.noGpu: a game whose pieces do not draw under the GPU flags (Tidal Merge) is played in the plain browser.
+    const page = await (script.noGpu ? encBrowser : browser).newPage({ viewport: { width: 1280, height: 720 } });
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
-    await page.goto(`http://127.0.0.1:${port}/${game}/`);
+    await page.addInitScript(TAUGHT_INIT); // a new save would show the ghost-hand teach demo: pretend it was taught
+    await page.goto(`http://127.0.0.1:${port}/${game}/${script.query ?? ""}`);
     await page.waitForFunction(() => window.__bg && window.__bg.interactives, null, { timeout: 20000 });
     await sleep(1500);
 
@@ -122,7 +124,14 @@ try {
       await page.mouse.move(...at(b), { steps: 10 });
       await page.mouse.up();
     };
-    const ctl = { click, clickText, drag, key: (k, hold = 40) => page.keyboard.press(k, { delay: hold }), sleep };
+    const hold = async (p, ms, to) => {
+      await page.mouse.move(...at(p));
+      await page.mouse.down();
+      if (to) await page.mouse.move(...at(to), { steps: 12 });
+      await sleep(ms);
+      await page.mouse.up();
+    };
+    const ctl = { click, clickText, drag, hold, at, page, key: (k, hold = 40) => page.keyboard.press(k, { delay: hold }), sleep };
 
     await script.enter(ctl); // into play, not recorded
 

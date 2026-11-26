@@ -106,3 +106,18 @@ export const SCRIPTS = {
     },
   },
 };
+
+/**
+ * Init script for every page: every "taught:<id>" save flag reads as true, so the first-run ghost-hand demo
+ * (TeachOverlay, packages/core/src/teach.ts) never shows in a video or cover. Other saved values are untouched.
+ */
+export function TAUGHT_INIT() {
+  const get = Storage.prototype.getItem;
+  Storage.prototype.getItem = function (key) {
+    return String(key).includes("taught:") ? "true" : get.call(this, key);
+  };
+}
+
+// The third-set games (#164) live in their own file to keep this one short.
+import { addThirdSet } from "./scripts-third.mjs";
+addThirdSet(FOCUS, SCRIPTS);
