@@ -2,7 +2,7 @@ import { MusicPlayer, MuteButton, Particles, Scene, Shake, gameAudioHost, type G
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { META, buy, nextPrice, normalise, recordRun, type MetaId, type Progress } from "./meta";
-import { DURATION, H, PLAYER_R, STEP, UPGRADES, W, choose, newRun, novaRadius, runCoins, step, xpNeeded, type State, type UpgradeId } from "./sim/arena";
+import { BOSS_HP, DURATION, H, PLAYER_R, STEP, UPGRADES, W, choose, newRun, novaRadius, runCoins, step, xpNeeded, type State, type UpgradeId } from "./sim/arena";
 import { PLAYERS, type Player } from "./sim/bots";
 import { SFX } from "./sfx";
 import { Button, style } from "./ui";
@@ -46,6 +46,9 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly hudG = new Graphics();
   private readonly timerText = new Text({ text: "", style: style(40, { stroke: { color: "#000000", width: 5 } }) });
+  private readonly bannerText = new Text({ text: "A BIG ONE IS COMING", style: style(48, { fill: "#ff6b8a", stroke: { color: "#000000", width: 6 } }) });
+  /** Seconds the boss warning stays on screen. */
+  private bannerTime = 0;
   private readonly stillText = new Text({ text: "", style: style(26, { fill: "#cfd8ff" }) });
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
@@ -172,6 +175,9 @@ export class PlayScene extends Scene {
     this.shake.apply(this.world);
     this.particles.update(dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    this.bannerTime = Math.max(0, this.bannerTime - dt);
+    this.bannerText.visible = this.bannerTime > 0 && this.hud.visible;
+    this.bannerText.alpha = Math.min(1, this.bannerTime * 2) * (0.75 + 0.25 * Math.sin(this.time * 14));
     this.draw();
   }
 
@@ -253,12 +259,28 @@ export class PlayScene extends Scene {
         case "dead":
           this.audio.play(SFX.dead);
           break;
+        case "boss":
+          this.audio.play(SFX.boss);
+          this.music.duck(0.4, 1.2, 1.5);
+          this.shake.add(0.5);
+          this.bannerTime = 2.8;
+          break;
         case "win":
           this.audio.play(SFX.win);
           break;
       }
     }
     s.events.length = 0;
+    // Kill bursts, in the colour of what died. The boss gets a big one.
+    const ox = (this.game.viewWidth - W) / 2;
+    for (const d of s.deaths) {
+      const boss = d.kind === "boss";
+      const colour = boss ? 0xff4d6d : d.kind === "brute" ? 0xb5476a : d.kind === "dasher" ? 0xffb86b : 0xd38bff;
+      this.particles.burst(ox + d.x, d.y, { count: boss ? 50 : 8, colors: [colour, 0xffffff], speed: boss ? [120, 460] : [60, 220], size: boss ? [4, 10] : [2, 5], life: boss ? [0.5, 1.1] : [0.2, 0.5], gravity: 0 });
+      if (boss) this.shake.add(0.8);
+      else this.audio.play(SFX.kill, { volume: 0.7 });
+    }
+    s.deaths.length = 0;
   }
 
   // --- flow ----------------------------------------------------------------
@@ -337,6 +359,11 @@ export class PlayScene extends Scene {
 
   private play(): void {
     this.run = newRun(this.seed(), this.progress.levels);
+    // Dev only: ?t=88 starts the run at 88 s (to look at the boss without playing for a minute and a half).
+    if (import.meta.env.DEV) {
+      const t = Number(new URLSearchParams(location.search).get("t"));
+      if (t > 0) this.run.t = t;
+    }
     this.acc = 0;
     this.anchor = null;
     this.mode = "playing";
@@ -413,7 +440,9 @@ export class PlayScene extends Scene {
     this.world.addChild(this.g, this.particles.root);
     this.timerText.anchor.set(0.5, 0);
     this.stillText.anchor.set(0.5, 0);
-    this.hud.addChild(this.hudG, this.timerText, this.stillText);
+    this.bannerText.anchor.set(0.5);
+    this.bannerText.visible = false;
+    this.hud.addChild(this.hudG, this.timerText, this.stillText, this.bannerText);
     for (let i = 0; i < 3; i++) {
       const t = new Text({ text: "", style: style(28, { fill: "#ffffff", align: "center", lineHeight: 32, wordWrap: true, wordWrapWidth: 290 }) });
       t.anchor.set(0.5);
@@ -455,6 +484,7 @@ export class PlayScene extends Scene {
       r.button.place(vw / 2 + 280, y);
     });
     this.timerText.position.set(vw / 2, 12);
+    this.bannerText.position.set(vw / 2, 150);
     this.stillText.position.set(vw / 2, 60);
     this.mute.place(vw - 104, 12);
   }
@@ -476,7 +506,15 @@ export class PlayScene extends Scene {
       }
       for (const gem of s.gems) g.poly([ox + gem.x, gem.y - 8, ox + gem.x + 6, gem.y, ox + gem.x, gem.y + 8, ox + gem.x - 6, gem.y]).fill("#8ee36b");
       for (const e of s.enemies) {
-        const c = e.hit > 0 ? "#ffffff" : e.kind === "brute" ? "#b5476a" : e.kind === "dasher" ? "#ffb86b" : "#d38bff";
+        const c = e.hit > 0 ? "#ffffff" : e.kind === "boss" ? "#ff4d6d" : e.kind === "brute" ? "#b5476a" : e.kind === "dasher" ? "#ffb86b" : "#d38bff";
+        if (e.kind === "boss") {
+          // A big pulsing body with a ring and a health bar over it.
+          g.circle(ox + e.x, e.y, e.r + 8 + Math.sin(this.time * 6) * 3).stroke({ color: "#ff9db0", width: 4, alpha: 0.6 });
+          g.circle(ox + e.x, e.y, e.r).fill(c).stroke({ color: "#ffffff", width: 4 });
+          g.circle(ox + e.x - 12, e.y - 6, 5).fill("#14181f").circle(ox + e.x + 12, e.y - 6, 5).fill("#14181f");
+          g.roundRect(ox + e.x - 40, e.y - e.r - 22, 80, 10, 5).fill({ color: "#000000", alpha: 0.5 }).roundRect(ox + e.x - 40, e.y - e.r - 22, 80 * Math.max(0, e.hp / BOSS_HP), 10, 5).fill("#ff4d6d");
+          continue;
+        }
         if (e.kind === "dasher") g.poly([ox + e.x + e.r, e.y, ox + e.x - e.r * 0.7, e.y - e.r * 0.8, ox + e.x - e.r * 0.7, e.y + e.r * 0.8]).fill(c);
         else g.circle(ox + e.x, e.y, e.r).fill(c);
       }

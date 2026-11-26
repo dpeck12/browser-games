@@ -14,6 +14,10 @@ export const SFX = {
   levelup: { wave: "triangle", from: 440, to: 880, duration: 0.3, volume: 0.32 } satisfies SoundSpec,
   /** An upgrade card is chosen. */
   pick: { wave: "square", from: 660, to: 990, duration: 0.1, volume: 0.22 } satisfies SoundSpec,
+  /** An enemy dies (played quietly; kills can come in bunches). */
+  kill: { wave: "triangle", from: 300, to: 120, duration: 0.07, volume: 0.12 } satisfies SoundSpec,
+  /** The boss arrives: a low horn. */
+  boss: { wave: "sawtooth", from: 90, to: 60, duration: 0.9, volume: 0.45, noise: 0.15, attack: 0.08 } satisfies SoundSpec,
   /** Survived the whole run. */
   win: { wave: "triangle", from: 520, to: 1040, duration: 0.55, volume: 0.4 } satisfies SoundSpec,
   /** Overrun. */

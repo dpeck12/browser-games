@@ -11,6 +11,10 @@ import { Rng } from "@bg/core";
 export const W = 1280;
 export const H = 720;
 export const DURATION = 120;
+/** When the finale boss arrives, in seconds. It does not have to be killed to win, but it drops a pile of gems. */
+export const BOSS_AT = 90;
+export const BOSS_HP = 25;
+export const BOSS_GEMS = 8;
 export const STEP = 1 / 60;
 
 export interface Stats {
@@ -49,7 +53,7 @@ export const UPGRADES: readonly Upgrade[] = [
 
 export interface Enemy {
   id: number;
-  kind: "bat" | "brute" | "dasher";
+  kind: "bat" | "brute" | "dasher" | "boss";
   x: number;
   y: number;
   hp: number;
@@ -87,7 +91,7 @@ export interface Player {
   novaTimer: number;
 }
 
-export type Event = "shoot" | "kill" | "hurt" | "gem" | "levelup" | "nova" | "win" | "dead";
+export type Event = "shoot" | "kill" | "hurt" | "gem" | "levelup" | "nova" | "win" | "dead" | "boss";
 
 export interface State {
   t: number;
@@ -108,6 +112,9 @@ export interface State {
   over: boolean;
   won: boolean;
   events: Event[];
+  /** Where enemies died this step, for the scene to burst particles. The scene clears it. */
+  deaths: Array<{ x: number; y: number; kind: Enemy["kind"] }>;
+  bossSpawned: boolean;
   /** Nova ring animation: seconds since last blast, or -1. */
   novaFlash: number;
 }
@@ -154,6 +161,8 @@ export function newRun(seed: number, meta?: MetaBonus): State {
     over: false,
     won: false,
     events: [],
+    deaths: [],
+    bossSpawned: false,
     novaFlash: -1,
   };
 }
@@ -218,9 +227,21 @@ function nearest(s: State, range: number): Enemy | null {
   return best;
 }
 
+function spawnBoss(s: State): void {
+  // Enters from the side farthest from the player. No random draws, so the rest of the run is the same with or without it.
+  const m = 60;
+  const x = s.player.x < W / 2 ? W + m : -m;
+  const y = H / 2;
+  s.enemies.push({ id: s.nextId++, kind: "boss", x, y, hp: BOSS_HP, speed: 32, r: 38, hit: 0 });
+  s.bossSpawned = true;
+  s.events.push("boss");
+}
+
 function killEnemy(s: State, e: Enemy): void {
   s.kills++;
-  s.gems.push({ x: e.x, y: e.y });
+  s.deaths.push({ x: e.x, y: e.y, kind: e.kind });
+  if (e.kind === "boss") for (let i = 0; i < BOSS_GEMS; i++) s.gems.push({ x: e.x + Math.cos(i * 2.4) * 8 * Math.sqrt(i + 1) * 1.4, y: e.y + Math.sin(i * 2.4) * 8 * Math.sqrt(i + 1) * 1.4 });
+  else s.gems.push({ x: e.x, y: e.y });
   s.events.push("kill");
 }
 
@@ -337,6 +358,9 @@ export function step(s: State, mx: number, my: number): void {
       break;
     }
   }
+
+  // Finale boss.
+  if (!s.bossSpawned && s.t >= BOSS_AT) spawnBoss(s);
 
   // Spawning.
   s.spawnTimer -= dt;

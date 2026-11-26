@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DURATION, H, STEP, UPGRADES, W, choose, newRun, rollChoices, runCoins, spawnInterval, step, xpNeeded, type State } from "./arena";
+import { BOSS_AT, BOSS_GEMS, BOSS_HP, DURATION, H, STEP, UPGRADES, W, choose, newRun, rollChoices, runCoins, spawnInterval, step, xpNeeded, type State } from "./arena";
 import { median, playRun, PLAYERS } from "./bots";
 
 const tick = (s: State, mx: number, my: number, seconds: number): void => {
@@ -120,6 +120,50 @@ describe("Hold Still rules", () => {
     expect(runCoins(s)).toBe(10 + 10);
     s.won = true;
     expect(runCoins(s)).toBe(35);
+  });
+});
+
+describe("the finale boss", () => {
+  it("arrives once at BOSS_AT, with a warning event", () => {
+    const s = newRun(3);
+    s.spawnTimer = 9999;
+    s.t = BOSS_AT - 0.05;
+    s.player.hp = 99;
+    tick(s, 1, 0, 0.2);
+    expect(s.events.filter((e) => e === "boss")).toHaveLength(1);
+    expect(s.enemies.filter((e) => e.kind === "boss")).toHaveLength(1);
+    s.events.length = 0;
+    tick(s, 1, 0, 1);
+    expect(s.enemies.filter((e) => e.kind === "boss")).toHaveLength(1);
+    expect(s.events).not.toContain("boss");
+  });
+
+  it("is big and tough, and killing it drops a pile of gems and records where it died", () => {
+    const s = newRun(4);
+    s.spawnTimer = 9999;
+    s.t = BOSS_AT - 0.05;
+    tick(s, 0, 0, 0.1);
+    const boss = s.enemies.find((e) => e.kind === "boss")!;
+    expect(boss.hp).toBe(BOSS_HP);
+    expect(boss.r).toBeGreaterThan(30);
+    boss.hp = 0;
+    boss.x = 10;
+    s.gems.length = 0;
+    tick(s, 0, 0, 0.05);
+    expect(s.gems.length + s.xp).toBeGreaterThanOrEqual(BOSS_GEMS - 1);
+    expect(s.deaths.some((d) => d.kind === "boss")).toBe(true);
+  });
+});
+
+describe("deaths", () => {
+  it("every kill is recorded with its position for the particles", () => {
+    const s = newRun(2);
+    s.spawnTimer = 999;
+    withEnemy(s, s.player.x + 150, s.player.y, 1);
+    s.enemies[0]!.speed = 0;
+    tick(s, 0, 0, 1);
+    expect(s.deaths).toHaveLength(1);
+    expect(Math.abs(s.deaths[0]!.x - (s.player.x + 150))).toBeLessThan(2);
   });
 });
 
