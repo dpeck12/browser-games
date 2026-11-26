@@ -2,6 +2,7 @@ import { Button as CoreButton, FixedStep, MuteButton, Scene, TeachOverlay, bodyS
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
+import { DockSound } from "./sound";
 import { shouldOfferReward, shouldShowMidgame } from "./ad-flow";
 import { dayKey } from "./date";
 import { DAYS } from "./days";
@@ -65,6 +66,7 @@ export class PlayScene extends Scene {
   private readonly fixed = new FixedStep();
   private readonly view = new DockView();
   private dayIndex: number;
+  private readonly sound: DockSound;
   /** The day being played: the campaign day, its Rush version, or the daily harbour. */
   private cfg!: DayConfig;
   /** Date key while the daily harbour is the day being played, else null. */
@@ -150,6 +152,9 @@ export class PlayScene extends Scene {
     this.teach = new TeachOverlay(game.storage, "first-merge", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
     this.primary = new Btn(340);
     this.secondary = new Btn(520);
+    this.sound = new DockSound(audio);
+    this.view.cue = (c) => this.sound.cue(c);
+    this.end = new EndPanel(theme);
     this.prevDay = new Btn(88);
     this.nextDay = new Btn(88);
     this.upgradesButton = new Btn(300);
@@ -202,6 +207,7 @@ export class PlayScene extends Scene {
     const input = this.game.input;
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
     if (this.game.blocked && this.mode === "playing") this.pause();
+    this.sound.update(dt, this.mode);
 
     // A new press (pointer or key) starts clean; only a pointer press can land on a button.
     if (input.pressed) this.pressOnPause = this.pressOnMute = this.pressOnSkip = false;

@@ -1,5 +1,6 @@
 import { Container, Graphics, Text } from "pixi.js";
 import { darken, displayStyle, objectRadius } from "@bg/core";
+import type { Cue } from "./sound";
 import { theme } from "./theme";
 import { SLOT_COUNT, TUNING, emptySlots, lineOf, tierOf, type DayState, type DockEvent } from "./sim/dock";
 
@@ -119,6 +120,8 @@ export function inShipZone(x: number, y: number): boolean {
  */
 export class DockView {
   readonly root = new Container();
+  /** Sound hook: PlayScene points this at its DockSound. */
+  cue: ((c: Cue) => void) | null = null;
   private readonly bg = new Graphics();
   private readonly world = new Graphics();
   private readonly crates = new Graphics();
@@ -190,7 +193,7 @@ export class DockView {
         break;
       }
       case "merge": {
-        // TODO(sound): merge pop, pitch rising with tier.
+        this.cue?.({ kind: "merge", tier: tierOf(e.tier) });
         const f = this.fx[e.to]!;
         f.ox = f.oy = 0;
         f.scale = 1.45;
@@ -208,30 +211,30 @@ export class DockView {
         break;
       }
       case "deliver": {
-        // TODO(sound): cargo thunk on deck.
+        this.cue?.({ kind: "deliver" });
         const from = dropAt ?? slotCenter(e.slot);
         this.flyers.push({ tier: e.tier, x0: from.x, y0: from.y, t: 0 });
         this.popup(SHIP_X, SHIP_Y - 120, `+${2 ** (tierOf(e.tier) - 1)}`, theme.colors.bg);
         break;
       }
       case "ship-arrive":
-        // TODO(sound): ship horn.
+        this.cue?.({ kind: "ship-arrive" });
         this.shipOffset = -600;
         this.shipTarget = 0;
         break;
       case "ship-sail": {
-        // TODO(sound): happy horn / sad horn.
+        this.cue?.({ kind: "sail", happy: e.happy });
         this.sailing = { offset: this.shipOffset, happy: e.happy, lines: s.ship?.order.lines ?? this.lastLines };
         if (e.happy) this.burst(SHIP_X, SIGN_Y + 40, COLORS.tick, 24);
         this.shipOffset = -600;
         break;
       }
       case "lost":
-        // TODO(sound): loss sting.
+        this.cue?.({ kind: "lost" });
         this.shake = 0.5;
         break;
       case "won":
-        // TODO(sound): day-clear fanfare.
+        // The day-clear fanfare is the "day" sample that PlayScene plays when the day ends.
         break;
     }
   }
