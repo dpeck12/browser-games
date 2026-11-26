@@ -1,9 +1,9 @@
-import { Button, Scene, bodyStyle, darken, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { CAMPAIGN, generateLevel, type Level } from "./levels";
 import { move, neighbours, newState, openMoves, parseLevel, pos, undo, type WetState } from "./sim/grid";
-import { solve } from "./sim/solver";
+import { POOL, STUCK_TRAUMA, stepSplash, undoPop, winSplash } from "./fx";
 import { theme } from "./theme";
 
 /**
@@ -39,6 +39,11 @@ export class PlayScene extends Scene {
   private level: Level = CAMPAIGN[0]!;
   private state!: WetState;
   private unlocked: number;
+  private readonly mute: MuteButton;
+  private readonly music: MusicBed;
+  private readonly shake = new Shake(12, 0, 2.5, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
+  private readonly particles = new Particles(POOL);
+  private readonly world = new Container();
   private readonly grid = new Graphics();
   private readonly hud = new Container();
   private readonly overlay = new Container();
@@ -79,8 +84,13 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.unlocked = game.storage.get<number>("unlocked", 0);
+    this.mute = new MuteButton(audio, 88);
+    this.music = MusicBed.forAudio(audio, "wetPaint");
     this.buildHud();
-    this.root.addChild(this.grid, this.hud, this.overlay);
+    this.world.addChild(this.grid, this.particles.root);
+    // Mute is the last child, so it is visible and tappable on the title, level screens and in play.
+    this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
+    this.mute.place(1280 - 88 - 24, 20);
   }
 
   override enter(): void {
@@ -104,7 +114,18 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const tap = input.pressed;
+    this.music.update(this.mode === "playing");
+    let tap = input.pressed;
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      tap = false;
+      // The press may start a drag; it must not step the painter.
+      this.dragLocked = true;
+    }
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
     const auto = this.autopilot !== undefined && this.modeTime > 1;
 
     switch (this.mode) {
@@ -117,7 +138,6 @@ export class PlayScene extends Scene {
           this.pause();
           break;
         }
-        if (input.wasPressed("KeyM")) this.audio.toggleMute();
         if (input.wasPressed("KeyZ") || (tap && this.undoButton.contains(p))) this.doUndo();
         if (!input.held) {
           this.dragTile = null;
@@ -155,7 +175,17 @@ export class PlayScene extends Scene {
         break;
     }
 
+    this.shake.update(dt);
+    this.shake.apply(this.world);
+    this.particles.update(dt);
     this.draw();
+  }
+
+  /** Centre of a tile in design space. */
+  private tileCentre(i: number): { x: number; y: number } {
+    const { size, x0, y0 } = this.layout();
+    const w = this.state.board.w;
+    return { x: x0 + (i % w) * size + size / 2, y: y0 + Math.floor(i / w) * size + size / 2 };
   }
 
   /** Which open tile the player tapped, or the arrow-key direction, if any. */
@@ -189,6 +219,8 @@ export class PlayScene extends Scene {
     const before = this.state.status;
     if (!move(this.state, to)) return;
     this.sfx("step", "click", 0.5);
+    const c = this.tileCentre(to);
+    this.particles.burst(c.x, c.y, stepSplash(theme.materials.water!));
     if (this.state.status === "won" && before !== "won") this.onWon();
     else if (this.state.status === "stuck") this.onStuck();
   }
@@ -197,6 +229,8 @@ export class PlayScene extends Scene {
     if (this.mode !== "playing" && this.mode !== "stuck") return;
     if (!undo(this.state)) return;
     this.sfx("undo", "click", 0.5);
+    const c = this.tileCentre(pos(this.state));
+    this.particles.burst(c.x, c.y, undoPop(theme.materials.water!));
     this.mode = "playing";
     this.dragLocked = true;
     this.overlay.visible = false;
@@ -205,6 +239,7 @@ export class PlayScene extends Scene {
   private onWon(): void {
     this.portal.gameplayStop();
     this.sfx("win", "win", 0.7);
+    this.particles.burst(640, FIELD_TOP + FIELD_H / 2, winSplash(theme.materials.water!, [colors.accent, colors.positive, colors.onPrimary]));
     const stars = this.stars();
     const saved = this.game.storage.get<Record<string, number>>("stars", {});
     if ((saved[this.level.id] ?? 0) < stars) {
@@ -225,6 +260,7 @@ export class PlayScene extends Scene {
   private onStuck(): void {
     this.portal.gameplayStop();
     this.sfx("stuck", "lose", 0.6);
+    this.shake.add(STUCK_TRAUMA);
     this.mode = "stuck";
     this.modeTime = 0;
     this.showOverlay("Stuck!", "No dry tile next to you.\nUndo a step, or retry the level.");
