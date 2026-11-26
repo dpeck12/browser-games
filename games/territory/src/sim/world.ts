@@ -44,11 +44,22 @@ export const RULES = {
   capPerSize: 25,
   /** Squad speed in design pixels per second. */
   speed: 150,
-  /** Matches end after this long; most troops wins. */
+  /**
+   * Matches end after this long (seconds); most troops wins. Four minutes was the original design value and
+   * is not tuned. The HUD countdown reads this too, so the two cannot drift apart.
+   */
   timeLimitS: 240,
 };
 
+/** Things the view cares about (sound, particles). The sim itself ignores them. */
+export type WorldEvent =
+  | { type: "send"; owner: 0 | 1; from: number; to: number; troops: number }
+  /** A squad reached a town. `captured` is true when it took the town from `prevOwner`. */
+  | { type: "arrive"; owner: 0 | 1; town: number; captured: boolean; prevOwner: Owner };
+
 export class World {
+  /** Optional listener for `WorldEvent`s (the scene sets it; headless runs leave it unset). */
+  onEvent: ((e: WorldEvent) => void) | null = null;
   readonly towns: Town[];
   readonly bridges: Array<[number, number]>;
   readonly neighbours: number[][];
@@ -89,6 +100,7 @@ export class World {
     if (n < 1) return false;
     src.troops -= n;
     this.squads.push({ owner, troops: n, from, to, t: 0 });
+    this.onEvent?.({ type: "send", owner, from, to, troops: n });
     return true;
   }
 
@@ -123,14 +135,18 @@ export class World {
     const town = this.towns[s.to]!;
     if (town.owner === s.owner) {
       town.troops += s.troops;
+      this.onEvent?.({ type: "arrive", owner: s.owner, town: town.id, captured: false, prevOwner: town.owner });
       return;
     }
+    const prevOwner = town.owner;
     town.troops -= s.troops;
-    if (town.troops < 0) {
+    const captured = town.troops < 0;
+    if (captured) {
       town.owner = s.owner;
       town.troops = -town.troops;
       this.growth[town.id] = 0;
     }
+    this.onEvent?.({ type: "arrive", owner: s.owner, town: town.id, captured, prevOwner });
   }
 
   /** Total troops in towns and on the move. */

@@ -1,10 +1,12 @@
-import { FixedStep, Rng, Scene, bodyStyle, displayStyle, drawPanel, themeCase, type Game, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
-import { Container, Graphics, Text } from "pixi.js";
-import { MapView, OWNER_COLORS, marker, townRadius } from "./render";
+import { FixedStep, MusicBed, MuteButton, Particles, Rng, Scene, Shake, bodyStyle, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { RunBreaks, type Portal } from "@bg/portal";
+import { Color, Container, Graphics, Text } from "pixi.js";
+import { BUTTON_SIZE, clock, hudButtons, inRect, pressGoesToWorld, type Rect } from "./hud";
+import { MapView, OWNER_COLORS, marker, ownerColor, townRadius } from "./render";
+import { SFX } from "./sfx";
 import { RIVALS, RivalController } from "./sim/ai";
 import { MAPS } from "./sim/maps";
-import { World } from "./sim/world";
+import { RULES, World, type WorldEvent } from "./sim/world";
 import { theme } from "./theme";
 
 /**
@@ -39,7 +41,16 @@ export class PlayScene extends Scene {
   private sdkReady = false;
   private selected: number | null = null;
   private sendIndex = 1;
-  private pauseRect = { x: 0, y: 18, w: 54, h: 54 };
+  private pauseRect: Rect = { x: 0, y: 12, w: BUTTON_SIZE, h: BUTTON_SIZE };
+  /** Background music: the shared `isleRivals` preset, on only while a match is being played. */
+  private readonly music: MusicBed;
+  private readonly mute: MuteButton;
+  /** Ad breaks: never before the first match, at most before every second one, never on pause/resume. */
+  private readonly breaks: RunBreaks;
+  private readonly fx = new Particles(300);
+  private readonly shake = new Shake(10, 0.006, 2, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
+  /** The map and its particles; shaken together, the HUD stays still. */
+  private readonly stage = new Container();
 
   private readonly hud = new Container();
   private readonly title = new Text({ text: "", style: displayStyle(theme, 31) });
@@ -60,9 +71,13 @@ export class PlayScene extends Scene {
   constructor(
     game: Game,
     private readonly portal: Portal,
+    private readonly audio: GameAudio,
     private readonly options: PlayOptions = {},
   ) {
     super(game);
+    this.music = MusicBed.forAudio(audio, "isleRivals");
+    this.mute = new MuteButton(audio, BUTTON_SIZE);
+    this.breaks = new RunBreaks(portal);
     this.unlocked = game.storage.get("unlocked-v1", 0);
     this.mapIndex = clampMap(options.startMap ?? this.unlocked);
     this.view = new MapView(game.designHeight);
@@ -72,7 +87,9 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.hudGfx, this.title, this.status, this.hint);
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayPrompt);
-    this.root.addChild(this.view.root, this.hud, this.overlay);
+    this.stage.addChild(this.view.root, this.fx.root);
+    // Mute is the last child, so it is visible and tappable on every screen.
+    this.root.addChild(this.stage, this.hud, this.overlay, this.mute.root);
   }
 
   override enter(): void {
@@ -93,7 +110,9 @@ export class PlayScene extends Scene {
     const w = this.game.viewWidth;
     const h = this.game.designHeight;
     this.view.setViewWidth(w);
-    this.pauseRect = { x: w - 74, y: 18, w: 54, h: 54 };
+    const btn = hudButtons(w);
+    this.pauseRect = btn.pause;
+    this.mute.place(btn.mute.x, btn.mute.y);
     this.hint.position.set(w / 2, h - 30);
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: theme.colors.overlay, alpha: 0.75 });
     drawPanel(this.overlayPanel.clear(), theme, (w - 880) / 2, h / 2 - 220, 880, 440);
@@ -107,11 +126,18 @@ export class PlayScene extends Scene {
     const input = this.game.input;
     if (this.game.blocked && this.mode === "playing") this.pause();
     const screen = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const onPause = this.inRect(this.pauseRect, screen);
+    const onPause = inRect(this.pauseRect, screen);
+    this.music.update(this.mode === "playing");
+    if (input.pointerPressed && this.mute.contains(screen)) this.mute.toggle();
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
+    const onMute = this.mute.contains(screen);
     const p = { x: screen.x - this.view.offsetX, y: screen.y };
     const hover = this.townAt(p);
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && onPause);
-    const tap = input.pressed && !onPause;
+    const tap = pressGoesToWorld(input.pressed, onPause, onMute);
 
     switch (this.mode) {
       case "intro":
@@ -142,6 +168,10 @@ export class PlayScene extends Scene {
         break;
     }
 
+    this.fx.update(dt);
+    this.fx.root.x = this.view.offsetX;
+    this.shake.update(dt);
+    this.shake.apply(this.stage);
     const dragging = this.mode === "playing" && this.selected !== null && input.held;
     this.view.draw(this.world, dt, this.selected, dragging ? p : null, hover);
     this.updateHud();
@@ -151,11 +181,11 @@ export class PlayScene extends Scene {
   private handlePointer(tap: boolean, released: boolean, hover: number | null): void {
     if (tap) {
       if (hover !== null && this.world.towns[hover]!.owner === 0 && this.selected === null) {
-        this.selected = hover;
+        this.select(hover);
       } else if (this.selected !== null && hover !== null && hover !== this.selected) {
         this.trySend(hover);
       } else if (hover !== null && this.world.towns[hover]!.owner === 0) {
-        this.selected = hover;
+        this.select(hover);
       } else {
         this.selected = null;
       }
@@ -164,13 +194,39 @@ export class PlayScene extends Scene {
     }
   }
 
+  private select(town: number): void {
+    if (this.selected !== town) this.audio.play(SFX.select);
+    this.selected = town;
+  }
+
   private trySend(target: number): void {
     const from = this.selected!;
     if (this.world.send(0, from, target, SEND_FRACTIONS[this.sendIndex]!)) {
       this.selected = null;
       this.hint.visible = false;
     } else if (this.world.towns[target]!.owner === 0) {
-      this.selected = target;
+      this.select(target);
+    }
+  }
+
+  /** Sound and particles for what the sim reports. Only the player's squads make send/arrive sounds. */
+  private onWorldEvent(e: WorldEvent): void {
+    if (e.type === "send") {
+      if (e.owner === 0) this.audio.play(SFX.send);
+      return;
+    }
+    const town = this.world.towns[e.town]!;
+    const colour = new Color(ownerColor(e.owner)).toNumber();
+    if (e.captured) {
+      this.fx.burst(town.x, town.y, { count: 26, colors: [colour, 0xffffff], speed: [90, 300], life: [0.35, 0.8], size: [4, 8], gravity: 300 });
+      if (e.owner === 0) this.audio.play(SFX.capture);
+      else if (e.prevOwner === 0) {
+        this.audio.play(SFX.lost);
+        this.shake.add(0.35);
+      }
+    } else if (e.owner === 0) {
+      this.fx.burst(town.x, town.y, { count: 8, colors: [colour], speed: [40, 120], life: [0.2, 0.4], size: [3, 5], gravity: 0 });
+      this.audio.play(SFX.arrive);
     }
   }
 
@@ -181,6 +237,7 @@ export class PlayScene extends Scene {
   private loadMap(): void {
     const map = MAPS[this.mapIndex]!;
     this.world = new World(map);
+    this.world.onEvent = (e) => this.onWorldEvent(e);
     this.view.setWorld(this.world);
     this.rival = new RivalController(this.rivalDef, 1, this.rng.fork());
     this.autopilot = this.options.autoplay ? new RivalController(RIVALS[2]!, 0, this.rng.fork()) : null;
@@ -194,6 +251,12 @@ export class PlayScene extends Scene {
     this.portal.gameplayStop();
     this.selected = null;
     const won = this.world.winner === 0;
+    this.breaks.runEnded();
+    this.audio.play(won ? SFX.win : SFX.lose);
+    if (won) {
+      const c = new Color(OWNER_COLORS.player).toNumber();
+      this.fx.burst(this.game.viewWidth / 2 - this.view.offsetX, 300, { count: 70, colors: [c, 0xffffff, new Color(OWNER_COLORS.rival).toNumber()], speed: [150, 520], life: [0.6, 1.3], size: [4, 9], gravity: 500, angle: -Math.PI / 2, spread: Math.PI * 1.4 });
+    }
     if (won) {
       this.unlocked = Math.max(this.unlocked, Math.min(this.mapIndex + 1, MAPS.length - 1));
       this.game.storage.set("unlocked-v1", this.unlocked);
@@ -210,7 +273,9 @@ export class PlayScene extends Scene {
   private async continueAfter(): Promise<void> {
     const won = this.world.winner === 0;
     this.setMode("busy");
-    await this.portal.commercialBreak();
+    // Ad break only before every second match and never before the first (RunBreaks). After an ad the
+    // map-intro card still waits for a tap, so play never starts straight out of an ad.
+    await this.breaks.beforeNextRun();
     if (won) this.mapIndex = this.mapIndex === MAPS.length - 1 ? 0 : this.mapIndex + 1;
     this.loadMap();
   }
@@ -224,7 +289,6 @@ export class PlayScene extends Scene {
   private async resume(): Promise<void> {
     this.setMode("busy");
     this.overlay.visible = false;
-    await this.portal.commercialBreak();
     this.fixed.reset();
     this.portal.gameplayStart();
     this.setMode("playing");
@@ -245,12 +309,11 @@ export class PlayScene extends Scene {
   private updateHud(): void {
     const w = this.game.viewWidth;
     setText(this.title, `${MAPS[this.mapIndex]!.name} · vs ${this.rivalDef.name}`);
-    const left = Math.max(0, Math.ceil(240 - this.world.time));
-    setText(this.status, `Send ${Math.round(SEND_FRACTIONS[this.sendIndex]! * 100)}% (1/2/3) · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+    setText(this.status, `Send ${Math.round(SEND_FRACTIONS[this.sendIndex]! * 100)}% (1/2/3) · ${clock(RULES.timeLimitS, this.world.time)}`);
     const g = this.hudGfx.clear();
     const b = this.pauseRect;
     drawPanel(g, theme, b.x, b.y, b.w, b.h);
-    g.rect(b.x + 17, b.y + 14, 7, 26).rect(b.x + 30, b.y + 14, 7, 26).fill(theme.colors.ink);
+    g.rect(b.x + 28, b.y + 23, 11, 42).rect(b.x + 49, b.y + 23, 11, 42).fill(theme.colors.ink);
     // Strength bar: your share of all troops.
     const you = this.world.strength(0);
     const them = this.world.strength(1);
@@ -282,9 +345,6 @@ export class PlayScene extends Scene {
     return this.mode === "playing" ? [{ ...this.pauseRect, label: "pause" }] : [];
   }
 
-  private inRect(r: { x: number; y: number; w: number; h: number }, p: { x: number; y: number }): boolean {
-    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
-  }
 }
 
 function clampMap(i: number): number {
