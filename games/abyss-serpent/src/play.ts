@@ -1,8 +1,9 @@
-import { bodyStyle, Button, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Scene, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Scene, TeachOverlay, displayFamily, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, floorGoal, newRun, relicOnDeath, RELIC_TEXT, turn, type Dir, type Relic, type SerpentState } from "./sim/serpent";
 import { SwipeTracker } from "./swipe";
+import { teachSteps } from "./teach-step";
 import { theme } from "./theme";
 
 /**
@@ -51,6 +52,8 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   /** Background music: the shared `abyssSerpent` preset, on only while a run is in progress. */
   private readonly music: MusicBed;
+  /** First-minute ghost-hand swipe demo; remembered in the save once finished or skipped. */
+  private readonly teach: TeachOverlay;
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -73,6 +76,7 @@ export class PlayScene extends Scene {
     this.relics = game.storage.get<Relic[]>("relics", []);
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "abyssSerpent");
+    this.teach = new TeachOverlay(game.storage, "first-swipe", { color: colors.accent, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
     this.buildHud();
     // Mute is the last child, so it is visible and tappable on every screen, the title included.
     this.root.addChild(this.board, this.hud, this.overlay, this.mute.root);
@@ -109,6 +113,11 @@ export class PlayScene extends Scene {
       this.mute.toggle();
       press = false;
       this.swipes.ignoreCurrent();
+    } else if (input.pointerPressed && this.mode === "playing" && this.teach.skipContains(p)) {
+      // Skip is a button press: it never also starts a swipe.
+      this.teach.skip();
+      press = false;
+      this.swipes.ignoreCurrent();
     }
     if (input.wasPressed("KeyM")) {
       this.audio.toggleMute();
@@ -127,7 +136,10 @@ export class PlayScene extends Scene {
         }
         // Turn as soon as the drag passes the threshold, while the finger is still down.
         const swiped = this.swipes.update(press, input.held, release, p);
-        if (swiped) this.turnTo(swiped);
+        if (swiped) {
+          this.turnTo(swiped);
+          this.teach.complete();
+        }
         if (this.autopilot) {
           const d = this.autopilot(this.run);
           if (d) this.turnTo(d);
@@ -142,7 +154,12 @@ export class PlayScene extends Scene {
           ["KeyA", "left"],
           ["KeyD", "right"],
         ];
-        for (const [key, d] of keys) if (input.wasPressed(key)) this.turnTo(d);
+        for (const [key, d] of keys)
+          if (input.wasPressed(key)) {
+            this.turnTo(d);
+            this.teach.complete();
+          }
+        this.teach.update(dt);
 
         // Sound on changes in the counters, so each event plays once.
         const { floor: floorBefore, foodEaten: foodBefore, glideLeft: glideBefore, pickedUp: pickedBefore } = this.run;
@@ -169,6 +186,8 @@ export class PlayScene extends Scene {
         break;
     }
 
+    // The demo only shows while playing (not paused, on the title, over, or behind an ad).
+    this.teach.root.visible = this.mode === "playing" && !this.game.blocked && this.teach.active;
     this.music.update(this.mode === "playing");
     this.draw();
   }
@@ -190,6 +209,7 @@ export class PlayScene extends Scene {
     this.overlay.visible = false;
     this.hud.visible = true;
     this.portal.gameplayStart();
+    this.teach.start(teachSteps(this.run.body[0]!, this.run.dir, this.run.food));
     this.updateHud();
   }
 
@@ -249,7 +269,7 @@ export class PlayScene extends Scene {
     this.floorText.position.set(40, 22);
     this.bestText.position.set(40, 62);
     this.relicText.position.set(40, 102);
-    this.hud.addChild(this.scoreText, this.floorText, this.bestText, this.relicText);
+    this.hud.addChild(this.scoreText, this.floorText, this.bestText, this.relicText, this.teach.root);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: colors.overlay, alpha: 0.75 });
     drawPanel(this.overlayDim, theme, PANEL_X, 70, PANEL_W, 540);
@@ -263,6 +283,8 @@ export class PlayScene extends Scene {
     this.retryButton.place(470, 500);
     this.menuButton.place(810, 500);
     this.mute.place(1280 - 88 - 16, 16);
+    // Top-centre holds the score, so Skip goes bottom-right, beside the board.
+    this.teach.placeSkip(1280 - 150 - 16, 720 - 88 - 16);
   }
 
   private showOverlay(title: string, body: string): void {
