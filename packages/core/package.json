@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./theme-helpers": "./src/theme-helpers.ts"
+    "./theme-helpers": "./src/theme-helpers.ts",
+    "./audio": "./src/audio-entry.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0"
