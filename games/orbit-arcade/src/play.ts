@@ -1,14 +1,15 @@
 import { CommandBuffer } from "./cmd-buffer";
-import { Button, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, hashSeed, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, EndPanel, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { afterBreak, tipsDone } from "./flow";
+import { endGoal } from "./goal";
 import { Hangar } from "./hangar";
 import { Interpolator } from "./interp";
 import { loadProgress, recordRun, saveProgress, type Progress } from "./progress";
 import { WorldView, hexNum } from "./render";
 import { applyRun, dayKey, liveStreak, missionDay, missionsForDay, type MissionResult } from "./missions";
-import { balance, hasAffordableUnlock, nextUnlock } from "./shop";
+import { balance, hasAffordableUnlock } from "./shop";
 import { activeWorld, rulesFor } from "./worlds";
 import { TapHold, initialState, revive, score, stepOrbit, type Command, type OrbitState } from "./sim/orbit";
 import { theme } from "./theme";
@@ -90,6 +91,8 @@ export class PlayScene extends Scene {
   private readonly hopArrow = new Graphics();
 
   private readonly overlay = new Container();
+  /** Game-over extras: progress towards the next hangar item, and (itch only) Rate and More games links. */
+  private readonly end = new EndPanel(theme);
   private readonly overlayDim = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: display(theme.scale.title) });
   private readonly overlayBody = new Text({ text: "", style: body(theme.scale.body, { align: "center" }) });
@@ -235,11 +238,14 @@ export class PlayScene extends Scene {
         else if ((tap && this.skipButton.contains(p)) || input.wasPressed("Escape")) this.showOver();
         break;
 
-      case "over":
-        if (tap && this.hangarButton.contains(p)) this.openHangar("over");
+      case "over": {
+        const link = tap ? this.end.linkAt(p) : null;
+        if (link) openLink(link);
+        else if (tap && this.hangarButton.contains(p)) this.openHangar("over");
         else if ((tap && this.retryButton.contains(p)) || confirm || (auto && this.modeTime > 1.5)) void this.retry();
         else if ((tap && this.menuButton.contains(p)) || input.wasPressed("Escape")) void this.menu();
         break;
+      }
 
       case "paused":
         if (tap || pausePressed || confirm) {
@@ -440,12 +446,28 @@ export class PlayScene extends Scene {
     const s = this.state;
     this.setMode("over");
     const head = this.newBest ? "New best!" : "Game over";
-    const next = nextUnlock(this.progress);
-    const shop = next ? `◆ ${balance(this.progress)} to spend  ·  next: ${next.name} ◆ ${next.price}` : `◆ ${balance(this.progress)} to spend`;
+    const shop = `◆ ${balance(this.progress)} to spend`;
     this.showOverlay(themeCase(theme, head), `Score ${score(s)}   ·   Best ${this.progress.best}\n${s.time.toFixed(1)} s   ·   ${s.dustCollected} stardust\n${shop}`);
     this.overlayTitle.style.fill = this.newBest ? colors.primary : colors.text;
     this.showButtons(this.retryButton, this.menuButton, this.hangarButton);
     this.showMissions();
+    this.end.show(endGoal(this.progress), import.meta.env.VITE_PORTAL === "itch" && this.endLinksFit() ? itchLinks("ringhop") : []);
+    this.layoutEnd();
+  }
+
+  /** Goal bar under the Hangar button; the links, where there is room, in a column on the free right side. */
+  private layoutEnd(): void {
+    const w = this.game.viewWidth;
+    const h = this.game.designHeight;
+    this.end.placeGoal(w / 2, h * 0.6 + 104 + 44 + 16);
+    // The right column starts past the Menu button's right edge (w / 2 + 170 + 140).
+    this.end.placeLinks(w - 24 - 135, h * 0.6 - 44, "column");
+  }
+
+  /** Whether the right column is clear of the Menu button at this width. */
+  private endLinksFit(): boolean {
+    const w = this.game.viewWidth;
+    return w - 24 - 270 > w / 2 + 170 + 140 + 24;
   }
 
   private openHangar(from: "title" | "over"): void {
@@ -510,7 +532,7 @@ export class PlayScene extends Scene {
     this.missionPanel.addChild(this.missionBars, this.missionHead, ...this.missionRows, ...this.missionLabels);
     this.missionPanel.visible = false;
     // The missions sit above the dimmer so their text stays readable.
-    this.overlay.addChild(this.overlayDim, this.missionPanel, this.overlayTitle, this.overlayBody);
+    this.overlay.addChild(this.overlayDim, this.missionPanel, this.overlayTitle, this.overlayBody, this.end.root);
     for (const b of [this.playButton, this.retryButton, this.menuButton, this.continueButton, this.skipButton, this.hangarButton]) this.overlay.addChild(b.root);
   }
 
@@ -556,11 +578,13 @@ export class PlayScene extends Scene {
     this.missionHead.position.set(0, 0);
     this.missionRows.forEach((t, i) => t.position.set(0, ROW0 + i * ROW_PITCH));
     this.hangar.layout(w, h);
+    this.layoutEnd();
     this.continueButton.setVideoIcon(this.portal.hasAds);
   }
 
   private showOverlay(title: string, body: string): void {
     this.missionPanel.visible = false;
+    this.end.hide();
     this.overlayTitle.text = title;
     this.overlayBody.text = body;
     this.overlay.visible = true;

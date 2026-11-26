@@ -1,10 +1,11 @@
-import { Button, MuteButton, Particles, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, EndPanel, MuteButton, Particles, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
 import { formatDuration, formatNumber } from "./format";
 import { currentGoal, formatPercent, GOALS, isPurchaseMilestone, totalBuildings, visibleGoals } from "./goals";
 import { loadColony, saveColony } from "./progress";
+import { endGoal } from "./goal";
 import { ColonyView, drawRocket, hexNum, ROCK } from "./render";
 import {
   advance,
@@ -132,6 +133,8 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   /** Ghost-hand demo of the first tap on the rock; shown once per device. */
   private readonly teach: TeachOverlay;
+  /** Launch-screen extras: metal towards the next upgrade, and (itch only) Rate and More games links. */
+  private readonly end: EndPanel;
 
   private readonly shop = new Graphics();
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
@@ -196,6 +199,7 @@ export class PlayScene extends Scene {
       if (gained > 0 && seconds >= WELCOME_MIN_S) this.away = { seconds, gained };
     }
     this.mute = new MuteButton(audio, BUTTON);
+    this.end = new EndPanel(theme);
     this.teach = new TeachOverlay(game.storage, "first-mine", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
     this.buttonA.place(this.rectA.x + this.rectA.w / 2, this.rectA.y + this.rectA.h / 2);
     this.buttonB.place(this.rectB.x + this.rectB.w / 2, this.rectB.y + this.rectB.h / 2);
@@ -309,9 +313,12 @@ export class PlayScene extends Scene {
         else if (click) this.handleUpgradesClick(click);
         break;
 
-      case "launch":
-        if (click || space) void this.toNewRock();
+      case "launch": {
+        const link = click ? this.end.linkAt(click) : null;
+        if (link) openLink(link);
+        else if (click || space) void this.toNewRock();
         break;
+      }
 
       case "busy":
         break;
@@ -395,6 +402,10 @@ export class PlayScene extends Scene {
       "Tap to land on the new rock",
     );
     this.rocket.visible = true;
+    // Goal bar under the result text; Rate / More games (itch only) in a column on the right, clear of the centred text.
+    this.end.show(endGoal(this.state), import.meta.env.VITE_PORTAL === "itch" ? itchLinks("pebble-colony") : []);
+    this.end.placeGoal(640, 390);
+    this.end.placeLinks(1280 - 24 - 135, 300, "column");
   }
 
   private async toNewRock(): Promise<void> {
@@ -669,6 +680,7 @@ export class PlayScene extends Scene {
     this.overlayTitle.text = title;
     this.overlayBody.text = body;
     this.overlayPrompt.text = prompt;
+    this.end.hide();
     this.rocket.visible = false;
     this.setButtons(null, null);
     this.overlay.visible = true;
@@ -787,8 +799,8 @@ export class PlayScene extends Scene {
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
     this.overlayTitle.position.set(640, 170);
     this.overlayBody.position.set(640, 330);
-    this.overlayPrompt.position.set(640, 560);
-    this.overlay.addChild(this.overlayDim, this.rocket, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.buttonA.root, this.buttonB.root);
+    this.overlayPrompt.position.set(640, 640);
+    this.overlay.addChild(this.overlayDim, this.rocket, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.buttonA.root, this.buttonB.root, this.end.root);
     this.overlay.visible = false;
   }
 
@@ -877,7 +889,7 @@ export class PlayScene extends Scene {
 
     if (this.hint.visible) this.hint.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
     if (this.overlay.visible) this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
-    if (this.rocket.visible) drawRocket(this.rocket, 640, 470 - ((this.time * 40) % 40), Math.abs(Math.sin(this.time * 20)));
+    if (this.rocket.visible) drawRocket(this.rocket, 640, 545 - ((this.time * 40) % 40), Math.abs(Math.sin(this.time * 20)));
   }
 }
 

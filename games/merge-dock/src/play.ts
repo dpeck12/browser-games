@@ -1,4 +1,4 @@
-import { Button as CoreButton, FixedStep, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button as CoreButton, EndPanel, FixedStep, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, itchLinks, openLink, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
@@ -6,6 +6,7 @@ import { DockSound } from "./sound";
 import { shouldOfferReward, shouldShowMidgame } from "./ad-flow";
 import { dayKey } from "./date";
 import { DAYS } from "./days";
+import { endGoal } from "./goal";
 import { addBonusCoins, dayCleared, liveDailyStreak, loadProgress, recordDailyWin, recordLoss, recordPlay, recordRush, recordWin, saveProgress, type Progress } from "./progress";
 import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
 import { DockView, inShipZone, slotAt, slotCenter } from "./render";
@@ -65,8 +66,8 @@ export class PlayScene extends Scene {
   private readonly progress: Progress;
   private readonly fixed = new FixedStep();
   private readonly view = new DockView();
-  private dayIndex: number;
   private readonly sound: DockSound;
+  private dayIndex: number;
   /** The day being played: the campaign day, its Rush version, or the daily harbour. */
   private cfg!: DayConfig;
   /** Date key while the daily harbour is the day being played, else null. */
@@ -95,6 +96,8 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   /** Ghost-hand demo of the first merge on day 1; shown once per device. */
   private readonly teach: TeachOverlay;
+  /** Day-end extras: progress towards the next dock upgrade, and (itch only) Rate and More games links. */
+  private readonly end: EndPanel;
   private pressOnSkip = false;
 
   private readonly hud = new Container();
@@ -149,12 +152,12 @@ export class PlayScene extends Scene {
     this.rush = this.progress.rushOn;
     this.dayIndex = clampDay(startDay ?? this.progress.unlocked);
     this.mute = new MuteButton(audio, 88);
-    this.teach = new TeachOverlay(game.storage, "first-merge", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
-    this.primary = new Btn(340);
-    this.secondary = new Btn(520);
     this.sound = new DockSound(audio);
     this.view.cue = (c) => this.sound.cue(c);
     this.end = new EndPanel(theme);
+    this.teach = new TeachOverlay(game.storage, "first-merge", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
+    this.primary = new Btn(340);
+    this.secondary = new Btn(520);
     this.prevDay = new Btn(88);
     this.nextDay = new Btn(88);
     this.upgradesButton = new Btn(300);
@@ -204,10 +207,10 @@ export class PlayScene extends Scene {
 
   update(dt: number): void {
     this.time += dt;
+    this.sound.update(dt, this.mode);
     const input = this.game.input;
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
     if (this.game.blocked && this.mode === "playing") this.pause();
-    this.sound.update(dt, this.mode);
 
     // A new press (pointer or key) starts clean; only a pointer press can land on a button.
     if (input.pressed) this.pressOnPause = this.pressOnMute = this.pressOnSkip = false;
@@ -253,14 +256,20 @@ export class PlayScene extends Scene {
         if (tap || pausePressed) this.resume();
         break;
 
-      case "dayEnd":
+      case "dayEnd": {
         if (!input.pressed || this.pressOnMute) break;
+        const link = this.end.linkAt(p);
+        if (link) {
+          openLink(link);
+          break;
+        }
         if (this.rewardStage) {
           if (hit(this.primary.rect, p)) this.showNextStage();
           else if (this.secondary.root.visible && hit(this.secondary.rect, p)) void this.claimReward();
         } else if (hit(this.primary.rect, p)) void this.continueAfterDay();
         else if (this.secondary.root.visible && hit(this.secondary.rect, p)) this.openShop("dayEnd");
         break;
+      }
 
       case "upgrades":
         if (input.wasPressed("Escape") || (input.pressed && !this.pressOnMute && hit(this.shopBack.rect, p))) this.closeShop();
@@ -459,8 +468,8 @@ export class PlayScene extends Scene {
       if (this.rewardStage) {
         // Rewarded offer alone first, once per session; the Next day button only appears afterwards.
         this.rewardOffered = true;
-        this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.66, this.portal.hasAds, "primary");
-        this.setButton(this.primary, "No thanks", W / 2, H * 0.82, false, "secondary");
+        this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.72, this.portal.hasAds, "primary");
+        this.setButton(this.primary, "No thanks", W / 2, H * 0.88, false, "secondary");
       } else {
         this.showNextStage();
       }
@@ -475,13 +484,21 @@ export class PlayScene extends Scene {
         colors.danger,
       );
       this.rewardStage = false;
-      this.setButton(this.primary, "Try again", W / 2, H * 0.7, false, "primary");
+      this.setButton(this.primary, "Try again", W / 2, H * 0.74, false, "primary");
       this.showSpendButton();
     }
     this.overlayBody.y = H * 0.44;
+    this.showEnd();
     this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
     saveProgress(this.game.storage, this.progress);
     this.mode = "dayEnd";
+  }
+
+  /** Day-end extras under the result text: the upgrade goal, and (itch only) links in a column on the right of the panel. */
+  private showEnd(): void {
+    this.end.show(endGoal(this.progress), import.meta.env.VITE_PORTAL === "itch" ? itchLinks("merge-dock") : []);
+    this.end.placeGoal(W / 2, H * 0.44 + 74);
+    this.end.placeLinks(W - 160 - 135, H * 0.74 - 44, "column");
   }
 
   /** Leave the reward offer: show the Next day button alone. */
@@ -489,13 +506,13 @@ export class PlayScene extends Scene {
     this.rewardStage = false;
     const special = this.daily !== null || this.rush;
     const last = this.dayIndex === DAYS.length - 1;
-    this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", W / 2, H * 0.7, false, "primary");
+    this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", W / 2, H * 0.74, false, "primary");
     this.showSpendButton();
   }
 
   /** The Upgrades button on day-end screens, with a badge when something can be bought. */
   private showSpendButton(): void {
-    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", W / 2, H * 0.84, false, "secondary");
+    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", W / 2, H * 0.885, false, "secondary");
   }
 
   private async continueAfterDay(): Promise<void> {
@@ -620,7 +637,7 @@ export class PlayScene extends Scene {
     this.overlayTitle.position.set(W / 2, H * 0.2);
     this.overlayBody.anchor.set(0.5);
     this.overlayBody.position.set(W / 2, H * 0.44);
-    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.end.root);
     for (const btn of [this.primary, this.secondary, this.prevDay, this.nextDay, this.upgradesButton, this.rushButton, this.dailyButton]) this.overlay.addChild(btn.root);
     this.overlay.visible = false;
     this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
@@ -703,6 +720,7 @@ export class PlayScene extends Scene {
     this.overlayTitle.style.fill = titleColor;
     this.overlayBody.text = body;
     this.overlay.visible = true;
+    this.end.hide();
     this.primary.root.visible = true;
     const g = this.overlayPanel.clear();
     if (small) drawPanel(g, theme, 340, 70, 600, 380);

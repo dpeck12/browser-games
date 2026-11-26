@@ -1,7 +1,8 @@
-import { Button, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, EndPanel, FixedStep, HitStop, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, itchLinks, openLink, themeCase, type EndGoal, type ButtonKind, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
+import { endGoal } from "./goal";
 import { MAP, MAPS, QUICK_WAVES, mapOf, otherMapsOpen, pickSeed, recordKey } from "./map";
 import { hashSeed } from "@bg/core";
 import { loadProgress, recordEnd, restoreRun, saveProgress, snapshotRun, type Progress } from "./progress";
@@ -97,6 +98,8 @@ interface PickBtn {
 
 /** Overlay and Start/Reward button widths. */
 const OVERLAY_W = 560;
+/** Extra panel height on the end screen for the goal bar (label, bar and spacing). */
+const END_GOAL_ROOM = 96;
 const SIDE_W = 270;
 /** Reward button: wider than the side column (it grows leftwards) so the video icon clears the label. */
 const REWARD_W = 350;
@@ -171,6 +174,8 @@ export class PlayScene extends Scene {
   private readonly buildBtns: PickBtn[];
   /** Ghost-hand demo of the first build (tap a slot, tap a tower); shown once per device. */
   private readonly teach: TeachOverlay;
+  /** End-screen extras: progress towards the next goal, and (itch only) Rate and More games links. */
+  private readonly end: EndPanel;
 
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
@@ -195,6 +200,7 @@ export class PlayScene extends Scene {
     super(game);
     this.progress = loadProgress(game.storage);
     this.muteButton = new MuteButton(audio, TAP);
+    this.end = new EndPanel(theme);
     this.teach = new TeachOverlay(game.storage, "first-build", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
     // Players who built a tower before this overlay existed have already been taught.
     if (this.progress.taught) this.teach.markTaught();
@@ -244,7 +250,10 @@ export class PlayScene extends Scene {
     // The mute button comes first so it works on every screen and never fires an overlay button under it.
     const onSkip = input.pointerPressed && this.teach.skipContains(p);
     if (onSkip) this.teach.skip();
-    const onMute = (input.pointerPressed && this.muteButton.contains(p)) || onSkip;
+    // Rate / More games on the end screen (itch only): opens a tab, and is not a tap on anything else.
+    const endLink = input.pointerPressed && this.mode === "ended" ? this.end.linkAt(p) : null;
+    if (endLink) openLink(endLink);
+    const onMute = (input.pointerPressed && this.muteButton.contains(p)) || onSkip || endLink !== null;
     if (input.pointerPressed) {
       this.pressButton = onMute ? null : this.buttonAt(p.x, p.y);
       this.pressStart = { ...p };
@@ -253,7 +262,7 @@ export class PlayScene extends Scene {
       this.lastAngle = this.pointerAngle(p);
       if (this.pressButton) this.pressButton.onPress();
     }
-    if (input.wasPressed("KeyM") || (onMute && !onSkip)) this.muteButton.toggle();
+    if (input.wasPressed("KeyM") || (onMute && !onSkip && !endLink)) this.muteButton.toggle();
     const onPause = input.pointerPressed && !onMute && this.pointerOnPause(p);
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || onPause;
     if (input.held && !this.pressButton && !onPause && !this.pressOnMute) this.trackDrag(p);
@@ -595,6 +604,14 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     this.setMode("ended");
     this.speed = 1;
     this.sfx(won ? "win" : "lose", won ? "win" : "lose", won ? 0.7 : 0.6);
+    const goal = endGoal({
+      progress: this.progress,
+      totalWaves: this.map.waves.length,
+      endless: !!this.map.generate,
+      wave: this.state.wave,
+      won,
+      recordKey: recordKey(this.map, this.quick),
+    });
     this.showOverlay(
       won ? "Keep held!" : "The keep fell",
       won
@@ -606,7 +623,19 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
         [won ? "Play again" : "Try again", () => void this.afterEndAd(true)],
         ["Title", () => void this.afterEndAd(false)],
       ],
+      goal ? END_GOAL_ROOM : 0,
     );
+    this.showEnd(goal);
+  }
+
+  /** Goal bar under the result text and, on itch where the width allows, Rate / More games in a column right of the panel. */
+  private showEnd(goal: EndGoal | null): void {
+    const w = this.game.viewWidth;
+    const panelRight = w / 2 + (OVERLAY_W + 140) / 2;
+    const fits = w - 15 - 270 >= panelRight + 8;
+    this.end.show(goal, import.meta.env.VITE_PORTAL === "itch" && fits ? itchLinks("ring-keep") : []);
+    this.end.placeGoal(w / 2, 28 + 218 + 52);
+    this.end.placeLinks(w - 15 - 135, 28 + 290 + (goal ? END_GOAL_ROOM : 0), "column");
   }
 
   /**
@@ -864,6 +893,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       this.overlayBtnA.root,
       this.overlayBtnB.root,
       this.overlayBtnC.root,
+      this.end.root,
     );
     this.overlay.visible = false;
   }
@@ -912,13 +942,13 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
   }
 
   /** Title / pause / end panel, sized to its content: title, body, then one to three stacked buttons. */
-  private layoutOverlay(count: number): void {
+  private layoutOverlay(count: number, extra = 0): void {
     const w = this.game.viewWidth;
     const top = 28;
     const panelW = OVERLAY_W + 140;
     this.overlayTitle.position.set(w / 2, top + 84);
     this.overlayBody.position.set(w / 2, top + 218);
-    const firstY = top + 290;
+    const firstY = top + 290 + extra;
     const btns = [this.overlayBtnA, this.overlayBtnB, this.overlayBtnC];
     let bottom = firstY;
     btns.forEach((btn, i) => {
@@ -936,7 +966,10 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     bodyText: string,
     /** One to three stacked buttons, label and handler each. */
     options: [string, () => void][],
+    /** Room to leave between the body text and the first button, for the end-screen goal bar. */
+    extra = 0,
   ): void {
+    this.end.hide();
     this.overlayTitle.text = themeCase(theme, title);
     this.overlayBody.text = bodyText;
     [this.overlayBtnA, this.overlayBtnB, this.overlayBtnC].forEach((btn, i) => {
@@ -946,7 +979,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
       btn.onPress = opt?.[1] ?? (() => undefined);
       this.enableButton(btn, true);
     });
-    this.layoutOverlay(options.length);
+    this.layoutOverlay(options.length, extra);
     this.overlay.visible = true;
   }
 

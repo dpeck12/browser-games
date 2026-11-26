@@ -191,6 +191,11 @@ export class Button {
     this.icon.roundRect(x, y - 13, 30, 26, 5).fill(colour).poly([x + 30, y - 6, x + 42, y - 13, x + 42, y + 13, x + 30, y + 6]).fill(colour);
   }
 
+  /** The button's height in design units (never below the theme's minimum tap size). */
+  get height(): number {
+    return this.h;
+  }
+
   /** Centre the button at (cx, cy). */
   place(cx: number, cy: number): void {
     this.rect = { x: cx - this.w / 2, y: cy - this.h / 2, w: this.w, h: this.h };

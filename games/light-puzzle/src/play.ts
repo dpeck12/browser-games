@@ -1,7 +1,8 @@
-import { Button, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, type Game, type GameAudio } from "@bg/core";
+import { Button, EndPanel, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, itchLinks, openLink, type Game, type GameAudio } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyLevel, dayKey, liveStreak, recordDaily } from "./daily";
+import { endGoal } from "./goal";
 import { LEVELS } from "./levels";
 import { hasSeenHint, loadProgress, markHintSeen, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
 import { BoardView, COLOR_HEX } from "./render";
@@ -100,6 +101,8 @@ export class PlayScene extends Scene {
   private readonly undoButton = new IconButton(theme, "undo");
   private readonly restartButton = new IconButton(theme, "restart");
   private readonly mute: MuteButton;
+  /** Result-screen extras: stars towards the next world, and (itch only) Rate and More games links. */
+  private readonly end: EndPanel;
   private readonly hintButton = new Button(theme, "Hint", "primary", 230, 88);
   private readonly undoCaption = new Text({ text: "Undo", style: bodyStyle(theme, 32, { fill: colors.textMuted }) });
   private readonly restartCaption = new Text({ text: "Restart", style: bodyStyle(theme, 32, { fill: colors.textMuted }) });
@@ -143,6 +146,7 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
+    this.end = new EndPanel(theme);
     this.progress = loadProgress(game.storage);
     this.build();
   }
@@ -225,11 +229,14 @@ export class PlayScene extends Scene {
         if (this.wonTimer <= 0) this.showComplete();
         break;
 
-      case "complete":
+      case "complete": {
         if (!tap) break;
-        if (this.primaryButton.contains(p)) void this.afterComplete(true);
+        const link = this.end.linkAt(p);
+        if (link) openLink(link);
+        else if (this.primaryButton.contains(p)) void this.afterComplete(true);
         else if (this.secondaryButton.contains(p)) void this.afterComplete(false);
         break;
+      }
 
       case "paused":
         if (input.wasPressed("Escape") || input.wasPressed("KeyP") || (tap && this.primaryButton.contains(p))) this.resume();
@@ -498,6 +505,12 @@ export class PlayScene extends Scene {
     }
     this.showOverlay(this.daily ? "Daily done!" : last ? "All lit!" : "Lit!", body, "", true);
     this.drawOverlayStars(stars);
+    // Goal bar under the result lines; links only where they fit beside the 800 px panel (a column on the right).
+    const w = this.game.viewWidth;
+    const fits = w - 15 - 270 >= w / 2 + 400 + 8;
+    this.end.show(endGoal(this.progress, LEVELS), import.meta.env.VITE_PORTAL === "itch" && fits ? itchLinks("beam-blend") : []);
+    this.end.placeGoal(w / 2, 432);
+    this.end.placeLinks(w - 15 - 135, 546, "column");
     this.primaryButton.setText(last ? "Levels" : "Next");
     this.secondaryButton.setText(last ? "Replay" : "Levels");
     this.overlayDim.alpha = 1;
@@ -642,7 +655,7 @@ export class PlayScene extends Scene {
     this.restartCaption.anchor.set(0.5, 0);
 
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayStars, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayStars, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root, this.end.root);
     this.overlay.visible = false;
     this.selectLayer.visible = false;
     this.playLayer.visible = false;
@@ -710,12 +723,13 @@ export class PlayScene extends Scene {
   private layoutOverlay(compact: boolean): void {
     this.overlayCompact = compact;
     const w = this.game.viewWidth;
-    const top = compact ? 130 : 50;
-    const h = compact ? 460 : 590;
+    // The result panel is taller than the pause panel: it carries the stars, the result lines and the goal bar.
+    const top = compact ? 130 : 20;
+    const h = compact ? 460 : 680;
     drawPanel(this.overlayPanel.clear(), theme, w / 2 - 400, top, 800, h);
-    this.overlayTitle.position.set(w / 2, compact ? 220 : 130);
-    this.overlayBody.position.set(w / 2, compact ? 320 : 370);
-    const by = compact ? 450 : 555;
+    this.overlayTitle.position.set(w / 2, compact ? 220 : 100);
+    this.overlayBody.position.set(w / 2, compact ? 320 : 335);
+    const by = compact ? 450 : 590;
     this.secondaryButton.place(w / 2 - 10 - 110, by);
     this.primaryButton.place(w / 2 + 10 + 130, by);
   }
@@ -725,6 +739,7 @@ export class PlayScene extends Scene {
     this.overlayBody.text = body;
     this.overlayPrompt.text = prompt;
     this.overlayStars.clear();
+    this.end.hide();
     this.layoutOverlay(title === "Paused");
     this.overlayPanel.visible = buttons;
     this.primaryButton.root.visible = buttons;
@@ -736,7 +751,7 @@ export class PlayScene extends Scene {
   private drawOverlayStars(earned: number): void {
     const g = this.overlayStars.clear();
     const cx = this.game.viewWidth / 2;
-    const cy = 235;
+    const cy = 205;
     for (let i = 0; i < 3; i++) drawStar(g, cx + (i - 1) * 84, cy, 30, i < earned ? STAR_ON : colors.secondary);
   }
 
