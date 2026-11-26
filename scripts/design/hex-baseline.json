@@ -1,9 +1,9 @@
 {
   "abyss-serpent": 0,
-  "blast-chain": 28,
-  "block-spin": 24,
+  "blast-chain": 0,
+  "block-spin": 0,
   "demolition": 0,
-  "hold-still": 48,
+  "hold-still": 0,
   "idle-colony": 0,
   "light-puzzle": 7,
   "merge-dock": 0,
@@ -11,12 +11,12 @@
   "one-touch": 0,
   "orbit-arcade": 0,
   "perfect-drop": 0,
-  "ragdoll-duel": 3,
+  "ragdoll-duel": 0,
   "ring-defense": 0,
   "sprout-empire": 0,
   "stunt-builder": 0,
-  "territory": 3,
-  "tidal-merge": 35,
+  "territory": 0,
+  "tidal-merge": 0,
   "wet-paint": 0,
   "wobble-wheels": 0
 }

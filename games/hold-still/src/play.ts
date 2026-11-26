@@ -1,11 +1,19 @@
-import { MusicPlayer, MuteButton, Particles, Scene, Shake, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { META, buy, nextPrice, normalise, recordRun, type MetaId, type Progress } from "./meta";
 import { BOSS_HP, DURATION, H, PLAYER_R, STEP, UPGRADES, W, choose, newRun, novaRadius, runCoins, step, xpNeeded, type State, type UpgradeId } from "./sim/arena";
 import { PLAYERS, type Player } from "./sim/bots";
 import { SFX } from "./sfx";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
+
+const T = theme.colors;
+const S = theme.scale;
+const M = theme.materials;
+/** Pixi particles take 0xRRGGBB numbers. */
+const num = (hex: string): number => parseInt(hex.slice(1), 16);
+/** Enemy colours by type, all bright against the near-black ground; shapes differ too (dasher is a triangle, boss is huge). */
+const ENEMY = { grunt: M.crystal!, brute: T.danger, dasher: M.water!, boss: M.fire! } as const;
 
 /**
  * title     Play and Shop
@@ -18,7 +26,7 @@ type Mode = "title" | "shop" | "playing" | "levelup" | "over" | "busy";
 
 const STICK = 70;
 const CARD_W = 330;
-const CARD_H = 250;
+const CARD_H = 300;
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -45,28 +53,28 @@ export class PlayScene extends Scene {
   private readonly g = new Graphics();
   private readonly hud = new Container();
   private readonly hudG = new Graphics();
-  private readonly timerText = new Text({ text: "", style: style(40, { stroke: { color: "#000000", width: 5 } }) });
-  private readonly bannerText = new Text({ text: "A BIG ONE IS COMING", style: style(48, { fill: "#ff6b8a", stroke: { color: "#000000", width: 6 } }) });
+  private readonly timerText = new Text({ text: "", style: displayStyle(theme, 44, { stroke: { color: T.ink, width: 5 } }) });
+  private readonly bannerText = new Text({ text: themeCase(theme, "A big one is coming"), style: displayStyle(theme, 52, { fill: T.danger, stroke: { color: T.ink, width: 6 } }) });
   /** Seconds the boss warning stays on screen. */
   private bannerTime = 0;
-  private readonly stillText = new Text({ text: "", style: style(26, { fill: "#cfd8ff" }) });
+  private readonly stillText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, stroke: { color: T.ink, width: 4 } }) });
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly cards = new Container();
   private readonly cardG = new Graphics();
   private readonly cardTexts: Text[] = [];
-  private readonly title = new Text({ text: "", style: style(76, { fill: "#ffe36b", stroke: { color: "#14181f", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
-  private readonly playButton = new Button("Loading…", "#8ee36b", 340);
-  private readonly shopButton = new Button("Upgrades", "#b9c3ff", 340);
-  private readonly againButton = new Button("Play again", "#ffe36b", 300);
-  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
-  private readonly backButton = new Button("Back", "#b9c3ff", 240);
+  private readonly title = new Text({ text: "", style: displayStyle(theme, S.title, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline + 3 } }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center", lineHeight: 42 }) });
+  private readonly playButton = new Button(theme, "Loading…", "primary", 340);
+  private readonly shopButton = new Button(theme, "Upgrades", "secondary", 340);
+  private readonly againButton = new Button(theme, "Play again", "primary", 300);
+  private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
+  private readonly backButton = new Button(theme, "Back", "secondary", 240);
   private readonly shopRows: Array<{ id: MetaId; button: Button; text: Text }> = [];
-  private readonly coinText = new Text({ text: "", style: style(36, { fill: "#ffe36b" }) });
+  private readonly coinText = new Text({ text: "", style: displayStyle(theme, S.button, { fill: T.primary }) });
   private readonly legal = new Text({
     text: "Terms & Privacy: Hold Still saves your upgrades in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9aa6d6", fontWeight: "500" }),
+    style: bodyStyle(theme, S.legal, { fill: T.textMuted, align: "center", wordWrap: true, wordWrapWidth: 1180, lineHeight: 36 }),
   });
 
   constructor(
@@ -275,8 +283,8 @@ export class PlayScene extends Scene {
     const ox = (this.game.viewWidth - W) / 2;
     for (const d of s.deaths) {
       const boss = d.kind === "boss";
-      const colour = boss ? 0xff4d6d : d.kind === "brute" ? 0xb5476a : d.kind === "dasher" ? 0xffb86b : 0xd38bff;
-      this.particles.burst(ox + d.x, d.y, { count: boss ? 50 : 8, colors: [colour, 0xffffff], speed: boss ? [120, 460] : [60, 220], size: boss ? [4, 10] : [2, 5], life: boss ? [0.5, 1.1] : [0.2, 0.5], gravity: 0 });
+      const colour = num(ENEMY[d.kind as keyof typeof ENEMY] ?? ENEMY.grunt);
+      this.particles.burst(ox + d.x, d.y, { count: boss ? 50 : 8, colors: [colour, num(T.text)], speed: boss ? [120, 460] : [60, 220], size: boss ? [4, 10] : [2, 5], life: boss ? [0.5, 1.1] : [0.2, 0.5], gravity: 0 });
       if (boss) this.shake.add(0.8);
       else this.audio.play(SFX.kill, { volume: 0.7 });
     }
@@ -410,7 +418,7 @@ export class PlayScene extends Scene {
   private cardRect(i: number): { x: number; y: number; w: number; h: number } {
     const n = this.run.choices.length;
     const total = n * CARD_W + (n - 1) * 24;
-    return { x: this.game.viewWidth / 2 - total / 2 + i * (CARD_W + 24), y: 250, w: CARD_W, h: CARD_H };
+    return { x: this.game.viewWidth / 2 - total / 2 + i * (CARD_W + 24), y: 230, w: CARD_W, h: CARD_H };
   }
 
   private inRect(p: { x: number; y: number }, r: { x: number; y: number; w: number; h: number }): boolean {
@@ -420,15 +428,16 @@ export class PlayScene extends Scene {
   private showCards(): void {
     this.cards.visible = true;
     const g = this.cardG.clear();
-    g.rect(0, 0, this.game.viewWidth, H).fill({ color: "#0b0e14", alpha: 0.6 });
+    g.rect(0, 0, this.game.viewWidth, H).fill({ color: T.overlay, alpha: 0.7 });
     this.run.choices.forEach((id, i) => {
       const r = this.cardRect(i);
       const up = UPGRADES.find((u) => u.id === (id as UpgradeId))!;
       const have = this.run.taken[up.id] ?? 0;
-      g.roundRect(r.x, r.y, r.w, r.h, 22).fill("#2b3350").roundRect(r.x, r.y, r.w, 10, 5).fill("#ffe36b");
+      drawPanel(g, theme, r.x, r.y, r.w, r.h);
+      g.roundRect(r.x + 12, r.y + 12, r.w - 24, 8, 4).fill(T.primary);
       const t = this.cardTexts[i]!;
       t.visible = true;
-      t.text = `${up.name}\n\n${up.text}\n\n${have > 0 ? `Level ${have} → ${have + 1}` : "New"}`;
+      t.text = `${up.name}\n${up.text}\n\n${have > 0 ? `Level ${have} → ${have + 1}` : "New"}`;
       t.position.set(r.x + r.w / 2, r.y + r.h / 2 + 4);
     });
     for (let i = this.run.choices.length; i < this.cardTexts.length; i++) this.cardTexts[i]!.visible = false;
@@ -444,7 +453,7 @@ export class PlayScene extends Scene {
     this.bannerText.visible = false;
     this.hud.addChild(this.hudG, this.timerText, this.stillText, this.bannerText);
     for (let i = 0; i < 3; i++) {
-      const t = new Text({ text: "", style: style(28, { fill: "#ffffff", align: "center", lineHeight: 32, wordWrap: true, wordWrapWidth: 290 }) });
+      const t = new Text({ text: "", style: bodyStyle(theme, S.caption, { align: "center", lineHeight: 38, wordWrap: true, wordWrapWidth: 290 }) });
       t.anchor.set(0.5);
       this.cardTexts.push(t);
     }
@@ -456,8 +465,8 @@ export class PlayScene extends Scene {
     this.coinText.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.title, this.body, this.coinText, this.legal, this.playButton.root, this.shopButton.root, this.againButton.root, this.menuButton.root, this.backButton.root);
     META.forEach((m) => {
-      const button = new Button("", "#ffe36b", 200, 88);
-      const text = new Text({ text: "", style: style(30, { align: "left", lineHeight: 36, fontWeight: "600" }) });
+      const button = new Button(theme, "", "primary", 200, 88);
+      const text = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "left", lineHeight: 38 }) });
       text.anchor.set(0, 0.5);
       this.shopRows.push({ id: m.id, button, text });
       this.overlay.addChild(button.root, text);
@@ -468,7 +477,7 @@ export class PlayScene extends Scene {
 
   private layout(): void {
     const vw = this.game.viewWidth;
-    this.overlayDim.clear().rect(0, 0, vw, H).fill({ color: "#0b0e14", alpha: this.mode === "over" ? 0.82 : 1 });
+    this.overlayDim.clear().rect(0, 0, vw, H).fill(this.mode === "over" ? { color: T.overlay, alpha: 0.85 } : T.bg);
     this.title.position.set(vw / 2, this.mode === "shop" ? 70 : 130);
     this.body.position.set(vw / 2, 316);
     this.coinText.position.set(vw / 2, this.mode === "shop" ? 130 : 462);
@@ -496,50 +505,50 @@ export class PlayScene extends Scene {
     if (this.world.visible) {
       // The arena is the 1280 x 720 design area, centred when the view is wider.
       const ox = (vw - W) / 2;
-      g.rect(0, 0, vw, H).fill("#1a1f2b");
-      g.roundRect(ox + 4, 4, W - 8, H - 8, 20).stroke({ color: "#2f3a52", width: 4 });
+      g.rect(0, 0, vw, H).fill(T.bg);
+      g.roundRect(ox + 4, 4, W - 8, H - 8, 20).stroke({ color: T.secondary, width: 4 });
       const p = s.player;
       // Nova ring.
       if (s.stats.nova > 0 && s.novaFlash >= 0) {
         const k = s.novaFlash / 0.4;
-        g.circle(ox + p.x, p.y, novaRadius(s.stats.nova) * (0.3 + 0.7 * k)).stroke({ color: "#6bd4ff", width: 8 * (1 - k) + 1, alpha: 1 - k });
+        g.circle(ox + p.x, p.y, novaRadius(s.stats.nova) * (0.3 + 0.7 * k)).stroke({ color: M.glow!, width: 8 * (1 - k) + 1, alpha: 1 - k });
       }
-      for (const gem of s.gems) g.poly([ox + gem.x, gem.y - 8, ox + gem.x + 6, gem.y, ox + gem.x, gem.y + 8, ox + gem.x - 6, gem.y]).fill("#8ee36b");
+      for (const gem of s.gems) g.poly([ox + gem.x, gem.y - 8, ox + gem.x + 6, gem.y, ox + gem.x, gem.y + 8, ox + gem.x - 6, gem.y]).fill(M.slime!);
       for (const e of s.enemies) {
-        const c = e.hit > 0 ? "#ffffff" : e.kind === "boss" ? "#ff4d6d" : e.kind === "brute" ? "#b5476a" : e.kind === "dasher" ? "#ffb86b" : "#d38bff";
+        const c = e.hit > 0 ? T.text : (ENEMY[e.kind as keyof typeof ENEMY] ?? ENEMY.grunt);
         if (e.kind === "boss") {
           // A big pulsing body with a ring and a health bar over it.
-          g.circle(ox + e.x, e.y, e.r + 8 + Math.sin(this.time * 6) * 3).stroke({ color: "#ff9db0", width: 4, alpha: 0.6 });
-          g.circle(ox + e.x, e.y, e.r).fill(c).stroke({ color: "#ffffff", width: 4 });
-          g.circle(ox + e.x - 12, e.y - 6, 5).fill("#14181f").circle(ox + e.x + 12, e.y - 6, 5).fill("#14181f");
-          g.roundRect(ox + e.x - 40, e.y - e.r - 22, 80, 10, 5).fill({ color: "#000000", alpha: 0.5 }).roundRect(ox + e.x - 40, e.y - e.r - 22, 80 * Math.max(0, e.hp / BOSS_HP), 10, 5).fill("#ff4d6d");
+          g.circle(ox + e.x, e.y, e.r + 8 + Math.sin(this.time * 6) * 3).stroke({ color: T.danger, width: 4, alpha: 0.7 });
+          g.circle(ox + e.x, e.y, e.r).fill(c).stroke({ color: T.text, width: 4 });
+          g.circle(ox + e.x - 12, e.y - 6, 5).fill(T.ink).circle(ox + e.x + 12, e.y - 6, 5).fill(T.ink);
+          g.roundRect(ox + e.x - 40, e.y - e.r - 22, 80, 10, 5).fill({ color: T.ink, alpha: 0.6 }).roundRect(ox + e.x - 40, e.y - e.r - 22, 80 * Math.max(0, e.hp / BOSS_HP), 10, 5).fill(T.danger);
           continue;
         }
         if (e.kind === "dasher") g.poly([ox + e.x + e.r, e.y, ox + e.x - e.r * 0.7, e.y - e.r * 0.8, ox + e.x - e.r * 0.7, e.y + e.r * 0.8]).fill(c);
         else g.circle(ox + e.x, e.y, e.r).fill(c);
       }
-      for (const sh of s.shots) g.circle(ox + sh.x, sh.y, 5).fill("#ffe36b");
+      for (const sh of s.shots) g.circle(ox + sh.x, sh.y, 5).fill(T.primary);
       // Player: glows while standing still (shooting), dims while moving.
       const standing = p.still >= 0.12;
-      if (standing) g.circle(ox + p.x, p.y, PLAYER_R + 10 + Math.sin(this.time * 12) * 2).fill({ color: "#ffe36b", alpha: 0.25 });
+      if (standing) g.circle(ox + p.x, p.y, PLAYER_R + 10 + Math.sin(this.time * 12) * 2).fill({ color: T.primary, alpha: 0.3 });
       const blink = p.invuln > 0 && Math.floor(this.time * 16) % 2 === 0;
-      g.circle(ox + p.x, p.y, PLAYER_R).fill(blink ? "#ff6b6b" : standing ? "#ffffff" : "#9fb4ff").stroke({ color: "#ffffff", width: 3 });
+      g.circle(ox + p.x, p.y, PLAYER_R).fill(blink ? T.danger : standing ? T.text : M.metal!).stroke({ color: T.primary, width: 3 });
       // Virtual stick.
       if (this.anchor) {
-        g.circle(this.anchor.x, this.anchor.y, STICK).stroke({ color: "#ffffff", width: 3, alpha: 0.25 });
+        g.circle(this.anchor.x, this.anchor.y, STICK).stroke({ color: T.text, width: 3, alpha: 0.25 });
         const k = Math.min(1, Math.hypot(this.stick.x, this.stick.y));
         const a = Math.atan2(this.stick.y, this.stick.x);
-        g.circle(this.anchor.x + Math.cos(a) * k * STICK, this.anchor.y + Math.sin(a) * k * STICK, 26).fill({ color: "#ffffff", alpha: 0.35 });
+        g.circle(this.anchor.x + Math.cos(a) * k * STICK, this.anchor.y + Math.sin(a) * k * STICK, 26).fill({ color: T.text, alpha: 0.35 });
       }
-      if (this.hurtFlash > 0) g.rect(0, 0, vw, H).fill({ color: "#ff0000", alpha: this.hurtFlash * 0.7 });
+      if (this.hurtFlash > 0) g.rect(0, 0, vw, H).fill({ color: T.danger, alpha: this.hurtFlash * 0.6 });
     }
     // HUD.
     const h = this.hudG.clear();
     if (this.hud.visible) {
-      h.roundRect(24, 24, 40 + s.stats.maxHp * 44, 56, 16).fill({ color: "#000000", alpha: 0.4 });
-      for (let i = 0; i < s.stats.maxHp; i++) h.circle(58 + i * 44, 52, 14).fill(i < s.player.hp ? "#ff6b8a" : "#3a2f3f");
+      h.roundRect(24, 24, 40 + s.stats.maxHp * 44, 56, 16).fill({ color: T.ink, alpha: 0.55 });
+      for (let i = 0; i < s.stats.maxHp; i++) h.circle(58 + i * 44, 52, 14).fill(i < s.player.hp ? T.danger : darken(T.danger, 0.7));
       const need = xpNeeded(s.level);
-      h.roundRect(24, 96, 300, 18, 9).fill({ color: "#000000", alpha: 0.45 }).roundRect(24, 96, 300 * Math.min(1, s.xp / need), 18, 9).fill("#8ee36b");
+      h.roundRect(24, 96, 300, 18, 9).fill({ color: T.ink, alpha: 0.55 }).roundRect(24, 96, 300 * Math.min(1, s.xp / need), 18, 9).fill(M.slime!);
       this.timerText.text = `${Math.max(0, Math.ceil(DURATION - s.t))}`;
       this.stillText.text = s.player.still >= 0.12 ? "shooting" : "moving: not shooting";
     }

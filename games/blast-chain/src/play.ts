@@ -1,10 +1,10 @@
-import { MusicPlayer, MuteButton, Particles, Scene, Shake, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyPuzzle, dayKey, emptyDaily, liveStreak, puzzleNumber, recordDaily, shareText, type DailySave } from "./daily";
 import { COLS, ROWS, cleared, generatePuzzle, newBoard, seeds, solve, spark, stars, type BoardState, type Puzzle } from "./sim/chain";
 import { SFX } from "./sfx";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
 
 /**
  * title      title screen: today's puzzle, or a practice board
@@ -17,7 +17,12 @@ type Mode = "title" | "playing" | "chain" | "result" | "busy";
 const CELL = 88;
 const WAVE_DELAY = 0.17;
 const FIRST_HINT = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "Press a square to preview, lift to drop a spark" : "Tap any square to drop a spark";
-const RADIUS_COLOURS = [0xffb86b, 0xff7b6b, 0xd38bff];
+const T = theme.colors;
+const S = theme.scale;
+/** Particles take numeric colours. */
+const num = (hex: string): number => parseInt(hex.slice(1), 16);
+/** Bomb colour by blast radius 1 to 3: glow, fire, crystal (theme materials). */
+const RADIUS_COLOURS = [theme.entities[1], theme.entities[3], theme.entities[2]];
 
 interface Pending {
   at: number;
@@ -60,19 +65,19 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly heading = new Text({ text: "", style: style(40, { fill: "#cfd8ff" }) });
-  private readonly counter = new Text({ text: "", style: style(84, { stroke: { color: "#000000", width: 6 } }) });
-  private readonly counterLabel = new Text({ text: "", style: style(28, { fill: "#cfd8ff", align: "center", lineHeight: 36 }) });
-  private readonly notice = new Text({ text: "", style: style(30, { fill: "#ffe36b", align: "center" }) });
-  private readonly title = new Text({ text: "", style: style(76, { fill: "#ffb86b", stroke: { color: "#1a0f2e", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
-  private readonly dailyButton = new Button("Loading…", "#8ee36b", 380);
-  private readonly practiceButton = new Button("Practice board", "#b9c3ff", 380);
-  private readonly resetButton = new Button("Reset", "#ffe36b", 260);
-  private readonly menuButton = new Button("Menu", "#b9c3ff", 260);
-  private readonly shareButton = new Button("Share", "#8ee36b", 280);
-  private readonly againButton = new Button("Try again", "#ffe36b", 280);
-  private readonly menuButton2 = new Button("Menu", "#b9c3ff", 280);
+  private readonly heading = new Text({ text: "", style: displayStyle(theme, S.heading - 8, { fill: T.textMuted }) });
+  private readonly counter = new Text({ text: "", style: displayStyle(theme, 84, { stroke: { color: T.ink, width: theme.shape.outline + 1 } }) });
+  private readonly counterLabel = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, align: "center", lineHeight: 38 }) });
+  private readonly notice = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.accent, align: "center" }) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, 76, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline + 3 } }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center", lineHeight: 42 }) });
+  private readonly dailyButton = new Button(theme, "Loading…", "primary", 380);
+  private readonly practiceButton = new Button(theme, "Practice board", "secondary", 380);
+  private readonly resetButton = new Button(theme, "Reset", "primary", 260);
+  private readonly menuButton = new Button(theme, "Menu", "secondary", 260);
+  private readonly shareButton = new Button(theme, "Share", "primary", 280);
+  private readonly againButton = new Button(theme, "Try again", "primary", 280);
+  private readonly menuButton2 = new Button(theme, "Menu", "secondary", 280);
 
   constructor(
     game: Game,
@@ -280,7 +285,7 @@ export class PlayScene extends Scene {
         this.shown.delete(i);
         const c = this.cellCentre(b.x, b.y);
         this.rings.push({ x: c.x, y: c.y, r: b.r, at: this.time });
-        this.particles.burst(c.x, c.y, { count: 14 + b.r * 6, colors: [RADIUS_COLOURS[b.r - 1]!, 0xffffff, 0xffe36b], speed: [120, 380], size: [3, 8], life: [0.3, 0.8], gravity: 300 });
+        this.particles.burst(c.x, c.y, { count: 14 + b.r * 6, colors: [num(RADIUS_COLOURS[b.r - 1]!), num(T.text), num(T.accent)], speed: [120, 380], size: [3, 8], life: [0.3, 0.8], gravity: 300 });
       }
       this.audio.play(w.index === 0 ? SFX.boom : SFX.chain, { pitch: 1 + Math.min(0.6, w.index * 0.08) });
       this.shake.add(Math.min(0.9, 0.18 + w.wave.length * 0.12));
@@ -329,7 +334,7 @@ export class PlayScene extends Scene {
     this.layout();
     // Big burst from the board centre.
     const c = this.boardCentre();
-    this.particles.burst(c.x, c.y, { count: 50, colors: [0xffe36b, 0xffb86b, 0xffffff], speed: [200, 520], size: [4, 9], life: [0.5, 1.1], gravity: 400 });
+    this.particles.burst(c.x, c.y, { count: 50, colors: [num(T.accent), num(T.primary), num(T.text)], speed: [200, 520], size: [4, 9], life: [0.5, 1.1], gravity: 400 });
   }
 
   private async share(): Promise<void> {
@@ -379,7 +384,7 @@ export class PlayScene extends Scene {
 
   private build(): void {
     for (let i = 0; i < 40; i++) {
-      const t = new Text({ text: "", style: style(40, { fill: "#2a1400" }) });
+      const t = new Text({ text: "", style: displayStyle(theme, 40, { fill: T.bg }) });
       t.anchor.set(0.5);
       this.bombLabels.push(t);
       this.world.addChild(t);
@@ -405,7 +410,7 @@ export class PlayScene extends Scene {
   private layout(): void {
     const vw = this.game.viewWidth;
     const r = this.boardRect();
-    this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: "#0b0620", alpha: 0.78 });
+    this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: T.overlay, alpha: 0.78 });
     this.title.position.set(vw / 2, 130);
     this.body.position.set(vw / 2, 330);
     const midY = this.mode === "result" ? 520 : 560;
@@ -429,10 +434,10 @@ export class PlayScene extends Scene {
   private draw(pointer: { x: number; y: number }): void {
     const r = this.boardRect();
     const g = this.boardG.clear();
-    g.roundRect(r.x - 10, r.y - 10, r.w + 20, r.h + 20, 18).fill("#120a22");
+    drawPanel(g, theme, r.x - 10, r.y - 10, r.w + 20, r.h + 20);
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
-        g.rect(r.x + x * CELL, r.y + y * CELL, CELL, CELL).fill((x + y) % 2 === 0 ? "#261a40" : "#2e2049");
+        g.rect(r.x + x * CELL, r.y + y * CELL, CELL, CELL).fill((x + y) % 2 === 0 ? T.bg : T.surface);
       }
     }
     // Preview: the 3x3 a spark would touch, under the pointer.
@@ -443,7 +448,7 @@ export class PlayScene extends Scene {
         const cx = over.x + dx;
         const cy = over.y + dy;
         if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) continue;
-        g.rect(r.x + cx * CELL, r.y + cy * CELL, CELL, CELL).fill({ color: "#ffffff", alpha: dx === 0 && dy === 0 ? 0.2 : 0.1 });
+        g.rect(r.x + cx * CELL, r.y + cy * CELL, CELL, CELL).fill({ color: T.text, alpha: dx === 0 && dy === 0 ? 0.2 : 0.1 });
       }
     }
     // Spark marker.
@@ -456,7 +461,7 @@ export class PlayScene extends Scene {
       const cx = key % COLS;
       const cy = Math.floor(key / COLS);
       const c = this.cellCentre(cx, cy);
-      g.circle(c.x, c.y, CELL * (0.5 + age * 2.2)).stroke({ color: "#ffe36b", width: 5, alpha: 1 - age / 0.6 });
+      g.circle(c.x, c.y, CELL * (0.5 + age * 2.2)).stroke({ color: T.accent, width: 5, alpha: 1 - age / 0.6 });
     }
 
     this.rings = this.rings.filter((ring) => this.time - ring.at < 0.5);
@@ -473,17 +478,17 @@ export class PlayScene extends Scene {
       if (!this.shown.has(i)) return;
       const c = this.cellCentre(bomb.x, bomb.y);
       const bob = Math.sin(this.time * 3 + i) * 1.5;
-      b.circle(c.x, c.y + bob + 3, 34).fill({ color: "#000000", alpha: 0.35 });
+      b.circle(c.x, c.y + bob + 3, 34).fill({ color: T.ink, alpha: 0.5 });
       b.circle(c.x, c.y + bob, 34).fill(RADIUS_COLOURS[bomb.r - 1]!);
-      b.circle(c.x - 10, c.y + bob - 12, 8).fill({ color: "#ffffff", alpha: 0.35 });
+      b.circle(c.x - 10, c.y + bob - 12, 8).fill({ color: T.text, alpha: 0.35 });
       // Fuse tip.
-      b.moveTo(c.x + 14, c.y + bob - 30).lineTo(c.x + 24, c.y + bob - 42).stroke({ color: "#c9b8ff", width: 4, cap: "round" });
-      b.circle(c.x + 25, c.y + bob - 44, 5 + Math.sin(this.time * 14 + i) * 1.2).fill("#ffe36b");
+      b.moveTo(c.x + 14, c.y + bob - 30).lineTo(c.x + 24, c.y + bob - 42).stroke({ color: T.textMuted, width: 4, cap: "round" });
+      b.circle(c.x + 25, c.y + bob - 44, 5 + Math.sin(this.time * 14 + i) * 1.2).fill(T.accent);
       const t = this.bombLabels[label++];
       if (t) {
         t.visible = true;
         t.text = String(bomb.r);
-        t.style.fill = "#2a1400";
+        t.style.fill = T.bg;
         t.position.set(c.x, c.y + bob + 3);
       }
     });

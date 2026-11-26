@@ -78,7 +78,6 @@ export interface Rival {
   name: string;
   /** One-line personality shown before the fight. */
   motto: string;
-  color: string;
   difficulty: Difficulty;
   style: Style;
 }
@@ -87,21 +86,18 @@ export const RIVALS: Rival[] = [
   {
     name: "Sir Wobble",
     motto: "Swings first, thinks never.",
-    color: "#7bc96f",
     difficulty: DIFFICULTY_PRESETS.easy,
     style: { aggression: 0.55, caution: 0.15 },
   },
   {
     name: "Lady Flop",
     motto: "Patient. Annoyingly patient.",
-    color: "#c58cf0",
     difficulty: DIFFICULTY_PRESETS.medium,
     style: { aggression: 0.7, caution: 0.55 },
   },
   {
     name: "Baron Noodle",
     motto: "Undefeated in the pillow arts.",
-    color: "#f0b35a",
     difficulty: DIFFICULTY_PRESETS.hard,
     style: { aggression: 0.9, caution: 0.75 },
   },

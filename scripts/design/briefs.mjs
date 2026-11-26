@@ -17,7 +17,7 @@ export const BRIEFS = {
   "ragdoll-duel": { title: "Floppy Knights", brief: { setting: "ruins", mood: "playful", mode: "dark", energy: "medium", actionShift: 90 } },
   "ring-defense": { title: "Ring Keep", brief: { setting: "forest", mood: "heroic", mode: "dark", energy: "medium" } },
   "sprout-empire": { title: "Sprout Empire", brief: { setting: "forest", mood: "cosy", mode: "light", energy: "low", actionShift: 30 } },
-  "stunt-builder": { title: "Stunt Builder", brief: { setting: "desert", mood: "playful", mode: "light", energy: "high" } },
+  "stunt-builder": { title: "Scrapyard Climb", brief: { setting: "workshop", mood: "playful", mode: "light", energy: "high" } },
   "tidal-merge": { title: "Tidal Merge", brief: { setting: "ice", mood: "heroic", mode: "dark", energy: "medium", actionShift: -120 } },
   "territory": { title: "Isle Rivals", brief: { setting: "sea", mood: "heroic", mode: "light", energy: "medium", actionShift: -90 } },
   "wet-paint": { title: "Wet Paint", brief: { setting: "candy", mood: "playful", mode: "light", energy: "medium" } },

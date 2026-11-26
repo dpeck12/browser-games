@@ -1,9 +1,9 @@
-import { MusicPlayer, MuteButton, Particles, Scene, Shake, ease, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, ease, gameAudioHost, objectRadius, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { SHAPES, SIZE, TRAY, fits, newGame, place, previewTurn, shapeSize, untilTurn, type GameState, type Grid, type PlaceResult, type Shape } from "./sim/board";
 import { SFX } from "./sfx";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
 
 /**
  * title     rules and Play
@@ -20,7 +20,14 @@ const SLOT_H = 150;
 const TRAY_CELL = 32;
 /** The dragged piece floats this far above the finger so it stays visible. */
 const LIFT = 130;
-const COLOURS = [0x6bd4ff, 0xffb86b, 0x8ee36b, 0xd38bff, 0xff7b6b, 0xffe36b, 0x8b9bff];
+const T = theme.colors;
+const S = theme.scale;
+/** Seven piece colours from theme materials and roles (pairwise OKLab distance at least 0.1, checked). */
+const COLOURS = [theme.materials.water, theme.materials.fire, theme.materials.grass, theme.materials.crystal, theme.materials.gold, T.primary, theme.materials.metal];
+/** Pixi particles want numbers. */
+const num = (hex: string): number => parseInt(hex.slice(1), 16);
+const EMPTY_A = T.surface;
+const EMPTY_B = darken(T.surface, 0.12);
 
 interface Step {
   at: number;
@@ -47,7 +54,7 @@ export class PlayScene extends Scene {
 
   private readonly mute: MuteButton;
   /** Caption over the small "after the turn" board in the left column. */
-  private readonly miniLabel = new Text({ text: "After the turn", style: style(26, { fill: "#9fb4e6", fontWeight: "500" }) });
+  private readonly miniLabel = new Text({ text: "After the turn", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
   private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
   private readonly shake = new Shake(14, 0, 2.2);
@@ -60,17 +67,17 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly scoreText = new Text({ text: "0", style: style(84, { stroke: { color: "#000000", width: 6 } }) });
-  private readonly scoreLabel = new Text({ text: "score", style: style(30, { fill: "#cfd8ff" }) });
-  private readonly bestText = new Text({ text: "", style: style(30, { fill: "#cfd8ff" }) });
-  private readonly turnText = new Text({ text: "", style: style(30, { fill: "#ffe36b", align: "center", lineHeight: 36 }) });
-  private readonly notice = new Text({ text: "", style: style(30, { fill: "#ffe36b", align: "center" }) });
-  private readonly title = new Text({ text: "", style: style(76, { fill: "#6bd4ff", stroke: { color: "#101a33", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
-  private readonly playButton = new Button("Loading…", "#8ee36b", 340);
-  private readonly againButton = new Button("Play again", "#ffe36b", 300);
-  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
-  private readonly hudMenu = new Button("Menu", "#b9c3ff", 230);
+  private readonly scoreText = new Text({ text: "0", style: displayStyle(theme, 84, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline } }) });
+  private readonly scoreLabel = new Text({ text: "score", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
+  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
+  private readonly turnText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.accent, align: "center", lineHeight: 38 }) });
+  private readonly notice = new Text({ text: "", style: bodyStyle(theme, S.body, { fill: T.accent, align: "center" }) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, S.title, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline + 3 } }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center", lineHeight: 42 }) });
+  private readonly playButton = new Button(theme, "Loading…", "primary", 340);
+  private readonly againButton = new Button(theme, "Play again", "primary", 300);
+  private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
+  private readonly hudMenu = new Button(theme, "Menu", "secondary", 230);
 
   constructor(
     game: Game,
@@ -196,7 +203,7 @@ export class PlayScene extends Scene {
     this.hud.visible = false;
     this.world.visible = false;
     this.overlay.visible = true;
-    this.title.text = "Block Spin";
+    this.title.text = themeCase(theme, "Block Spin");
     this.body.text = [
       "Drag pieces onto the board. Only full ROWS clear.",
       "After every third piece the whole board turns a quarter turn,",
@@ -313,7 +320,7 @@ export class PlayScene extends Scene {
       for (let x = 0; x < SIZE; x++) {
         const c = this.cellCentre(x, y);
         const colour = COLOURS[((grid[y]![x] ?? 1) - 1) % COLOURS.length]!;
-        this.particles.burst(c.x, c.y, { count: 6, colors: [colour, 0xffffff], speed: [100, 340], size: [3, 7], life: [0.3, 0.7], gravity: 500 });
+        this.particles.burst(c.x, c.y, { count: 6, colors: [num(colour), num(T.text)], speed: [100, 340], size: [3, 7], life: [0.3, 0.7], gravity: 500 });
       }
     }
     this.shake.add(0.15 + 0.12 * rows.length);
@@ -331,7 +338,7 @@ export class PlayScene extends Scene {
     } else this.audio.play(SFX.lose);
     this.mode = "over";
     this.modeTime = 0;
-    this.title.text = "No room left";
+    this.title.text = themeCase(theme, "No room left");
     this.body.text = [`Score ${this.state.score}   ·   Best ${this.best}`, `${this.state.placed} pieces · ${this.state.turns} ${this.state.turns === 1 ? "turn" : "turns"}`, this.newBest ? "New best!" : ""].join("\n");
     this.overlay.visible = true;
     this.hud.visible = false;
@@ -406,7 +413,7 @@ export class PlayScene extends Scene {
   private layout(): void {
     const vw = this.game.viewWidth;
     const bx = this.boardX();
-    this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: "#080d1c", alpha: 0.8 });
+    this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: T.overlay, alpha: 0.8 });
     this.title.position.set(vw / 2, 130);
     this.body.position.set(vw / 2, 330);
     this.playButton.place(vw / 2, 540);
@@ -425,28 +432,29 @@ export class PlayScene extends Scene {
     this.spin.position.copyFrom(this.spin.pivot);
   }
 
-  private drawShape(g: Graphics, shape: Shape, left: number, top: number, cell: number, colour: number, alpha = 1): void {
+  private drawShape(g: Graphics, shape: Shape, left: number, top: number, cell: number, colour: string, alpha = 1): void {
     for (const [dx, dy] of shape.cells) {
-      g.roundRect(left + dx * cell + 2, top + dy * cell + 2, cell - 4, cell - 4, Math.max(3, cell * 0.14)).fill({ color: colour, alpha });
+      g.roundRect(left + dx * cell + 2, top + dy * cell + 2, cell - 4, cell - 4, objectRadius(theme, cell - 4, cell - 4)).fill({ color: colour, alpha });
     }
   }
 
   private draw(pointer: { x: number; y: number }): void {
     const bx = this.boardX();
     const g = this.gridG.clear();
-    g.roundRect(bx - 10, BOARD_Y - 10, SIZE * CELL + 20, SIZE * CELL + 20, 18).fill("#0a1124");
+    g.roundRect(bx - 10, BOARD_Y - 10, SIZE * CELL + 20, SIZE * CELL + 20, theme.shape.panel).fill(T.overlay);
+    const cellR = objectRadius(theme, CELL - 4, CELL - 4);
     for (let y = 0; y < SIZE; y++) {
       for (let x = 0; x < SIZE; x++) {
         const v = this.shownGrid[y]![x]!;
         const l = bx + x * CELL;
         const t = BOARD_Y + y * CELL;
-        g.roundRect(l + 2, t + 2, CELL - 4, CELL - 4, 8).fill(v === 0 ? ((x + y) % 2 === 0 ? "#18233f" : "#1c2848") : COLOURS[(v - 1) % COLOURS.length]!);
-        if (v !== 0) g.roundRect(l + 8, t + 8, CELL - 16, 12, 5).fill({ color: "#ffffff", alpha: 0.22 });
+        g.roundRect(l + 2, t + 2, CELL - 4, CELL - 4, cellR).fill(v === 0 ? ((x + y) % 2 === 0 ? EMPTY_A : EMPTY_B) : COLOURS[(v - 1) % COLOURS.length]!);
+        if (v !== 0) g.roundRect(l + 16, t + 8, CELL - 32, 10, 5).fill({ color: T.text, alpha: 0.22 });
       }
     }
     for (const y of this.flashRows) {
       const k = Math.sin(((this.time * 18) % (Math.PI * 2)) / 2) ** 2;
-      g.roundRect(bx, BOARD_Y + y * CELL, SIZE * CELL, CELL, 8).fill({ color: "#ffffff", alpha: 0.45 + 0.4 * k });
+      g.roundRect(bx, BOARD_Y + y * CELL, SIZE * CELL, CELL, cellR).fill({ color: T.text, alpha: 0.45 + 0.4 * k });
     }
     this.spin.rotation = this.turnAngle;
 
@@ -455,7 +463,7 @@ export class PlayScene extends Scene {
     const tr = this.trayG.clear();
     this.state.tray.forEach((piece, i) => {
       const r = this.slotRect(i);
-      tr.roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: "#000000", alpha: piece.used ? 0.12 : 0.3 });
+      tr.roundRect(r.x, r.y, r.w, r.h, theme.shape.panel).fill({ color: T.overlay, alpha: piece.used ? 0.12 : 0.3 });
       if (piece.used) return;
       const dragging = this.drag?.index === i;
       const { w, h } = shapeSize(piece.shape);
@@ -469,7 +477,7 @@ export class PlayScene extends Scene {
       const a = this.anchorFor(this.drag.index, pointer);
       if (a && fits(this.state.grid, piece.shape, a.x, a.y)) {
         // Ghost where it would land.
-        this.drawShape(o, piece.shape, bx + a.x * CELL, BOARD_Y + a.y * CELL, CELL, 0xffffff, 0.3);
+        this.drawShape(o, piece.shape, bx + a.x * CELL, BOARD_Y + a.y * CELL, CELL, T.text, 0.3);
       }
       this.drawShape(o, piece.shape, pointer.x - (w * CELL) / 2, pointer.y - LIFT - (h * CELL) / 2, CELL, colour, 0.92);
     }
@@ -482,15 +490,15 @@ export class PlayScene extends Scene {
       const MC = 14;
       const mx = bx / 2 - (SIZE * MC) / 2;
       const my = 448;
-      tr.roundRect(mx - 6, my - 6, SIZE * MC + 12, SIZE * MC + 12, 8).fill({ color: "#000000", alpha: 0.3 });
+      tr.roundRect(mx - 6, my - 6, SIZE * MC + 12, SIZE * MC + 12, 8).fill({ color: T.overlay, alpha: 0.6 });
       if (pv) {
         for (let y = 0; y < SIZE; y++) {
           for (let x = 0; x < SIZE; x++) {
             const v = pv.grid[y]![x]!;
-            tr.rect(mx + x * MC + 1, my + y * MC + 1, MC - 2, MC - 2).fill(v === 0 ? "#18233f" : COLOURS[(v - 1) % COLOURS.length]!);
+            tr.rect(mx + x * MC + 1, my + y * MC + 1, MC - 2, MC - 2).fill(v === 0 ? EMPTY_A : COLOURS[(v - 1) % COLOURS.length]!);
           }
         }
-        for (const y of pv.rows) tr.rect(mx, my + y * MC, SIZE * MC, MC).fill({ color: "#ffffff", alpha: 0.55 });
+        for (const y of pv.rows) tr.rect(mx, my + y * MC, SIZE * MC, MC).fill({ color: T.text, alpha: 0.55 });
       }
     }
     this.scoreText.text = String(this.state.score);

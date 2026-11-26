@@ -168,7 +168,7 @@ Objects are coloured by what they are made of, not by position on the colour whe
 
 Body font: Nunito 600, 16 KB.
 
-**Type scale** (design units; the game canvas is 1280 x 720): title 88, heading 52, button 40, body 30, caption 24, legal footer 20. **Nothing the player must read goes below 24.** The legal footer line is the one allowed exception at 20.
+**Type scale** (design units; the game canvas is 1280 x 720): title 88, heading 52, button 40, body 32, caption 31, legal 31. **Nothing the player must read goes below 31**: that is 14 px on an iPhone 15 in landscape (852x393, scale about 0.47), the size the display test enforces (#27). The legal line is on the page under the canvas, not drawn in it.
 
 **Budget:** at most 60 KB of fonts per game (display plus body). The worst case here is 37 KB, which is about 2.4% of the 1,536 KB gzip build budget. woff2 is already compressed, so gzip adds nothing.
 
@@ -211,7 +211,7 @@ Run `node scripts/design/fetch-fonts.mjs`, then `render-preview.mjs`, then `scre
 | Check | Rule | Why |
 |---|---|---|
 | Font budget | Display plus body fonts at most 60 KB per game; fonts only from the allowed list in 3c | Keeps within the load budget and licence-safe |
-| Minimum text size | No player-readable text below 24 design units (legal footer 20) | Phone readability |
+| Minimum text size | No player-readable text below 31 design units | Phone readability (14 px at 852x393) |
 | Tap target | Every button at least 88 design units tall | The project's tap-target rule; the current shared Button is 84 |
 | Text contrast | `text` on `bg` and `surface` at least 4.5:1; `textMuted` at least 4.5:1; `onPrimary` on `primary` at least 4.5:1 (3:1 only for text 24 px and above, bold) | Readability on phones in sunlight; portal reviewers and accessibility |
 | Role separation | `primary`, `accent`, `secondary` pairwise colour distance above a minimum; `positive` and `danger` distinguishable under red-green colour-blind simulation | No two roles that look the same |
@@ -256,3 +256,14 @@ All 16 games were restyled onto the system: each has a brief in [scripts/design/
 - Weakest results: Moonlit Fang's rooftops and Wobble Wheels' small buggy (character and scenery rules, #137); Merge Dock and Topple Crew needed workarounds because some material colours are too close (#136).
 
 **Not yet done:** the four newer games (Blast Chain, Block Spin, Hold Still, Tidal Merge) have no brief (#135); some screens were never viewed (listed in #139).
+
+## Checks that run in CI (#136)
+
+- `node scripts/design/check-portfolio.mjs`: contrast per theme, the four materials a game uses at least 0.07 apart (overrides included), type scale at least 31, and no two of the 20 games looking alike.
+- `node scripts/design/check-source.mjs`: each game's `index.html` background equals its theme background, each `theme.ts` matches its brief (nothing hand-edited, no stale type scale), and raw hex colours in game code may not grow past `scripts/design/hex-baseline.json` (now 0 everywhere except Beam Blend's beam table, 7). Colours belong in the theme; run `--update` only after removing some.
+- `apply-briefs.mjs` writes `theme.ts`, copies fonts and sets the `index.html` background.
+
+## The four newer games (#135)
+
+Blast Chain (neon, playful, dark, high, action shift 60), Block Spin (workshop, calm, dark, medium, action shift 15), Hold Still (swamp, tense, dark, high, action shift 15) and Tidal Merge (ice, heroic, dark, medium, action shift -120) have briefs, generated themes and fonts, and use theme colours, themed buttons and the type scale. Scrapyard Climb (folder `stunt-builder`) now has its real title and a workshop setting.
+

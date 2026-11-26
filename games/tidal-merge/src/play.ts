@@ -1,11 +1,12 @@
-import { MusicPlayer, MuteButton, Particles, Scene, Shake, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { toMetres, toPixels } from "@bg/physics";
 import { JAR_H, JAR_W, LINE_Y, LOSE_TIME, NAMES, RADII, STEP, TIDE_MAX, TIERS, canDrop, clampDropX, drop, floorY, newJar, step, DROP_Y, type Jar } from "./sim/jar";
 import { aimBot } from "./sim/bots";
 import { SFX, mergePitch } from "./sfx";
-import { Button, style } from "./ui";
+import { theme } from "./theme";
+import { TEXT_NUMBER, TIER_COLOURS, TIER_NUMBERS, mix } from "./ui";
 
 /**
  * title     rules and Play
@@ -14,7 +15,11 @@ import { Button, style } from "./ui";
  */
 type Mode = "title" | "playing" | "over" | "busy";
 
-const COLOURS = [0xffd6a5, 0xffadad, 0xfdffb6, 0xcaffbf, 0x9bf6ff, 0xa0c4ff, 0xbdb2ff, 0xffc6ff, 0xff9f68, 0xfff275];
+const COLOURS = TIER_COLOURS;
+const T = theme.colors;
+const S = theme.scale;
+const WATER = theme.materials.water!;
+const WATER_CREST = mix(WATER, T.text, 0.35);
 const JAR_TOP = 56;
 const MAX_LABELS = 90;
 
@@ -44,21 +49,22 @@ export class PlayScene extends Scene {
   private readonly ladderNames: Text[] = [];
   private readonly hud = new Container();
   private readonly hudG = new Graphics();
-  private readonly scoreText = new Text({ text: "0", style: style(80, { stroke: { color: "#000000", width: 6 } }) });
-  private readonly bestText = new Text({ text: "", style: style(28, { fill: "#cfe8ff" }) });
-  private readonly nextText = new Text({ text: "next", style: style(26, { fill: "#cfe8ff" }) });
-  private readonly tideText = new Text({ text: "tide", style: style(26, { fill: "#cfe8ff" }) });
-  private readonly comboText = new Text({ text: "", style: style(40, { fill: "#fff275", stroke: { color: "#000000", width: 5 } }) });
+  private readonly scoreText = new Text({ text: "0", style: displayStyle(theme, 80, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline + 2 } }) });
+  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
+  private readonly nextText = new Text({ text: "next", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
+  private readonly tideText = new Text({ text: "tide", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
+  private readonly comboText = new Text({ text: "", style: displayStyle(theme, 40, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline } }) });
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
-  private readonly title = new Text({ text: "", style: style(76, { fill: "#9bf6ff", stroke: { color: "#0e2a3a", width: 8 } }) });
-  private readonly body = new Text({ text: "", style: style(30, { fontWeight: "500", align: "center", lineHeight: 42 }) });
-  private readonly playButton = new Button("Loading…", "#8ee36b", 340);
-  private readonly againButton = new Button("Play again", "#ffe36b", 300);
-  private readonly menuButton = new Button("Menu", "#b9c3ff", 300);
+  private readonly ladderPanel = new Graphics();
+  private readonly title = new Text({ text: "", style: displayStyle(theme, S.title, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline + 3 } }) });
+  private readonly body = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center", lineHeight: 44, wordWrap: true, wordWrapWidth: 1100 }) });
+  private readonly playButton = new Button(theme, "Loading…", "primary", 340);
+  private readonly againButton = new Button(theme, "Play again", "primary", 300);
+  private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
   private readonly legal = new Text({
     text: "Terms & Privacy: Tidal Merge saves your best score in this browser. No personal information is collected.",
-    style: style(18, { fill: "#9ab8d6", fontWeight: "500" }),
+    style: bodyStyle(theme, S.legal, { fill: T.textMuted, align: "center", wordWrap: true, wordWrapWidth: 1100 }),
   });
 
   constructor(
@@ -175,7 +181,7 @@ export class PlayScene extends Scene {
       const x = this.jarX() + toPixels(m.x);
       const y = JAR_TOP + toPixels(m.y);
       if (m.tier < TIERS - 1) this.audio.play(SFX.merge, { pitch: mergePitch(m.tier) });
-      this.particles.burst(x, y, { count: 10 + m.tier * 4, colors: [COLOURS[m.tier]!, 0xffffff], speed: [80, 300], size: [3, 8], life: [0.3, 0.8], gravity: 300 });
+      this.particles.burst(x, y, { count: 10 + m.tier * 4, colors: [TIER_NUMBERS[m.tier]!, TEXT_NUMBER], speed: [80, 300], size: [3, 8], life: [0.3, 0.8], gravity: 300 });
     }
     j.merged.length = 0;
     for (const e of j.events) {
@@ -204,7 +210,7 @@ export class PlayScene extends Scene {
     this.world.visible = false;
     this.hud.visible = false;
     this.overlay.visible = true;
-    this.title.text = "Tidal Merge";
+    this.title.text = themeCase(theme, "Tidal Merge");
     this.body.text = [
       "Drag anywhere to aim (keep your finger below the jar), let go to drop.",
       "Two of the same merge into the next one up.",
@@ -255,7 +261,7 @@ export class PlayScene extends Scene {
     this.modeTime = 0;
     this.overlay.visible = true;
     this.hud.visible = false;
-    this.title.text = "The tide won";
+    this.title.text = themeCase(theme, "The tide won");
     this.body.text = [`Score ${j.score}   ·   Best ${this.best}`, `${j.drops} drops · ${j.merges} merges`, this.newBest ? "New best!" : ""].join("\n");
     this.showButtons([this.againButton, this.menuButton]);
     this.layout();
@@ -273,16 +279,16 @@ export class PlayScene extends Scene {
 
   private build(): void {
     for (let i = 0; i < MAX_LABELS; i++) {
-      const t = new Text({ text: "", style: style(30, { fill: "#1c2a35" }) });
+      const t = new Text({ text: "", style: displayStyle(theme, S.caption, { fill: T.bg }) });
       t.anchor.set(0.5);
       t.visible = false;
       this.labels.push(t);
     }
     this.world.addChild(this.g, ...this.labels, this.particles.root);
     for (let i = 0; i < TIERS; i++) {
-      const n = new Text({ text: String(i + 1), style: style(22, { fill: "#1c2a35" }) });
+      const n = new Text({ text: String(i + 1), style: displayStyle(theme, S.caption, { fill: T.bg }) });
       n.anchor.set(0.5);
-      const nm = new Text({ text: NAMES[i]!, style: style(20, { fill: "#cfe8ff", fontWeight: "500" }) });
+      const nm = new Text({ text: NAMES[i]!, style: bodyStyle(theme, S.caption, { fill: T.text }) });
       nm.anchor.set(0.5, 0);
       this.ladderNums.push(n);
       this.ladderNames.push(nm);
@@ -292,7 +298,7 @@ export class PlayScene extends Scene {
     this.nextText.anchor.set(0.5, 0);
     this.tideText.anchor.set(0.5, 0);
     this.comboText.anchor.set(0.5);
-    this.hud.addChild(this.hudG, ...this.ladderNums, ...this.ladderNames, this.scoreText, this.bestText, this.nextText, this.tideText, this.comboText);
+    this.hud.addChild(this.ladderPanel, this.hudG,...this.ladderNums, ...this.ladderNames, this.scoreText, this.bestText, this.nextText, this.tideText, this.comboText);
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
     this.legal.anchor.set(0.5, 1);
@@ -304,7 +310,9 @@ export class PlayScene extends Scene {
   private layout(): void {
     const vw = this.game.viewWidth;
     const jx = this.jarX();
-    this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: "#06141c", alpha: 0.88 });
+    this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: T.overlay, alpha: 0.88 });
+    this.ladderPanel.clear();
+    drawPanel(this.ladderPanel, theme, jx + toPixels(JAR_W) + 24, 96, 270, 548);
     this.title.position.set(vw / 2, 120);
     this.body.position.set(vw / 2, 330);
     this.legal.position.set(vw / 2, 712);
@@ -328,14 +336,14 @@ export class PlayScene extends Scene {
       const W = toPixels(JAR_W);
       const Hh = toPixels(JAR_H);
       // Jar back wall and tide water.
-      g.roundRect(jx - 12, JAR_TOP - 8, W + 24, Hh + 20, 14).fill("#08202c");
-      g.rect(jx, JAR_TOP, W, Hh).fill("#12384d");
+      g.roundRect(jx - 12, JAR_TOP - 8, W + 24, Hh + 20, 14).fill(T.ink);
+      g.rect(jx, JAR_TOP, W, Hh).fill(T.surface);
       const waterTop = JAR_TOP + toPixels(floorY(j.tide));
       // Lose line.
       const lineY = JAR_TOP + toPixels(LINE_Y);
       const danger = j.overTimer / LOSE_TIME;
-      for (let x = jx; x < jx + W; x += 24) g.rect(x, lineY - 2, 12, 4).fill({ color: "#ff5d5d", alpha: 0.5 + 0.5 * danger });
-      if (danger > 0) g.rect(jx, lineY - 10, W, 20).fill({ color: "#ff5d5d", alpha: 0.15 + 0.3 * danger });
+      for (let x = jx; x < jx + W; x += 24) g.rect(x, lineY - 2, 12, 4).fill({ color: T.danger, alpha: 0.5 + 0.5 * danger });
+      if (danger > 0) g.rect(jx, lineY - 10, W, 20).fill({ color: T.danger, alpha: 0.15 + 0.3 * danger });
       // Pieces.
       let label = 0;
       for (const p of j.pieces.values()) {
@@ -343,31 +351,32 @@ export class PlayScene extends Scene {
         const px = jx + toPixels(pos.x);
         const py = JAR_TOP + toPixels(pos.y);
         const r = toPixels(RADII[p.tier]!);
-        g.circle(px, py, r).fill(COLOURS[p.tier]!).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
-        g.circle(px - r * 0.3, py - r * 0.3, r * 0.22).fill({ color: "#ffffff", alpha: 0.4 });
-        const t = this.labels[label++];
+        g.circle(px, py, r).fill(COLOURS[p.tier]!).stroke({ color: T.text, width: 2, alpha: 0.5 });
+        g.circle(px - r * 0.3, py - r * 0.3, r * 0.22).fill({ color: T.text, alpha: 0.4 });
+        // The number needs at least 31 design px, which only fits in pieces from Bead up; the colour and size tell the small ones apart (the ladder shows them).
+        const t = r >= 30 ? this.labels[label++] : undefined;
         if (t) {
           t.visible = true;
           t.text = String(p.tier + 1);
-          t.style.fontSize = Math.max(18, r * 0.8);
+          t.style.fontSize = Math.max(S.caption, r * 0.8);
           t.position.set(px, py + 2);
         }
       }
       for (let k = label; k < this.labels.length; k++) this.labels[k]!.visible = false;
       // Tide: water below the floor line, with a wavy top.
-      g.rect(jx, waterTop, W, JAR_TOP + Hh - waterTop + 2).fill({ color: "#2b7fb8", alpha: 0.95 });
-      for (let x = 0; x <= W; x += 10) g.circle(jx + x, waterTop + Math.sin(this.time * 3 + x / 22) * 3, 6).fill("#5fb4e6");
+      g.rect(jx, waterTop, W, JAR_TOP + Hh - waterTop + 2).fill({ color: darken(WATER, 0.25), alpha: 0.95 });
+      for (let x = 0; x <= W; x += 10) g.circle(jx + x, waterTop + Math.sin(this.time * 3 + x / 22) * 3, 6).fill(WATER_CREST);
       // Walls on top so pieces never overdraw the frame.
-      g.rect(jx - 12, JAR_TOP - 8, 12, Hh + 20).fill("#0b2a3a").rect(jx + W, JAR_TOP - 8, 12, Hh + 20).fill("#0b2a3a");
+      g.rect(jx - 12, JAR_TOP - 8, 12, Hh + 20).fill(T.ink).rect(jx + W, JAR_TOP - 8, 12, Hh + 20).fill(T.ink);
       // Dropper and guide.
       if (this.mode === "playing") {
         const x = jx + toPixels(clampDropX(j, this.aimX));
         const y = JAR_TOP + toPixels(DROP_Y);
         const r = toPixels(RADII[j.current]!);
         // A faint column the width of the piece shows where it will land, so the dropper stays readable with a finger on it.
-        g.rect(x - r, y + r, r * 2, JAR_TOP + Hh - y - r).fill({ color: "#ffffff", alpha: 0.06 });
-        g.moveTo(x, y + r).lineTo(x, JAR_TOP + Hh).stroke({ color: "#ffffff", alpha: 0.25, width: 2 });
-        g.circle(x, y, r).fill({ color: COLOURS[j.current]!, alpha: canDrop(j) ? 1 : 0.35 }).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
+        g.rect(x - r, y + r, r * 2, JAR_TOP + Hh - y - r).fill({ color: T.text, alpha: 0.06 });
+        g.moveTo(x, y + r).lineTo(x, JAR_TOP + Hh).stroke({ color: T.text, alpha: 0.25, width: 2 });
+        g.circle(x, y, r).fill({ color: COLOURS[j.current]!, alpha: canDrop(j) ? 1 : 0.35 }).stroke({ color: T.text, width: 2, alpha: 0.5 });
       }
     } else for (const t of this.labels) t.visible = false;
 
@@ -376,19 +385,19 @@ export class PlayScene extends Scene {
       const left = jx / 2;
       // Next piece.
       const nr = Math.min(48, toPixels(RADII[j.next]!));
-      h.circle(left, 330 + 40, nr).fill(COLOURS[j.next]!).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
+      h.circle(left, 330 + 40, nr).fill(COLOURS[j.next]!).stroke({ color: T.text, width: 2, alpha: 0.5 });
       // Tide meter.
-      h.roundRect(left - 90, 510, 180, 22, 11).fill({ color: "#000000", alpha: 0.4 }).roundRect(left - 90, 510, 180 * Math.min(1, j.tide / TIDE_MAX), 22, 11).fill("#5fb4e6");
+      h.roundRect(left - 90, 510, 180, 22, 11).fill({ color: T.ink, alpha: 0.5 }).roundRect(left - 90, 510, 180 * Math.min(1, j.tide / TIDE_MAX), 22, 11).fill(WATER_CREST);
       // Tier ladder on the right.
-      const rx = jx + toPixels(JAR_W) + 60;
+      const rx = jx + toPixels(JAR_W) + 24;
       for (let i = 0; i < TIERS; i++) {
         const col = i % 2;
         const row = Math.floor(i / 2);
-        const cx = rx + 50 + col * 100;
-        const cy = 150 + row * 90;
-        h.circle(cx, cy, 22).fill(COLOURS[i]!).stroke({ color: "#ffffff", width: 2, alpha: 0.5 });
+        const cx = rx + 67 + col * 136;
+        const cy = 150 + row * 100;
+        h.circle(cx, cy, 30).fill(COLOURS[i]!).stroke({ color: T.text, width: 2, alpha: 0.5 });
         this.ladderNums[i]!.position.set(cx, cy + 1);
-        this.ladderNames[i]!.position.set(cx, cy + 26);
+        this.ladderNames[i]!.position.set(cx, cy + 34);
       }
       this.scoreText.text = String(j.score);
       this.bestText.text = `Best ${this.best}`;

@@ -25,7 +25,6 @@ export interface Personality {
 export interface Rival {
   name: string;
   motto: string;
-  color: string;
   /** Seconds between decisions (lower = faster reactions). */
   thinkS: number;
   mistakeRate: number;
@@ -35,9 +34,9 @@ export interface Rival {
 }
 
 export const RIVALS: Rival[] = [
-  { name: "Captain Drift", motto: "Sails wherever the wind blows.", color: "#e9c46a", thinkS: 2.2, mistakeRate: 0.3, margin: 1, personality: { aggression: 0.4, caution: 0.2, greed: 0.5 } },
-  { name: "Admiral Tide", motto: "Builds a wall, then waits.", color: "#e76f51", thinkS: 1.7, mistakeRate: 0.1, margin: 4, personality: { aggression: 0.55, caution: 0.6, greed: 0.7 } },
-  { name: "Queen Undertow", motto: "Strikes where you are thinnest.", color: "#9d4edd", thinkS: 0.6, mistakeRate: 0, margin: 6, personality: { aggression: 0.75, caution: 0.65, greed: 0.9 } },
+  { name: "Captain Drift", motto: "Sails wherever the wind blows.", thinkS: 2.2, mistakeRate: 0.3, margin: 1, personality: { aggression: 0.4, caution: 0.2, greed: 0.5 } },
+  { name: "Admiral Tide", motto: "Builds a wall, then waits.", thinkS: 1.7, mistakeRate: 0.1, margin: 4, personality: { aggression: 0.55, caution: 0.6, greed: 0.7 } },
+  { name: "Queen Undertow", motto: "Strikes where you are thinnest.", thinkS: 0.6, mistakeRate: 0, margin: 6, personality: { aggression: 0.75, caution: 0.65, greed: 0.9 } },
 ];
 
 const arrivalGrowth = (w: World, from: number, to: number) => {
