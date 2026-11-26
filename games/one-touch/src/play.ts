@@ -12,6 +12,8 @@ import {
   Particles,
   Scene,
   Shake,
+  TeachOverlay,
+  displayFamily,
   themeCase,
   type Game,
   type TapTarget,
@@ -23,6 +25,7 @@ import { loadProgress, recordAttempt, recordCrash, recordFinish, saveProgress, t
 import { KITE_SCREEN_X, WorldView } from "./render";
 import { initialState, stepFlight, type FlightState } from "./sim/flight";
 import type { Level } from "./sim/types";
+import { teachSteps, teachWanted } from "./teach-plan";
 import { theme } from "./theme";
 
 /**
@@ -70,6 +73,8 @@ export class PlayScene extends Scene {
   private readonly hint = new Text({ text: "", style: body(34, { stroke: { color: C.bg, width: 6 } }) });
   private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
   private readonly mute: MuteButton;
+  /** First-minute ghost hand on the ready screen of a brand-new save. */
+  private readonly teach: TeachOverlay;
   /** Background music: the shared "gust" preset, on only while the kite is flying. */
   private readonly music: MusicBed;
   /** Ad pacing: a level clear counts as a run; a break at most before every second one, never from pause. */
@@ -105,9 +110,16 @@ export class PlayScene extends Scene {
     this.music = MusicBed.forAudio(audio, "gust");
     this.breaks = new RunBreaks(portal);
     this.progress = loadProgress(game.storage);
+    this.teach = new TeachOverlay(game.storage, "first-flight", {
+      color: C.text,
+      textColor: C.text,
+      panelColor: C.surface,
+      fontFamily: displayFamily(theme),
+    });
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
     this.view = new WorldView(game.viewWidth, game.designHeight);
     this.buildHud();
+    this.hud.addChild(this.teach.root);
     this.root.addChild(this.view.root, this.particles.root, this.hud, this.overlay, this.mute.root);
   }
 
@@ -135,9 +147,12 @@ export class PlayScene extends Scene {
 
     if (input.pressed) {
       // Only a pointer press can land on a button; a key press leaves the (stale) pointer position alone.
-      const onMute = input.pointerPressed && this.mute.contains(this.game.toDesign(input.pointer.x, input.pointer.y));
-      this.pressOnPause = input.pointerPressed && !onMute && this.pointerOnPauseButton();
-      this.pressOnButton = onMute || this.pressOnPause;
+      const p = this.game.toDesign(input.pointer.x, input.pointer.y);
+      const onSkip = input.pointerPressed && this.teach.skipContains(p);
+      if (onSkip) this.teach.skip();
+      const onMute = input.pointerPressed && !onSkip && this.mute.contains(p);
+      this.pressOnPause = input.pointerPressed && !onSkip && !onMute && this.pointerOnPauseButton();
+      this.pressOnButton = onSkip || onMute || this.pressOnPause;
       if (onMute) this.mute.toggle();
     }
     const pausePressed =
@@ -193,10 +208,23 @@ export class PlayScene extends Scene {
 
     // Music only while actually flying: off on ready, crash, complete, pause, resume-wait and ads.
     this.music.update(this.mode === "flying");
+    this.updateTeach(dt);
 
     const bob = this.mode === "ready" ? Math.sin(this.time * 3) * 6 : 0;
     this.view.draw(this.level, this.state, this.time, this.mode === "crashed", bob);
     this.updateHud();
+  }
+
+  /** Shows the ghost hand only at the start of the very first run; hidden in every other state. */
+  private updateTeach(dt: number): void {
+    const wanted = teachWanted({ mode: this.mode, sdkReady: this.sdkReady, levelIndex: this.levelIndex, progress: this.progress });
+    if (!wanted || this.teach.progress.taught) {
+      this.teach.root.visible = false;
+      return;
+    }
+    if (!this.teach.active) this.teach.start(teachSteps(this.game.viewWidth, this.game.designHeight));
+    this.teach.root.visible = this.teach.active;
+    this.teach.update(dt);
   }
 
   /** Call once the portal SDK is initialised; enables starting a flight. */
@@ -232,6 +260,8 @@ export class PlayScene extends Scene {
     }
     this.mode = "flying";
     this.hint.visible = false;
+    this.teach.complete();
+    this.teach.root.visible = false;
     recordAttempt(this.progress, this.level.id);
     this.analytics.levelStart(this.level.id, { attempt: this.progress.attempts[this.level.id] ?? 1 });
     this.audio.play("jump");
@@ -338,6 +368,8 @@ export class PlayScene extends Scene {
       .roundRect(b.x + 48, b.y + 22, 12, 44, 6)
       .fill(C.text);
     this.mute.place(b.x - 100, b.y);
+    // Top-centre is the progress bar, so Skip goes under the level text at the top left.
+    this.teach.placeSkip(24, 110);
     this.percentText.position.set(b.x - 120, 24);
     this.hint.position.set(w / 2, h * 0.82);
 
