@@ -1,4 +1,4 @@
-import { bodyStyle, Button, displayStyle, drawPanel, objectRadius, Scene, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Scene, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, floorGoal, newRun, relicOnDeath, RELIC_TEXT, turn, type Dir, type Relic, type SerpentState } from "./sim/serpent";
@@ -48,6 +48,9 @@ export class PlayScene extends Scene {
   private readonly retryButton = new Button(theme, themeCase(theme, "Retry"), "primary", 300);
   private readonly menuButton = new Button(theme, themeCase(theme, "Menu"), "secondary", 300);
   private modeTime = 0;
+  private readonly mute: MuteButton;
+  /** Background music: the shared `abyssSerpent` preset, on only while a run is in progress. */
+  private readonly music: MusicBed;
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -68,8 +71,11 @@ export class PlayScene extends Scene {
     super(game);
     this.best = game.storage.get<number>("best", 0);
     this.relics = game.storage.get<Relic[]>("relics", []);
+    this.mute = new MuteButton(audio, 88);
+    this.music = MusicBed.forAudio(audio, "abyssSerpent");
     this.buildHud();
-    this.root.addChild(this.board, this.hud, this.overlay);
+    // Mute is the last child, so it is visible and tappable on every screen, the title included.
+    this.root.addChild(this.board, this.hud, this.overlay, this.mute.root);
   }
 
   override enter(): void {
@@ -93,9 +99,21 @@ export class PlayScene extends Scene {
     if (this.game.blocked && this.mode === "playing") this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const press = input.pressed;
+    const rawPress = input.pressed;
     const release = input.released;
     const auto = this.autopilot !== undefined && this.modeTime > 1;
+
+    // A press on the mute button is not a tap on anything else (Play, Retry, resume) and not a swipe start.
+    let press = rawPress;
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      press = false;
+      this.swipes.ignoreCurrent();
+    }
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
 
     switch (this.mode) {
       case "title":
@@ -107,7 +125,6 @@ export class PlayScene extends Scene {
           this.pause();
           break;
         }
-        if (input.wasPressed("KeyM")) this.audio.toggleMute();
         // Turn as soon as the drag passes the threshold, while the finger is still down.
         const swiped = this.swipes.update(press, input.held, release, p);
         if (swiped) this.turnTo(swiped);
@@ -152,6 +169,7 @@ export class PlayScene extends Scene {
         break;
     }
 
+    this.music.update(this.mode === "playing");
     this.draw();
   }
 
@@ -244,6 +262,7 @@ export class PlayScene extends Scene {
     this.playButton.place(640, 500);
     this.retryButton.place(470, 500);
     this.menuButton.place(810, 500);
+    this.mute.place(1280 - 88 - 16, 16);
   }
 
   private showOverlay(title: string, body: string): void {

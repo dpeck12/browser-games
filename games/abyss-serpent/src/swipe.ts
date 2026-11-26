@@ -20,7 +20,19 @@ export function swipeDir(from: { x: number; y: number }, to: { x: number; y: num
 export class SwipeTracker {
   private origin: { x: number; y: number } | null = null;
 
+  private ignoring = false;
+
+  /** Ignore the finger that is down right now (it pressed a button, e.g. mute) until it lifts. */
+  ignoreCurrent(): void {
+    this.ignoring = true;
+    this.origin = null;
+  }
+
   update(pressed: boolean, held: boolean, released: boolean, p: { x: number; y: number }): Dir | null {
+    if (this.ignoring) {
+      if (released || (!held && !pressed)) this.ignoring = false;
+      return null;
+    }
     if (pressed) this.origin = { ...p };
     if (!this.origin) return null;
     let d: Dir | null = null;
@@ -34,5 +46,6 @@ export class SwipeTracker {
 
   reset(): void {
     this.origin = null;
+    this.ignoring = false;
   }
 }

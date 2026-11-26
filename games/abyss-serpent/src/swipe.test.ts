@@ -24,6 +24,24 @@ describe("swipes", () => {
     expect(t.update(false, false, false, { x: 150, y: 142 })).toBeNull();
   });
 
+  it("ignores a finger that pressed a button until it lifts, then swipes normally", () => {
+    const t = new SwipeTracker();
+    t.ignoreCurrent();
+    expect(t.update(true, true, false, { x: 0, y: 0 })).toBeNull();
+    expect(t.update(false, true, false, { x: 80, y: 0 })).toBeNull();
+    expect(t.update(false, false, true, { x: 160, y: 0 })).toBeNull();
+    expect(t.update(true, true, false, { x: 0, y: 0 })).toBeNull();
+    expect(t.update(false, true, false, { x: 60, y: 0 })).toBe("right");
+  });
+
+  it("a tap on a button that lifts in the same frame does not leave the tracker ignoring", () => {
+    const t = new SwipeTracker();
+    t.ignoreCurrent();
+    expect(t.update(true, false, true, { x: 0, y: 0 })).toBeNull();
+    expect(t.update(true, true, false, { x: 0, y: 0 })).toBeNull();
+    expect(t.update(false, true, false, { x: 60, y: 0 })).toBe("right");
+  });
+
   it("a flick that ends in the frame it is read still turns on release", () => {
     const t = new SwipeTracker();
     expect(t.update(true, true, false, { x: 0, y: 0 })).toBeNull();
