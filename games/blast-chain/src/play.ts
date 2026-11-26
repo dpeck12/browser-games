@@ -16,7 +16,7 @@ type Mode = "title" | "playing" | "chain" | "result" | "busy";
 
 const CELL = 88;
 const WAVE_DELAY = 0.17;
-const FIRST_HINT = "Tap any square to drop a spark";
+const FIRST_HINT = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "Press a square to preview, lift to drop a spark" : "Tap any square to drop a spark";
 const RADIUS_COLOURS = [0xffb86b, 0xff7b6b, 0xd38bff];
 
 interface Pending {
@@ -39,6 +39,9 @@ export class PlayScene extends Scene {
   private shown = new Set<number>();
   private pending: Pending[] = [];
   private chainEnd = 0;
+  /** True on a touch screen (no hover), where a press previews and a lift fires. */
+  private readonly coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  private armed = false;
   private flash = new Map<number, number>();
   private rings: Array<{ x: number; y: number; r: number; at: number }> = [];
   private noticeText = "";
@@ -139,7 +142,15 @@ export class PlayScene extends Scene {
       case "playing": {
         if (tap && this.resetButton.contains(p)) this.reset();
         else if (tap && this.menuButton.contains(p)) this.toTitle();
-        else if (tap) {
+        else if (this.coarse) {
+          // Touch has no hover: press to see what the spark would touch, slide to adjust, lift to fire. Lifting off the board cancels.
+          if (tap && this.cellAt(p)) this.armed = true;
+          if (input.released && this.armed) {
+            this.armed = false;
+            const cell = this.cellAt(p);
+            if (cell) this.fire(cell.x, cell.y);
+          }
+        } else if (tap) {
           const cell = this.cellAt(p);
           if (cell) this.fire(cell.x, cell.y);
         }
@@ -225,6 +236,7 @@ export class PlayScene extends Scene {
   }
 
   private reset(): void {
+    this.armed = false;
     this.board = newBoard(this.puzzle);
     this.shown = new Set(this.puzzle.bombs.map((_, i) => i));
     this.pending = [];
@@ -425,7 +437,7 @@ export class PlayScene extends Scene {
     }
     // Preview: the 3x3 a spark would touch, under the pointer.
     const playing = this.mode === "playing";
-    const over = playing ? this.cellAt(pointer) : null;
+    const over = playing && (!this.coarse || this.armed) ? this.cellAt(pointer) : null;
     if (over) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const cx = over.x + dx;
