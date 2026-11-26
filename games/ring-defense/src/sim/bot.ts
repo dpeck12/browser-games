@@ -47,14 +47,14 @@ export function botTurn(s: BattleState, dt: number): number {
 }
 
 /** Buy towers in BOT_BUILD_ORDER while the next one is affordable, then spend the rest on upgrades. */
-export function botBuild(s: BattleState, order: readonly TowerKind[] = BOT_BUILD_ORDER): void {
+export function botBuild(s: BattleState, order: readonly TowerKind[] = BOT_BUILD_ORDER, upgrades = true): void {
   for (let i = 1; i < TUNING.slots; i++) {
     if (s.towers[i] !== null) continue;
     const kind = order[i - 1]!;
     if (!build(s, i, kind)) break;
   }
   // Upgrade the lowest-level tower first, as long as it is affordable.
-  for (;;) {
+  while (upgrades) {
     let pick = -1;
     for (let i = 0; i < TUNING.slots; i++) {
       if (!canUpgrade(s, i)) continue;
@@ -87,4 +87,32 @@ export function runMap(map: MapDef, policy: "bot" | "idle", dt = 1 / 60): RunRes
     steps++;
   }
   return { won: s.phase === "won", wavesCleared: s.wave, keep: s.keep, goldSpent: s.goldSpent, steps };
+}
+
+/** Keep hit points lost in each wave a bot run played, in wave order (the last entry is the wave that ended the run). */
+export function waveProfile(map: MapDef, maxWaves = 40, skill: "expert" | "novice" = "expert", dt = 1 / 60): { keepLost: number[]; won: boolean } {
+  const s = initialState();
+  const keepLost: number[] = [];
+  let keepAtStart = s.keep;
+  let playing = false;
+  let steps = 0;
+  let turn = 0;
+  const cap = 60 * 60 * 60;
+  while (s.phase !== "won" && s.phase !== "lost" && steps < cap) {
+    if (s.phase === "build") {
+      if (playing) keepLost.push(keepAtStart - s.keep);
+      if (keepLost.length >= maxWaves) break;
+      botBuild(s, BOT_BUILD_ORDER, skill === "expert");
+      keepAtStart = s.keep;
+      playing = true;
+      startWave(map, s);
+    }
+    // A novice looks at the board twice a second and turns the ring at half speed.
+    if (skill === "expert") turn = botTurn(s, dt);
+    else if (steps % 30 === 0) turn = botTurn(s, dt) * 0.5;
+    stepBattle(map, s, turn, dt);
+    steps++;
+  }
+  if (playing && (s.phase === "won" || s.phase === "lost")) keepLost.push(keepAtStart - s.keep);
+  return { keepLost, won: s.phase === "won" };
 }

@@ -18,7 +18,7 @@ export const MAP: MapDef = {
   lanes: [0, 180, 270, 60, 130, 225],
   waves: [
     // 1: one lane, straight at the starting cannon.
-    [g("grunt", 4, 0, 0.5, 2.2)],
+    [g("grunt", 6, 0, 0.5, 1.9)],
     // 2: a second side: the player has to spin.
     [g("grunt", 5, 0, 0.5, 1.8), g("grunt", 4, 1, 6, 1.8)],
     // 3: runners arrive.
@@ -28,19 +28,19 @@ export const MAP: MapDef = {
     // 5: three sides at once, and the first armored enemies.
     [g("runner", 8, 2, 0.5, 0.7), g("grunt", 8, 4, 2, 1.1), g("armored", 2, 0, 8, 2.5)],
     // 6: brutes behind a grunt screen, and the first splitters.
-    [g("grunt", 10, 5, 0.5, 0.9), g("brute", 3, 5, 6, 3), g("splitter", 3, 3, 9, 1.6)],
+    [g("grunt", 8, 5, 0.5, 1.1), g("brute", 2, 5, 6, 3), g("splitter", 3, 3, 9, 1.6)],
     // 7: pincer.
-    [g("runner", 10, 0, 0.5, 0.5), g("runner", 10, 1, 0.5, 0.5), g("brute", 3, 2, 8, 3)],
+    [g("runner", 12, 0, 0.5, 0.5), g("runner", 12, 1, 0.5, 0.5), g("brute", 3, 2, 8, 3)],
     // 8: everything, four lanes.
-    [g("grunt", 12, 3, 0.5, 0.8), g("brute", 4, 4, 3, 2.5), g("runner", 12, 5, 7, 0.45), g("armored", 3, 1, 12, 1.8)],
+    [g("grunt", 10, 3, 0.5, 0.9), g("brute", 3, 4, 3, 2.8), g("runner", 10, 5, 7, 0.5), g("armored", 2, 1, 12, 2)],
     // 9: brute march.
-    [g("brute", 6, 0, 0.5, 2), g("brute", 4, 2, 6, 2.5), g("splitter", 4, 1, 10, 1.1)],
+    [g("brute", 5, 0, 0.5, 2.2), g("brute", 4, 2, 6, 2.5), g("splitter", 3, 1, 10, 1.2)],
     // 10: the siege.
     [
-      g("grunt", 14, 2, 0.5, 0.6),
-      g("runner", 14, 4, 4, 0.4),
+      g("grunt", 12, 2, 0.5, 0.7),
+      g("runner", 12, 4, 4, 0.45),
       g("brute", 5, 0, 6, 2),
-      g("brute", 4, 3, 12, 2.2),
+      g("brute", 3, 3, 12, 2.4),
       g("armored", 3, 5, 16, 1.6),
       g("splitter", 3, 1, 18, 1.4),
     ],
@@ -70,7 +70,7 @@ export const MAP_SWITCHBACK: MapDef = {
   lanes: [10, 100, 190, 280, 145],
   waves: [
     // 1: one side.
-    [g("grunt", 5, 0, 0.5, 2)],
+    [g("grunt", 7, 0, 0.5, 1.8)],
     // 2: swing across after the first group.
     [g("grunt", 5, 2, 0.5, 1.8), g("grunt", 5, 0, 7, 1.8)],
     // 3: opposite sides together: grunts on one, runners on the other.
@@ -80,24 +80,24 @@ export const MAP_SWITCHBACK: MapDef = {
     // 5: a runner stream and two grunt lines.
     [g("runner", 10, 4, 0.5, 0.7), g("grunt", 8, 1, 2, 1.1), g("armored", 3, 3, 6, 2.2)],
     // 6: brutes from opposite sides.
-    [g("brute", 3, 0, 0.5, 3), g("brute", 3, 2, 2, 3), g("splitter", 4, 4, 8, 1.4)],
+    [g("brute", 2, 0, 0.5, 3), g("brute", 3, 2, 2, 3), g("splitter", 2, 4, 8, 1.4)],
     // 7: two runner streams from opposite sides.
-    [g("runner", 12, 1, 0.5, 0.55), g("runner", 12, 3, 0.5, 0.55), g("armored", 3, 4, 9, 2)],
+    [g("runner", 16, 1, 0.5, 0.45), g("runner", 16, 3, 0.5, 0.45), g("armored", 5, 4, 9, 1.6)],
     // 8: three lanes in turn, a brute between.
-    [g("grunt", 10, 0, 0.5, 0.8), g("grunt", 10, 2, 5, 0.8), g("brute", 3, 1, 4, 3), g("splitter", 4, 4, 11, 1.2)],
+    [g("grunt", 8, 0, 0.5, 0.9), g("grunt", 8, 2, 5, 0.9), g("brute", 3, 1, 4, 3), g("splitter", 1, 4, 11, 1.2)],
     // 9: brute march from both sides.
     [g("brute", 4, 0, 0.5, 2.4), g("brute", 4, 2, 1, 2.4), g("runner", 8, 3, 9, 0.5)],
     // 10: everything.
     [g("grunt", 12, 1, 0.5, 0.7), g("runner", 11, 4, 3, 0.45), g("brute", 3, 0, 5, 2.4), g("brute", 3, 2, 6, 2.4), g("grunt", 8, 3, 14, 0.7)],
     // 11: the long swing.
-    [g("brute", 3, 3, 0.5, 2), g("runner", 10, 0, 4, 0.4), g("grunt", 10, 2, 10, 0.6), g("brute", 3, 4, 14, 2)],
+    [g("brute", 5, 3, 0.5, 2), g("runner", 10, 0, 4, 0.4), g("grunt", 10, 2, 10, 0.6), g("brute", 5, 4, 14, 2)],
     // 12: the siege, from every side.
     [
-      g("grunt", 10, 0, 0.5, 0.6),
-      g("grunt", 10, 2, 1, 0.6),
-      g("runner", 10, 1, 5, 0.4),
-      g("brute", 3, 3, 7, 2),
-      g("brute", 3, 4, 12, 2),
+      g("grunt", 12, 0, 0.5, 0.6),
+      g("grunt", 12, 2, 1, 0.6),
+      g("runner", 12, 1, 5, 0.4),
+      g("brute", 4, 3, 7, 2),
+      g("brute", 5, 4, 12, 2),
       g("runner", 8, 0, 16, 0.4),
     ],
   ],
@@ -118,8 +118,8 @@ function lcg(seed: number): () => number {
   };
 }
 
-/** Rough threat each enemy adds, so a wave's "budget" can be split into counts. */
-const POINTS: Record<Group["kind"], number> = { grunt: 2, runner: 1.5, brute: 6, armored: 4, splitter: 3 };
+/** Threat each enemy adds, so a wave's "budget" can be split into counts: its hit points over 16, so the total HP of a wave follows the budget however the mix falls (#146). */
+const POINTS: Record<Group["kind"], number> = { grunt: 2, runner: 0.94, brute: 7.5, armored: 3.1, splitter: 2.5 };
 
 /**
  * Wave `i` (0-based) of the endless mode, made from its index alone. The budget grows every wave, new
@@ -199,7 +199,7 @@ export function variantOf(map: MapDef, seed: number): MapDef {
  */
 export const SAFE_SEEDS: Record<string, readonly number[]> = {
   crossroads: [1, 6, 7, 9, 10, 11, 13, 14, 15],
-  switchback: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16],
+  switchback: [3, 4, 5, 7, 9, 11, 16, 17, 18, 21, 26, 38],
 };
 
 /** A variant seed for a new run on `mapId`, from a number in [0, 1). */
