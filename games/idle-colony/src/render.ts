@@ -16,6 +16,7 @@ export const ROCK = { x: 390, y: 400, r: 220 };
 /** Buildings drawn on the rock surface (beyond this they are counted, not drawn). */
 const MAX_DRAWN_PER_KIND = 24;
 const MAX_DRONES = 40;
+const MAX_PADS = 16;
 const GOLDEN = 2.399963;
 
 const M = theme.materials;
@@ -200,6 +201,14 @@ export class ColonyView {
         g.poly([x - sn * 10, y + c * 10, x + sn * 10, y - c * 10, x + c * 34, y + sn * 34]).fill(COLORS.drill);
       }],
     ];
+    // Landing pads: every drone bought lights a pad on the inner rock, so the very first purchase visibly changes the rock.
+    const pads = Math.min(s.counts[0] ?? 0, MAX_PADS);
+    for (let i = 0; i < pads; i++) {
+      const a = i * GOLDEN + 2;
+      const d = this.surface(a) * (0.3 + 0.2 * ((i * 7) % 5) / 4);
+      g.circle(Math.cos(a) * d, Math.sin(a) * d, 11).fill({ color: COLORS.drone, alpha: 0.25 });
+      g.circle(Math.cos(a) * d, Math.sin(a) * d, 5).fill(COLORS.light);
+    }
     let slot = 0;
     kinds.forEach(([count, drawOne], kind) => {
       const n = Math.min(count, MAX_DRAWN_PER_KIND);

@@ -335,7 +335,7 @@ export class PlayScene extends Scene {
     // Play tap: GameDistribution's pre-roll (no-op elsewhere).
     await this.portal.playBreak();
     if (this.away) this.showWelcome();
-    else this.showReady("Tap the rock to mine" + "\n" + "(or press Space)");
+    else this.showReady("Tap the rock: 10 ore buys a drone" + "\n" + "(or press Space)");
   }
 
   private startPlaying(): void {
@@ -609,7 +609,7 @@ export class PlayScene extends Scene {
 
   private showTitle(): void {
     this.mode = "title";
-    this.showOverlay("Pebble Colony", "Mine a little rock. Build a little colony.\nLaunch it to the stars.", "");
+    this.showOverlay("Pebble Colony", "Tap a rock. Watch a colony light up on it.\nLaunch it to a bigger one.", "");
     this.setButtons(this.sdkReady ? "Play" : "Loading…", null);
     this.buttonA.setEnabled(this.sdkReady);
   }
