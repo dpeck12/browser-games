@@ -1,5 +1,5 @@
 ﻿import { botCommand } from "./bot";
-import { initialState, score, stepOrbit, type Command, type OrbitState } from "./orbit";
+import { initialState, score, stepOrbit, type Command, type OrbitState, type WorldRules } from "./orbit";
 
 /**
  * Player personas for agentic playtesting. Each persona is the look-ahead bot
@@ -46,16 +46,19 @@ export interface RunResult {
   score: number;
   /** Seconds on the outer ring. */
   outerSeconds: number;
+  /** Run time when the first satellite, laser gate or black hole appeared (Infinity if none did). */
+  firstHazardSeconds: number;
 }
 
 /** Play one full run as `persona` on `seed`, returning how long it lasted. */
-export function playRun(persona: Persona, seed: number): RunResult {
-  const s: OrbitState = initialState(seed);
+export function playRun(persona: Persona, seed: number, rules?: WorldRules): RunResult {
+  const s: OrbitState = initialState(seed, rules);
   const random = rng(seed * 7919 + persona.name.length);
   const delayFrames = Math.round(persona.reactionSeconds / DT);
   const thinkFrames = Math.round(persona.thinkSeconds / DT);
   const history: OrbitState[] = [];
   let command: Command = 0;
+  let firstHazard = Infinity;
 
   for (let frame = 0; frame < MAX_SECONDS * 60 && s.status === "playing"; frame++) {
     // Snapshot what the bot reads. The Rng class is not cloned (the bot never uses it).
@@ -70,8 +73,9 @@ export function playRun(persona: Persona, seed: number): RunResult {
       command = 0;
     }
     stepOrbit(s, command, DT);
+    if (firstHazard === Infinity && s.hazards.some((h) => h.kind === "satellite" || h.kind === "gate" || h.kind === "hole")) firstHazard = s.time;
   }
-  return { seconds: s.time, cause: s.cause ?? "survived", hops: s.hops, dust: s.dustCollected, score: score(s), outerSeconds: s.ringTime[2]! };
+  return { seconds: s.time, cause: s.cause ?? "survived", hops: s.hops, dust: s.dustCollected, score: score(s), outerSeconds: s.ringTime[2]!, firstHazardSeconds: firstHazard };
 }
 
 export function median(values: number[]): number {

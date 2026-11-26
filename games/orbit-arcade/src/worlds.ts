@@ -66,3 +66,19 @@ export function activeWorld(p: Progress): WorldDef {
 export function nextWorld(p: Progress): WorldDef | undefined {
   return WORLDS.find((w) => p.best < w.unlockBest);
 }
+
+/** Best score at which the new-save easing has fully worn off (this is where Ember Belt opens). */
+export const EASE_UNTIL_BEST = 600;
+/** How much later the score-gated hazards arrive for a brand-new save (1.6 = 60% later). */
+export const NEW_SAVE_STRETCH = 1.6;
+
+/**
+ * The hazard schedule for the next run. A brand-new save gets the world's thresholds stretched by
+ * NEW_SAVE_STRETCH, and the stretch fades out smoothly as the best score rises to EASE_UNTIL_BEST, so
+ * the first run is gentle and there is no step in difficulty when the player improves (#148).
+ */
+export function rulesFor(p: Progress): WorldRules {
+  const base = activeWorld(p).rules;
+  const k = 1 + (NEW_SAVE_STRETCH - 1) * Math.max(0, 1 - p.best / EASE_UNTIL_BEST);
+  return { satelliteAt: Math.round(base.satelliteAt * k), gateAt: Math.round(base.gateAt * k), holeAt: Math.round(base.holeAt * k) };
+}

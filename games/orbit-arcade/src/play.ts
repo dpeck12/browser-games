@@ -9,7 +9,7 @@ import { loadProgress, recordRun, saveProgress, type Progress } from "./progress
 import { WorldView, hexNum } from "./render";
 import { applyRun, dayKey, liveStreak, missionDay, missionsForDay, type MissionResult } from "./missions";
 import { balance, hasAffordableUnlock, nextUnlock } from "./shop";
-import { activeWorld } from "./worlds";
+import { activeWorld, rulesFor } from "./worlds";
 import { TapHold, initialState, revive, score, stepOrbit, type Command, type OrbitState } from "./sim/orbit";
 import { theme } from "./theme";
 
@@ -129,7 +129,7 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.progress = loadProgress(game.storage);
-    this.state = initialState(this.nextSeed(), activeWorld(this.progress).rules);
+    this.state = initialState(this.nextSeed(), rulesFor(this.progress));
     this.view = new WorldView(game.viewWidth, game.designHeight);
     this.view.setLook(this.progress.ship, this.progress.trail);
     this.view.setWorld(activeWorld(this.progress).id);
@@ -340,7 +340,7 @@ export class PlayScene extends Scene {
 
   private toTitle(): void {
     this.setMode("title");
-    this.state = initialState(this.nextSeed(), activeWorld(this.progress).rules);
+    this.state = initialState(this.nextSeed(), rulesFor(this.progress));
     this.interp.reset();
     this.showOverlay(themeCase(theme, "Ringhop"), "Hop between orbits. Dodge the debris.\nGrab stardust. Chase your best score.");
     this.overlayTitle.style.fill = colors.accent;
@@ -365,7 +365,7 @@ export class PlayScene extends Scene {
   }
 
   private toReady(): void {
-    this.state = initialState(this.nextSeed(), activeWorld(this.progress).rules);
+    this.state = initialState(this.nextSeed(), rulesFor(this.progress));
     this.continued = false;
     this.newBest = false;
     this.missionRes = null;
