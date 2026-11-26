@@ -110,6 +110,42 @@ export function simulateDay(day: DayConfig, policy: Policy, reaction: number, se
   };
 }
 
+/**
+ * Like `simulateDay`, but the way the game really runs: render frames of 1/`hz` seconds (each frame
+ * stretched or squeezed by up to `jitter`, seeded), `FixedStep` turning them into 60 Hz steps, and the
+ * player's action applied between steps, at a frame, the way `PlayScene` applies a drop. Used to check that
+ * the refresh rate does not change what a player can do (#145, #29).
+ */
+export function simulateDayAtRate(day: DayConfig, policy: Policy, reaction: number, hz: number, jitter = 0, seed = 1, maxSeconds = 900, upgrades: Upgrades = NO_UPGRADES): DayResult & { actions: number } {
+  const s = initialState(day, undefined, upgrades);
+  const rng = new Rng(seed);
+  const jit = new Rng(seed * 7919 + hz);
+  const fixed = new FixedStep();
+  let wait = reaction;
+  let actions = 0;
+  let maxFill = filledCount(s);
+  let minTideLeft = Infinity;
+  while (s.status === "playing" && s.time < maxSeconds) {
+    const dt = (1 / hz) * (1 + jitter * (jit.next() * 2 - 1));
+    fixed.advance(dt, (step) => stepDay(s, step));
+    wait -= dt;
+    if (wait <= 0 && s.status === "playing") {
+      const action = policy(s, rng);
+      if (action) {
+        const tide = s.ship?.tide ?? Infinity;
+        const done = s.shipsDone;
+        if (action.kind === "merge") merge(s, action.from, action.to);
+        else deliver(s, action.slot);
+        if (s.shipsDone > done) minTideLeft = Math.min(minTideLeft, tide);
+        actions++;
+        wait = reaction;
+      }
+    }
+    maxFill = Math.max(maxFill, filledCount(s));
+  }
+  return { won: s.status === "won", reason: s.lossReason, time: s.time, coins: s.coins, shipsDone: s.shipsDone, maxFill, minTideLeft, actions };
+}
+
 function findPair(s: DayState, code: number): [number, number] | null {
   let first = -1;
   for (let i = 0; i < SLOT_COUNT; i++) {
