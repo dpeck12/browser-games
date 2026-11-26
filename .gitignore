@@ -27,3 +27,7 @@ engine-lab/tools/
 test-results/
 playwright-report/
 dist-display/
+
+# Local stats history (scripts/portal-stats.mjs)
+stats-log.csv
+itch-stats-log.csv

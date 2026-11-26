@@ -1,8 +1,22 @@
 # browser-games
 
-Sixteen small browser games on one shared TypeScript codebase, built for web game portals (Poki, CrazyGames, itch.io and others). One person can build, test and package all of them from this repo.
+Small browser games on one shared TypeScript codebase, built for web game portals (Poki, CrazyGames, itch.io and others). One person can build, test and package all of them from this repo.
 
 **Status at a glance (25 Nov 2026):** typecheck, the full test suite (43 files) and `npm run build` all pass. Every game is a playable prototype; none has been hand-tuned on a real phone yet. For what is live where, and what to do next, read [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Play online
+
+These five games are published and load in the browser (links checked 26 Nov 2026). All are free ($0 or donate) on [itch.io](https://dpeck12.itch.io).
+
+| Game | Play | Also on |
+|---|---|---|
+| Ringhop | [dpeck12.itch.io/ringhop](https://dpeck12.itch.io/ringhop) | |
+| Beam Blend | [dpeck12.itch.io/beam-blend](https://dpeck12.itch.io/beam-blend) | |
+| Merge Dock | [dpeck12.itch.io/merge-dock](https://dpeck12.itch.io/merge-dock) | [Game Jolt](https://gamejolt.com/games/merge-dock/1122751) |
+| Ring Keep | [dpeck12.itch.io/ring-keep](https://dpeck12.itch.io/ring-keep) | |
+| Pebble Colony | [dpeck12.itch.io/pebble-colony](https://dpeck12.itch.io/pebble-colony) | |
+
+The other games are built but not published yet.
 
 ## The games
 
@@ -74,6 +88,7 @@ Useful extras:
 - Add `?autopilot` to a game's dev URL to watch its bot play (games that have a bot).
 - Some tests print balance reports when an env var is set, for example `MAP_REPORT=1 npx vitest run games/ring-defense/src/map.test.ts` or `LEVEL_REPORT=1` for Beam Blend. Details are in each game's doc.
 - `ITCH_API_KEY=... node scripts/itch-stats.mjs` prints lifetime views, downloads and purchases for the itch.io account (read-only). Set `ITCH_LOG=<file>` to append a dated CSV row per game.
+- `node scripts/portal-stats.mjs` collects every platform into one CSV (`stats-log.csv`, local). itch.io (with `ITCH_API_KEY`) and Game Jolt (public API) are automatic. Newgrounds, CrazyGames, GamePix, Y8, Playgama, Kongregate and Poki only show stats behind a login, so read the dashboard and record it with `--set platform=y8 game="Merge Dock" plays=40 status="In review"` or `--import file.json`. The report lists the last manual reading per platform. Platform and game IDs live in `scripts/portal-stats.config.json`. Tests: `node --test scripts/portal-stats.test.mjs`. Add `--dry-run` to skip writing the log.
 
 ### Portal builds
 
