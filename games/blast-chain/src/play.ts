@@ -1,9 +1,10 @@
-import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyPuzzle, dayKey, emptyDaily, liveStreak, puzzleNumber, recordDaily, shareText, type DailySave } from "./daily";
 import { COLS, ROWS, cleared, generatePuzzle, newBoard, seeds, solve, spark, stars, type BoardState, type Puzzle } from "./sim/chain";
 import { SFX } from "./sfx";
+import { teachCell } from "./teach-step";
 import { theme } from "./theme";
 
 /**
@@ -53,6 +54,7 @@ export class PlayScene extends Scene {
   private noticeUntil = 0;
   private tapConsumed = false;
 
+  private readonly teach: TeachOverlay;
   private readonly mute: MuteButton;
   private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
@@ -85,6 +87,7 @@ export class PlayScene extends Scene {
     private readonly audio: GameAudio,
   ) {
     super(game);
+    this.teach = new TeachOverlay(game.storage, "first-spark", { color: T.text, textColor: T.text, panelColor: T.surface, fontFamily: displayFamily(theme) });
     this.mute = new MuteButton(audio, 88);
     this.music = new MusicPlayer(gameAudioHost(audio));
     this.breaks = new RunBreaks(portal);
@@ -136,6 +139,11 @@ export class PlayScene extends Scene {
       this.audio.toggleMute();
       this.mute.draw();
     }
+    // Skip is a button press too: it never also fires a spark. Hit-tested before the demo is hidden for this frame.
+    if (input.pointerPressed && this.teach.skipContains(p)) {
+      this.teach.skip();
+      this.tapConsumed = true;
+    }
     const tap = input.pressed && !this.tapConsumed;
 
     switch (this.mode) {
@@ -174,6 +182,9 @@ export class PlayScene extends Scene {
         break;
     }
 
+    // The demo only shows while waiting for a tap; real dt, never blocks input (the overlay has no hit area).
+    this.teach.root.visible = this.mode === "playing" && this.teach.active;
+    if (this.teach.root.visible) this.teach.update(dt);
     this.shake.update(dt);
     this.shake.apply(this.world);
     this.particles.update(dt);
@@ -258,10 +269,20 @@ export class PlayScene extends Scene {
     this.portal.gameplayStart();
     if (!this.music.playing) this.music.play("blastChain");
     this.layout();
+    this.startTeach();
+  }
+
+  /** A fresh save sees a ghost hand tap the best square; start() does nothing once it was finished or skipped. */
+  private startTeach(): void {
+    const cell = teachCell(this.puzzle.bombs);
+    if (!cell) return;
+    const at = this.cellCentre(cell.x, cell.y);
+    this.teach.start([{ kind: "tap", at, label: "Tap a square to drop a spark" }]);
   }
 
   /** Drop a spark: the sim resolves the whole blast now; the picture catches up wave by wave. */
   private fire(x: number, y: number): void {
+    this.teach.complete();
     const hadBombsNearby = seeds(this.puzzle.bombs, this.board.alive, x, y).length > 0;
     const waves = spark(this.board, x, y);
     this.flash.set(y * COLS + x, this.time);
@@ -396,7 +417,7 @@ export class PlayScene extends Scene {
     this.counter.anchor.set(0.5, 0);
     this.counterLabel.anchor.set(0.5, 0);
     this.notice.anchor.set(0.5);
-    this.hud.addChild(this.heading, this.counter, this.counterLabel, this.notice, this.resetButton.root, this.menuButton.root);
+    this.hud.addChild(this.heading, this.counter, this.counterLabel, this.notice, this.resetButton.root, this.menuButton.root, this.teach.root);
 
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
@@ -429,6 +450,9 @@ export class PlayScene extends Scene {
     this.resetButton.place(r.x + r.w + 168, 460);
     this.menuButton.place(r.x + r.w + 168, 570);
     this.mute.place(vw - 104, 12);
+    // Skip sits bottom-left, clear of the board, the notice line and the mute button.
+    this.teach.placeSkip(24, 610);
+    if (this.teach.active && this.mode === "playing") this.startTeach();
   }
 
   private draw(pointer: { x: number; y: number }): void {
