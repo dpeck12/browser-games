@@ -336,7 +336,7 @@ export class PlayScene extends Scene {
     const today = dayKey(new Date());
     const streak = liveDailyStreak(this.progress, today);
     const dailyLine = this.progress.dailyDone[today] !== undefined ? `Daily harbour done today${streak > 1 ? ` · ${streak} day streak` : ""}` : streak > 0 ? `Daily harbour: ${streak} day streak to keep` : "Daily harbour: a new set of orders every day";
-    this.showOverlay("Merge Dock", `Merge the cargo. Fill the orders. Beat the tide.\n\nDay ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}${this.rush ? "  ·  RUSH x" + RUSH_COIN_MULT : ""}\n${dailyLine}`);
+    this.showOverlay("Merge Dock", `Ships sail on the tide, ready or not.\nMerge crates fast. Don't let the dock fill.\n\nDay ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}${this.rush ? "  ·  RUSH x" + RUSH_COIN_MULT : ""}\n${dailyLine}`);
     this.overlayBody.y = H * 0.44;
     this.setButton(this.primary, this.sdkReady ? "Play" : "Loading…", W / 2, H * 0.72, false, "primary");
     this.secondary.root.visible = false;
@@ -384,7 +384,7 @@ export class PlayScene extends Scene {
       return;
     }
     this.mode = "ready";
-    this.hint.text = "Tap to start the day";
+    this.hint.text = "Tap to start: the ship leaves when the tide runs out";
     this.hint.visible = true;
   }
 
