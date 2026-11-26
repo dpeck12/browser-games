@@ -1,10 +1,11 @@
-import { Button, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { CAMPAIGN, generateLevel, type Level } from "./levels";
 import { move, neighbours, newState, openMoves, parseLevel, pos, undo, type WetState } from "./sim/grid";
 import { POOL, STUCK_TRAUMA, stepSplash, undoPop, winSplash } from "./fx";
 import { theme } from "./theme";
+import { FIELD_H, FIELD_TOP, boardLayout, firstMoveSteps, shouldTeach, tileCenter } from "./teach";
 
 /**
  * title     title screen with Play
@@ -18,8 +19,6 @@ type Mode = "title" | "playing" | "won" | "stuck" | "paused";
 /** Dev only: the bot. Given a state, returns the next tile to step to, or null. */
 export type Autopilot = (s: WetState) => number | null;
 
-const FIELD_TOP = 150;
-const FIELD_H = 480;
 // Tiles: dry floor is the lightest theme colour, wet tiles are the water blue (a hue change, not just a shade,
 // so the two stay apart at a glance), walls are ink. Wet tiles also get a darker inner ring so they read as paint.
 const colors = theme.colors;
@@ -65,6 +64,8 @@ export class PlayScene extends Scene {
   private dragTile: number | null = null;
   /** After a press that started on a button or overlay, ignore the drag until release. */
   private dragLocked = false;
+  /** Ghost-hand demo of the first move on level 1 of a fresh save; shown once per device. */
+  private readonly teach: TeachOverlay;
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -86,6 +87,7 @@ export class PlayScene extends Scene {
     this.unlocked = game.storage.get<number>("unlocked", 0);
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "wetPaint");
+    this.teach = new TeachOverlay(game.storage, "first-move", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
     this.buildHud();
     this.world.addChild(this.grid, this.particles.root);
     // Mute is the last child, so it is visible and tappable on the title, level screens and in play.
@@ -120,6 +122,12 @@ export class PlayScene extends Scene {
       this.mute.toggle();
       tap = false;
       // The press may start a drag; it must not step the painter.
+      this.dragLocked = true;
+    }
+    // Skip is a button: the press must not also step the painter or start a drag.
+    if (input.pointerPressed && this.mode === "playing" && this.teach.skipContains(p)) {
+      this.teach.skip();
+      tap = false;
       this.dragLocked = true;
     }
     if (input.wasPressed("KeyM")) {
@@ -175,6 +183,9 @@ export class PlayScene extends Scene {
         break;
     }
 
+    // Demo only while actually playing (not paused, which also covers ad breaks) and never while a drag is in progress.
+    this.teach.root.visible = this.mode === "playing" && this.teach.active;
+    if (this.teach.root.visible) this.teach.update(dt);
     this.shake.update(dt);
     this.shake.apply(this.world);
     this.particles.update(dt);
@@ -183,9 +194,7 @@ export class PlayScene extends Scene {
 
   /** Centre of a tile in design space. */
   private tileCentre(i: number): { x: number; y: number } {
-    const { size, x0, y0 } = this.layout();
-    const w = this.state.board.w;
-    return { x: x0 + (i % w) * size + size / 2, y: y0 + Math.floor(i / w) * size + size / 2 };
+    return tileCenter(i, this.state.board.w, this.state.board.h);
   }
 
   /** Which open tile the player tapped, or the arrow-key direction, if any. */
@@ -218,6 +227,7 @@ export class PlayScene extends Scene {
   private doMove(to: number): void {
     const before = this.state.status;
     if (!move(this.state, to)) return;
+    this.teach.complete();
     this.sfx("step", "click", 0.5);
     const c = this.tileCentre(to);
     this.particles.burst(c.x, c.y, stepSplash(theme.materials.water!));
@@ -288,6 +298,7 @@ export class PlayScene extends Scene {
     this.overlay.visible = false;
     this.hud.visible = true;
     this.portal.gameplayStart();
+    if (shouldTeach(index, this.teach.progress.taught)) this.teach.start(firstMoveSteps(this.level.rows));
   }
 
   private nextLevel(): void {
@@ -324,7 +335,8 @@ export class PlayScene extends Scene {
     this.levelText.position.set(28, 20);
     this.paintText.position.set(28, 66);
     this.undoButton.place(150, 640);
-    this.hud.addChild(this.levelText, this.paintText, this.undoButton.root);
+    this.teach.place(1280, 720);
+    this.hud.addChild(this.levelText, this.paintText, this.undoButton.root, this.teach.root);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: colors.overlay, alpha: 0.75 });
     this.title.anchor.set(0.5);
@@ -358,11 +370,7 @@ export class PlayScene extends Scene {
 
   /** Layout: the board is centred in the field area. */
   private layout(): { size: number; x0: number; y0: number } {
-    const { w, h } = this.state.board;
-    const size = Math.min(84, Math.floor(FIELD_H / Math.max(w, h)));
-    const x0 = 640 - (w * size) / 2;
-    const y0 = FIELD_TOP + (FIELD_H - h * size) / 2;
-    return { size, x0, y0 };
+    return boardLayout(this.state.board.w, this.state.board.h);
   }
 
   /** The tile under a design-space point, or null. */
