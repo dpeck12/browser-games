@@ -76,7 +76,7 @@ export class MapView {
     this.labelTexts = w.towns.map((t) => {
       const txt = new Text({
         text: "",
-        style: displayStyle(theme, 24 + t.size * 2, { fill: theme.colors.bg, stroke: { color: theme.colors.ink, width: 4 } }),
+        style: displayStyle(theme, 31 + t.size * 2, { fill: theme.colors.bg, stroke: { color: theme.colors.ink, width: 4 } }),
       });
       txt.anchor.set(0.5);
       txt.position.set(t.x, t.y);

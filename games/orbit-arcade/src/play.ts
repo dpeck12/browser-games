@@ -75,18 +75,18 @@ export class PlayScene extends Scene {
   private readonly world = new Container();
   private readonly goalHint = new Container();
   private readonly goalIcons = new Graphics();
-  private readonly goalDust = new Text({ text: "Grab for points", style: body(26, { fill: colors.primary, stroke: { color: colors.bg, width: 5 } }) });
-  private readonly goalDebris = new Text({ text: "Dodge", style: body(26, { fill: colors.danger, stroke: { color: colors.bg, width: 5 } }) });
+  private readonly goalDust = new Text({ text: "Grab for points", style: body(31, { fill: colors.primary, stroke: { color: colors.bg, width: 5 } }) });
+  private readonly goalDebris = new Text({ text: "Dodge", style: body(31, { fill: colors.danger, stroke: { color: colors.bg, width: 5 } }) });
   private sdkReady = false;
 
   private readonly hud = new Container();
   private readonly scoreText = new Text({ text: "", style: display(52) });
-  private readonly bestText = new Text({ text: "", style: body(24, { fill: colors.textMuted }) });
+  private readonly bestText = new Text({ text: "", style: body(31, { fill: colors.textMuted }) });
   private readonly dustText = new Text({ text: "", style: display(32, { fill: colors.primary }) });
   private readonly pauseButton = new Graphics();
   private pauseRect = { x: 0, y: 12, w: BTN, h: BTN };
   private readonly hint = new Text({ text: "", style: display(40, { align: "center", stroke: { color: colors.bg, width: 3 } }) });
-  private readonly subHint = new Text({ text: "", style: body(26, { fill: colors.textMuted, align: "center", stroke: { color: colors.bg, width: 5 } }) });
+  private readonly subHint = new Text({ text: "", style: body(31, { fill: colors.textMuted, align: "center", stroke: { color: colors.bg, width: 5 } }) });
   private readonly hopArrow = new Graphics();
 
   private readonly overlay = new Container();
@@ -497,7 +497,7 @@ export class PlayScene extends Scene {
   private buildHud(): void {
     this.scoreText.position.set(28, 16);
     this.bestText.position.set(28, 76);
-    this.dustText.position.set(28, 110);
+    this.dustText.position.set(28, 122);
     this.hint.anchor.set(0.5);
     this.subHint.anchor.set(0.5);
     this.goalHint.addChild(this.goalIcons, this.goalDust, this.goalDebris);

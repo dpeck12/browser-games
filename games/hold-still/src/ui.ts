@@ -1,11 +1,13 @@
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 
 export const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
+/** Smallest on-screen-readable size: 31 design px is 14 px on a 852x393 phone (#27). */
+const MIN_FONT = 31;
 
 export const style = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => ({
   fill: "#ffffff",
   fontFamily: FONT,
-  fontSize: size,
+  fontSize: Math.max(size, MIN_FONT),
   fontWeight: "700",
   ...extra,
 });

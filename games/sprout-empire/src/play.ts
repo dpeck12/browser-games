@@ -39,7 +39,7 @@ export class PlayScene extends Scene {
   private readonly overlayPanel = new Graphics();
   private readonly hudPanel = new Graphics();
   private readonly coinText = new Text({ text: "", style: displayStyle(theme, 44, { fill: theme.colors.accent }) });
-  private readonly seasonText = new Text({ text: "", style: bodyStyle(theme, 28) });
+  private readonly seasonText = new Text({ text: "", style: bodyStyle(theme, 31) });
   private readonly rateText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: theme.colors.textMuted }) });
   private readonly barBack = new Graphics();
   private readonly barFill = new Graphics();

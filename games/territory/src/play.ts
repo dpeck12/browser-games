@@ -42,7 +42,7 @@ export class PlayScene extends Scene {
   private pauseRect = { x: 0, y: 18, w: 54, h: 54 };
 
   private readonly hud = new Container();
-  private readonly title = new Text({ text: "", style: displayStyle(theme, 28) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, 31) });
   private readonly status = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption) });
   private readonly hudGfx = new Graphics();
   private readonly hint = new Text({ text: "Drag from your town to a linked town to send troops", style: bodyStyle(theme, theme.scale.caption, { fill: theme.colors.textMuted }) });

@@ -93,8 +93,8 @@ export class PlayScene extends Scene {
   private readonly view = new ColonyView();
   /** Random source for ore events (live play only). */
   private readonly rng = new Rng(hashSeed(`colony-events-${Date.now()}`));
-  private readonly metalText = new Text({ text: "", style: bodyStyle(theme, 24, { fill: M.metal! }) });
-  private readonly eventText = new Text({ text: "", style: displayStyle(theme, 30, { stroke: { color: C.ink, width: 6 } }) });
+  private readonly metalText = new Text({ text: "", style: bodyStyle(theme, 31, { fill: M.metal! }) });
+  private readonly eventText = new Text({ text: "", style: displayStyle(theme, 31, { stroke: { color: C.ink, width: 6 } }) });
   private readonly upgradesRect: Rect = { x: 24, y: 612, w: 220, h: 88 };
   private readonly upgradesBtn = new Button(theme, "Upgrades", "secondary", 220);
   private readonly upgradesBtnHot = new Button(theme, "Upgrades!", "primary", 220);
@@ -102,11 +102,11 @@ export class PlayScene extends Scene {
   private readonly upg = new Container();
   private readonly upgGfx = new Graphics();
   private readonly upgTitle = new Text({ text: "Colony upgrades", style: displayStyle(theme, theme.scale.heading) });
-  private readonly upgMetal = new Text({ text: "", style: displayStyle(theme, 28, { fill: M.metal! }) });
+  private readonly upgMetal = new Text({ text: "", style: displayStyle(theme, 31, { fill: M.metal! }) });
   private readonly upgRows = UPGRADES.map(() => ({
-    name: new Text({ text: "", style: displayStyle(theme, 30) }),
-    desc: new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) }),
-    cost: new Text({ text: "", style: displayStyle(theme, 28, { fill: M.metal! }) }),
+    name: new Text({ text: "", style: displayStyle(theme, 31) }),
+    desc: new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) }),
+    cost: new Text({ text: "", style: displayStyle(theme, 31, { fill: M.metal! }) }),
   }));
   private readonly upgRects: Rect[] = UPGRADES.map((_, i) => ({ x: 40, y: 130 + i * 98, w: 1200, h: 88 }));
   private readonly upgBack: Rect = { x: 40, y: 624, w: 260, h: 88 };
@@ -114,18 +114,18 @@ export class PlayScene extends Scene {
   /** 0 = flat upgrades, 1 = doctrine (choices that reset each launch), 2 = achievements. */
   private upgTab = 0;
   private readonly tabRects: Rect[] = [0, 1, 2].map((i) => ({ x: 40 + i * 260, y: 24, w: 250, h: 88 }));
-  private readonly tabTexts = ["Upgrades", "Doctrine", "Achievements"].map((t) => new Text({ text: themeCase(theme, t), style: displayStyle(theme, 30) }));
-  private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: displayStyle(theme, 26, { fill: C.accent }) }));
+  private readonly tabTexts = ["Upgrades", "Doctrine", "Achievements"].map((t) => new Text({ text: themeCase(theme, t), style: displayStyle(theme, 31) }));
+  private readonly tierTexts = DOCTRINES.map(() => new Text({ text: "", style: displayStyle(theme, 31, { fill: C.accent }) }));
   /** Doctrine option boxes: three tiers of three, each box tall enough for a name and two lines of text. */
   private readonly doctrineRects: Rect[][] = DOCTRINES.map((t, ti) => t.options.map((_, oi) => ({ x: 40 + oi * 400, y: 160 + ti * 160, w: 380, h: 112 })));
-  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: displayStyle(theme, 28) }), desc: new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted, wordWrap: true, wordWrapWidth: 340, lineHeight: 28 }) }) })));
-  private readonly awardTitle = new Text({ text: "", style: displayStyle(theme, 30, { fill: C.accent }) });
-  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: bodyStyle(theme, 24, { lineHeight: 30 }) }));
+  private readonly doctrineTexts = DOCTRINES.map((t) => t.options.map(() => ({ name: new Text({ text: "", style: displayStyle(theme, 31) }), desc: new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted, wordWrap: true, wordWrapWidth: 340, lineHeight: 28 }) }) })));
+  private readonly awardTitle = new Text({ text: "", style: displayStyle(theme, 31, { fill: C.accent }) });
+  private readonly awardTexts = ACHIEVEMENTS.map(() => new Text({ text: "", style: bodyStyle(theme, 31, { lineHeight: 30 }) }));
   private readonly hud = new Container();
   private readonly oreText = new Text({ text: "", style: displayStyle(theme, 52) });
-  private readonly rateText = new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
+  private readonly rateText = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });
   private readonly rockBar = new Graphics();
-  private readonly rockText = new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
+  private readonly rockText = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });
   private readonly hint = new Text({ text: "", style: displayStyle(theme, 36, { align: "center", stroke: { color: C.ink, width: 6 } }) });
   private readonly pauseButton = new Graphics();
   private readonly pauseRect: Rect = { x: 1280 - 16 - BUTTON, y: 8, w: BUTTON, h: BUTTON };
@@ -144,7 +144,7 @@ export class PlayScene extends Scene {
   private readonly shake = new Shake(14, 0.008, 1.8, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
   private readonly launchRect: Rect = { x: 790, y: 560, w: 460, h: 110 };
   private readonly launchText = new Text({ text: "", style: displayStyle(theme, 34) });
-  private readonly launchSub = new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
+  private readonly launchSub = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });
 
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
@@ -733,8 +733,8 @@ export class PlayScene extends Scene {
     // Mute is added to the scene root (above the overlay) in the constructor; 12 px gap from pause.
     this.mute.place(this.pauseRect.x - BUTTON - 12, this.pauseRect.y);
     for (const rect of this.shopRects) {
-      const name = new Text({ text: "", style: displayStyle(theme, 30) });
-      const info = new Text({ text: "", style: bodyStyle(theme, 24, { fill: C.textMuted }) });
+      const name = new Text({ text: "", style: displayStyle(theme, 31) });
+      const info = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });
       const cost = new Text({ text: "", style: displayStyle(theme, 34, { fill: M.gold! }) });
       name.position.set(rect.x + 28, rect.y + 12);
       info.position.set(rect.x + 28, rect.y + 56);
