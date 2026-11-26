@@ -1,4 +1,5 @@
-import { bodyStyle, Button, darken, displayStyle, drawPanel, objectRadius, Scene, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, darken, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Particles, Scene, Shake, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { harvestBurstCount, harvestedPlots, MAX_PARTICLES, MAX_POPUPS, popupLabel, Popups, Pulses, POPUP_LIFE } from "./fx";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, advanceBy, buy, canFestival, costOf, festival, harvestValue, isMaxed, newFarm, offlineSeconds, seasonGoal, tap, TUNING, type Farm, type Kind } from "./sim/farm";
@@ -26,6 +27,12 @@ const SHOP: { kind: Kind; label: string }[] = [
   { kind: "market", label: "Market" },
 ];
 const SHOP_STEP = 104;
+const MUTE_SIZE = 88;
+/** Particle colours (the particle system takes 0xRRGGBB numbers). */
+const num = (hex: string): number => parseInt(hex.slice(1), 16);
+const HARVEST_COLORS = [theme.materials.gold!, theme.materials.fire!, theme.entities[0]!].map(num);
+const BUY_COLORS = [theme.materials.gold!, theme.colors.text, theme.colors.primary].map(num);
+const FESTIVAL_COLORS = [theme.materials.gold!, theme.materials.fire!, theme.colors.text, theme.colors.positive, theme.colors.accent].map(num);
 
 export class PlayScene extends Scene {
   private mode: Mode = "title";
@@ -52,6 +59,15 @@ export class PlayScene extends Scene {
   /** Offline earnings waiting for the title screen. */
   private away: { seconds: number; gained: number } | null = null;
   private autoTime = 0;
+  private readonly mute: MuteButton;
+  private readonly music: MusicBed;
+  private readonly stage = new Container();
+  private readonly particles = new Particles(MAX_PARTICLES);
+  private readonly popups = new Popups();
+  private readonly popupLayer = new Container();
+  private readonly popupTexts: Text[] = [];
+  private readonly pulses = new Pulses();
+  private readonly shake = new Shake(12, 0, 2.5, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
 
   private readonly onVisibility = () => {
     if (document.hidden) {
@@ -89,8 +105,20 @@ export class PlayScene extends Scene {
       const gained = advanceBy(this.farm, seconds);
       if (gained > 0 && seconds >= 60) this.away = { seconds, gained };
     }
+    this.mute = new MuteButton(audio, MUTE_SIZE);
+    this.music = MusicBed.forAudio(audio, "sproutEmpire");
     this.buildHud();
-    this.root.addChild(this.grid, this.hud, this.overlay);
+    for (let i = 0; i < MAX_POPUPS; i++) {
+      const t = new Text({ text: "", style: displayStyle(theme, 34, { fill: theme.materials.gold!, stroke: { color: theme.colors.ink, width: 5 } }) });
+      t.anchor.set(0.5);
+      t.visible = false;
+      this.popupTexts.push(t);
+      this.popupLayer.addChild(t);
+    }
+    this.stage.addChild(this.grid, this.hud, this.particles.root, this.popupLayer);
+    // Mute is the last child, so it is visible and tappable on every screen and never shakes.
+    this.root.addChild(this.stage, this.overlay, this.mute.root);
+    this.mute.place(1280 - 16 - MUTE_SIZE, 12);
   }
 
   override enter(): void {
@@ -116,11 +144,20 @@ export class PlayScene extends Scene {
   update(dt: number): void {
     const input = this.game.input;
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
-    const press = input.pressed;
     this.autoTime += dt;
     // The rotate notice covers the game: stop the economy under it.
     if (this.game.blocked && this.mode === "farm") this.pause();
-    if (input.wasPressed("KeyM")) this.audio.toggleMute();
+    this.music.update(this.mode === "farm" && !this.game.paused);
+    // The mute button / M key never count as a harvest, a purchase, Play or "tap to resume".
+    let press = input.pressed;
+    if (input.pointerPressed && this.mute.contains(p)) {
+      this.mute.toggle();
+      press = false;
+    }
+    if (input.wasPressed("KeyM")) {
+      this.audio.toggleMute();
+      this.mute.draw();
+    }
 
     switch (this.mode) {
       case "title":
@@ -134,7 +171,9 @@ export class PlayScene extends Scene {
         }
         if (press) this.onTap(p);
         if (this.autopilot) this.runAutopilot();
+        const before = this.farm.plots.slice();
         advance(this.farm, dt);
+        this.onAutoHarvests(harvestedPlots(before, this.farm.plots));
         this.farmTick += dt;
         if (this.farmTick >= 5) {
           this.farmTick = 0;
@@ -147,16 +186,81 @@ export class PlayScene extends Scene {
         break;
     }
 
+    this.updateFx(dt);
     this.draw();
   }
 
+  private updateFx(dt: number): void {
+    this.shake.update(dt);
+    this.shake.apply(this.stage);
+    this.particles.update(dt);
+    this.pulses.update(dt);
+    this.popups.update(dt);
+    this.popupTexts.forEach((t, i) => {
+      const pop = this.popups.items[i];
+      t.visible = pop !== undefined;
+      if (!pop) return;
+      const k = pop.age / POPUP_LIFE;
+      if (t.text !== pop.text) t.text = pop.text;
+      t.position.set(pop.x, pop.y - 50 * k);
+      t.alpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+    });
+  }
 
+  private plotCentre(i: number): { x: number; y: number } {
+    const r = this.plotRect(i);
+    return { x: r.x + PLOT_SIZE / 2, y: r.y + PLOT_SIZE / 2 - 12 };
+  }
+
+  /** Harvest effects for one plot: pop-up, particles and a scale pulse. `n` = harvests this frame, to shrink bursts. */
+  private harvestFx(plot: number, coins: number, n: number): void {
+    const c = this.plotCentre(plot);
+    this.popups.spawn(c.x, c.y - 30, popupLabel(coins));
+    this.pulses.start(plot);
+    this.particles.burst(c.x, c.y, { count: harvestBurstCount(n), colors: HARVEST_COLORS, speed: [60, 220], spread: Math.PI * 1.2, angle: -Math.PI / 2, life: [0.3, 0.6], size: [3, 6], gravity: 420 });
+  }
+
+  /** Barn harvests: the same effects, with smaller bursts and no shake. */
+  private onAutoHarvests(plots: number[]): void {
+    if (plots.length === 0) return;
+    const value = harvestValue(this.farm);
+    for (const i of plots) this.harvestFx(i, value, plots.length);
+  }
+
+  private buyFx(kind: Kind, plotsBefore: number): void {
+    const i = SHOP.findIndex((s) => s.kind === kind);
+    const bx = SHOP_X + 160;
+    const by = 196 + i * SHOP_STEP;
+    const big = kind === "barn" || kind === "market";
+    this.particles.burst(bx, by, { count: big ? 22 : 14, colors: BUY_COLORS, speed: [100, 340], life: [0.35, 0.7], size: [3, 7], gravity: 300 });
+    this.shake.add(big ? 0.25 : 0.12);
+    if (kind === "plot" && this.farm.plots.length > plotsBefore) {
+      const c = this.plotCentre(this.farm.plots.length - 1);
+      this.particles.burst(c.x, c.y, { count: 12, colors: BUY_COLORS, speed: [60, 200], life: [0.3, 0.6], size: [3, 6], gravity: 200 });
+      this.pulses.start(this.farm.plots.length - 1);
+    }
+  }
+
+  private festivalFx(): void {
+    const bx = SHOP_X + 160;
+    const by = 196 + SHOP.length * SHOP_STEP;
+    this.particles.burst(bx, by, { count: 70, colors: FESTIVAL_COLORS, speed: [200, 600], life: [0.7, 1.3], size: [4, 9], gravity: 380 });
+    this.particles.burst(640, 360, { count: 60, colors: FESTIVAL_COLORS, speed: [200, 560], life: [0.7, 1.3], size: [4, 9], gravity: 380 });
+    this.popups.spawn(640, 330, `Season ${this.farm.season + 1}!`);
+    this.shake.add(0.7);
+  }
 
   private runAutopilot(): void {
     const a = this.autopilot!(this.farm);
     if (a.festival) this.doFestival();
     if (a.buy) this.doBuy(a.buy);
-    if (a.tapPlot !== null && tap(this.farm, a.tapPlot) > 0) this.sfx("harvest", "click", 0.5);
+    if (a.tapPlot !== null) {
+      const gained = tap(this.farm, a.tapPlot);
+      if (gained > 0) {
+        this.sfx("harvest", "click", 0.5);
+        this.harvestFx(a.tapPlot, gained, 1);
+      }
+    }
   }
 
   private onTap(p: { x: number; y: number }): void {
@@ -173,13 +277,18 @@ export class PlayScene extends Scene {
     const plot = this.plotAt(p.x, p.y);
     if (plot !== null) {
       const gained = tap(this.farm, plot);
-      if (gained > 0) this.sfx("harvest", "click", 0.5);
+      if (gained > 0) {
+        this.sfx("harvest", "click", 0.5);
+        this.harvestFx(plot, gained, 1);
+      }
     }
   }
 
   private doBuy(kind: Kind): void {
+    const plotsBefore = this.farm.plots.length;
     if (buy(this.farm, kind)) {
       this.sfx("buy", "click", 0.6);
+      this.buyFx(kind, plotsBefore);
       this.save();
     } else {
       this.sfx("nobuy", "lose", 0.5);
@@ -189,6 +298,7 @@ export class PlayScene extends Scene {
   private doFestival(): void {
     if (!festival(this.farm)) return;
     this.sfx("festival", "win", 0.7);
+    this.festivalFx();
     this.save();
     this.portal.commercialBreak().catch(() => undefined);
   }
@@ -303,6 +413,11 @@ export class PlayScene extends Scene {
       const p = f.plots[i]!;
       const ready = p >= 1;
       // Soil is wood, darker while growing; the crop is the fire material when ready, the grass entity while growing.
+      const ps = this.pulses.scale(i);
+      if (ps > 1) {
+        const grow = (PLOT_SIZE * (ps - 1)) / 2;
+        g.roundRect(x - grow, y - grow, PLOT_SIZE + grow * 2, PLOT_SIZE + grow * 2, objectRadius(theme, PLOT_SIZE, PLOT_SIZE)).fill({ color: theme.materials.gold!, alpha: 0.35 });
+      }
       g.roundRect(x, y, PLOT_SIZE, PLOT_SIZE, objectRadius(theme, PLOT_SIZE, PLOT_SIZE)).fill(ready ? theme.materials.wood! : darken(theme.materials.wood!, 0.3));
       g.roundRect(x + 14, y + PLOT_SIZE - 28, PLOT_SIZE - 28, 12, 6).fill(darken(theme.materials.wood!, 0.55));
       g.roundRect(x + 14, y + PLOT_SIZE - 28, (PLOT_SIZE - 28) * p, 12, 6).fill(ready ? theme.materials.gold! : theme.entities[0]);
