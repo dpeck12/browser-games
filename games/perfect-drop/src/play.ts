@@ -1,7 +1,8 @@
-﻿import { Button, FixedStep, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+﻿import { Button, FixedStep, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
+import { teachShowing } from "./teach-gate";
 import { TUNING, canDrop, drop, height, initialStack, movingWidth, step, type DropResult, type StackState } from "./sim/stack";
 
 /**
@@ -47,6 +48,7 @@ export class PlayScene extends Scene {
   private readonly fixed = new FixedStep();
   private readonly music: MusicBed;
   private readonly mute: MuteButton;
+  private readonly teach: TeachOverlay;
   private readonly world = new Container();
   private readonly shake = new Shake(14, 0.01, 1.8, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
   private readonly particles = new Particles(300);
@@ -87,6 +89,7 @@ export class PlayScene extends Scene {
     super(game);
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "perfectDrop");
+    this.teach = new TeachOverlay(game.storage, "first-drop", { color: T.text, textColor: T.text, panelColor: T.overlay });
     this.best = game.storage.get<number>("best", 0);
     this.state = initialStack(this.nextSeed());
     this.buildHud();
@@ -123,7 +126,11 @@ export class PlayScene extends Scene {
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
     // A press on the mute button is never also a drop, a start or a resume.
     let tap = input.pressed;
-    if (input.pointerPressed && this.mute.contains(p)) {
+    // Skip is hit-tested first; its press is a button press and never also a drop.
+    if (input.pointerPressed && this.teach.skipContains(p)) {
+      this.teach.skip();
+      tap = false;
+    } else if (input.pointerPressed && this.mute.contains(p)) {
       this.mute.toggle();
       tap = false;
     }
@@ -175,6 +182,12 @@ export class PlayScene extends Scene {
 
     this.updateEffects(dt);
     if (this.mode === "playing") this.drawMoving();
+
+    // Ghost hand: only during the live first run, never paused, falling or under an ad.
+    const showTeach = teachShowing(this.mode, this.game.blocked, this.teach.active);
+    this.teach.root.visible = showTeach;
+    this.hint.visible = this.hint.visible && !this.teach.active;
+    if (showTeach) this.teach.update(dt);
   }
 
   private updateEffects(dt: number): void {
@@ -233,6 +246,8 @@ export class PlayScene extends Scene {
     this.hud.visible = true;
     this.hint.visible = true;
     this.hint.text = "Tap to drop the block";
+    // First run of a fresh save only: start() does nothing once taught.
+    this.teach.start([{ kind: "tap", at: { x: 640, y: 430 }, label: "Tap to drop the block" }]);
     this.fixed.reset();
     this.slicePieces = [];
     this.particles.root.clear();
@@ -250,6 +265,7 @@ export class PlayScene extends Scene {
     const result = drop(this.state);
     if (result === null) return;
     this.hint.visible = false;
+    this.teach.complete();
     this.onDrop(result);
     this.drawTower();
     this.updateHud();
@@ -340,7 +356,9 @@ export class PlayScene extends Scene {
     this.hint.position.set(640, 215);
     this.streakText.anchor.set(0.5);
     this.streakText.position.set(640, 112);
-    this.hud.addChild(this.scoreText, this.bestText, this.hint, this.streakText);
+    this.hud.addChild(this.scoreText, this.bestText, this.hint, this.streakText, this.teach.root);
+    // Top-left below "Best": top-centre is the score, top-right is the mute button.
+    this.teach.placeSkip(24, 64);
 
     this.overlayDim.rect(0, 0, 1280, 720).fill({ color: T.overlay, alpha: 0.75 });
     this.title.anchor.set(0.5);
