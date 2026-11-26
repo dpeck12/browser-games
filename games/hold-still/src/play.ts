@@ -1,4 +1,5 @@
-import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { MoveStopWatch, shouldTeach } from "./teach-watch";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { META, buy, nextPrice, normalise, recordRun, type MetaId, type Progress } from "./meta";
@@ -45,6 +46,8 @@ export class PlayScene extends Scene {
   private hurtFlash = 0;
 
   private readonly mute: MuteButton;
+  private readonly teach: TeachOverlay;
+  private readonly teachWatch = new MoveStopWatch();
   private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
   private readonly shake = new Shake(12, 0, 2.5);
@@ -92,6 +95,7 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
+    this.teach = new TeachOverlay(game.storage, "first-run", { color: T.text, textColor: T.text, panelColor: T.surface, fontFamily: displayFamily(theme) });
     this.music = new MusicPlayer(gameAudioHost(audio));
     this.breaks = new RunBreaks(portal);
     this.progress = normalise(game.storage.get<Partial<Progress> | null>("progress", null));
@@ -172,6 +176,11 @@ export class PlayScene extends Scene {
       this.audio.toggleMute();
       this.mute.draw();
     }
+    // Skip is a button press: it never also starts the stick or any other action.
+    if (input.pointerPressed && this.mode === "playing" && this.teach.skipContains(p)) {
+      this.teach.skip();
+      this.tapConsumed = true;
+    }
     const tap = input.pressed && !this.tapConsumed;
 
     switch (this.mode) {
@@ -228,6 +237,10 @@ export class PlayScene extends Scene {
         break;
     }
 
+    // The ghost hand shows only while the run is really playing: not paused, not over the level-up cards, not during an ad.
+    this.teach.root.visible = this.teach.active && this.mode === "playing" && !this.game.blocked;
+    if (this.teach.root.visible) this.teach.update(dt);
+
     this.shake.update(dt);
     this.shake.apply(this.world);
     this.particles.update(dt);
@@ -269,6 +282,8 @@ export class PlayScene extends Scene {
     if (input.isDown("ArrowDown") || input.isDown("KeyS")) my += 1;
     if (this.bot) [mx, my] = this.bot(this.run);
     this.stick = { x: mx, y: my };
+    // The player moved and then stopped (or let go after a drag): that is the lesson.
+    if (this.teach.active && this.teachWatch.update(dt, Math.hypot(mx, my))) this.teach.complete();
 
     // The music builds over the run (checked twice a second, not every frame).
     if (Math.floor(this.run.t * 2) !== Math.floor((this.run.t - dt) * 2)) this.music.setEnergy(0.35 + 0.6 * Math.min(1, this.run.t / DURATION), 3);
@@ -436,6 +451,12 @@ export class PlayScene extends Scene {
     this.hud.visible = true;
     this.portal.gameplayStart();
     this.music.play("holdStill", { energy: 0.35 });
+    // First run of a fresh save only. Anyone who has already finished a run never sees it.
+    this.teachWatch.reset();
+    if (shouldTeach(this.progress.runs, this.teach.progress.taught) && !this.bot) {
+      const vw = this.game.viewWidth;
+      this.teach.start([{ kind: "drag", from: { x: vw / 2 - 70, y: 540 }, to: { x: vw / 2 + 70, y: 540 }, label: "Drag to move, stop to shoot" }]);
+    } else if (!this.teach.progress.taught) this.teach.markTaught();
   }
 
   private afterChoice(): void {
@@ -505,7 +526,7 @@ export class PlayScene extends Scene {
     this.stillText.anchor.set(0.5, 0);
     this.bannerText.anchor.set(0.5);
     this.bannerText.visible = false;
-    this.hud.addChild(this.hudG, this.timerText, this.stillText, this.bannerText);
+    this.hud.addChild(this.hudG, this.timerText, this.stillText, this.bannerText, this.teach.root);
     for (let i = 0; i < 3; i++) {
       const t = new Text({ text: "", style: bodyStyle(theme, S.caption, { align: "center", lineHeight: 38, wordWrap: true, wordWrapWidth: 290 }) });
       t.anchor.set(0.5);
@@ -557,6 +578,8 @@ export class PlayScene extends Scene {
     this.bannerText.position.set(vw / 2, 150);
     this.stillText.position.set(vw / 2, 60);
     this.mute.place(vw - 104, 12);
+    // Skip sits bottom-centre, clear of the timer, hearts, boss banner and mute button.
+    this.teach.placeSkip(vw / 2 - 75, 612);
   }
 
   private draw(): void {
