@@ -30,7 +30,7 @@ export const theme: GameTheme = {
     fire: "#d23852",
     ice: "#4f8392",
     gold: "#7c8103",
-    brick: "#b55968",
+    brick: "#943b4b",
     slime: "#258c1f",
     crystal: "#7c66cb",
     glow: "#048b93",

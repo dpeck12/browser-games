@@ -3,7 +3,10 @@
 // games/<folder>/src/theme.ts by apply-briefs.mjs. Change a brief, re-run apply-briefs, and the look follows.
 export const BRIEFS = {
   "abyss-serpent": { title: "Abyss Serpent", brief: { setting: "sea", mood: "tense", mode: "dark", energy: "high" } },
+  "blast-chain": { title: "Blast Chain", brief: { setting: "neon", mood: "playful", mode: "dark", energy: "high", actionShift: 60 } },
+  "block-spin": { title: "Block Spin", brief: { setting: "workshop", mood: "calm", mode: "dark", energy: "medium", actionShift: 15 } },
   "demolition": { title: "Topple Crew", brief: { setting: "sky", mood: "playful", mode: "light", energy: "medium", materials: ["wood", "brick", "grass", "fire"] } },
+  "hold-still": { title: "Hold Still", brief: { setting: "swamp", mood: "tense", mode: "dark", energy: "high", actionShift: 15 } },
   "idle-colony": { title: "Pebble Colony", brief: { setting: "fire", mood: "calm", mode: "dark", energy: "medium", materials: ["stone", "fire", "glow", "gold"] } },
   "light-puzzle": { title: "Beam Blend", brief: { setting: "neon", mood: "calm", mode: "dark", energy: "low", actionShift: -60 } },
   "merge-dock": { title: "Merge Dock", brief: { setting: "sea", mood: "cosy", mode: "light", energy: "medium", actionShift: -15 } },
@@ -15,6 +18,7 @@ export const BRIEFS = {
   "ring-defense": { title: "Ring Keep", brief: { setting: "forest", mood: "heroic", mode: "dark", energy: "medium" } },
   "sprout-empire": { title: "Sprout Empire", brief: { setting: "forest", mood: "cosy", mode: "light", energy: "low", actionShift: 30 } },
   "stunt-builder": { title: "Stunt Builder", brief: { setting: "desert", mood: "playful", mode: "light", energy: "high" } },
+  "tidal-merge": { title: "Tidal Merge", brief: { setting: "ice", mood: "heroic", mode: "dark", energy: "medium", actionShift: -120 } },
   "territory": { title: "Isle Rivals", brief: { setting: "sea", mood: "heroic", mode: "light", energy: "medium", actionShift: -90 } },
   "wet-paint": { title: "Wet Paint", brief: { setting: "candy", mood: "playful", mode: "light", energy: "medium" } },
   "wobble-wheels": { title: "Wobble Wheels", brief: { setting: "cosy", mood: "playful", mode: "light", energy: "high", hueShift: 15 } },

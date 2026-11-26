@@ -52,5 +52,5 @@ export const theme: GameTheme = {
     ],
   },
   shape: { radius: 44, panel: 36, outline: 0, lip: 0, shadow: 0, object: 0.4, buttonHeight: 88 },
-  scale: { title: 88, heading: 52, button: 40, body: 30, caption: 24, legal: 20 },
+  scale: { title: 88, heading: 52, button: 40, body: 32, caption: 31, legal: 31 },
 };

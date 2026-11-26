@@ -59,8 +59,9 @@ export const FONTS = {
 };
 export const FONT_BUDGET_KB = 60; // display + body per game; the whole build budget is 1536 KB gzip
 
-// Type scale in design units (the game canvas is 1280 x 720). Nothing the player must read goes below 24.
-export const TYPE_SCALE = { title: 88, heading: 52, button: 40, body: 30, caption: 24, legal: 20 };
+// Type scale in design units (the game canvas is 1280 x 720). Nothing the player must read goes below 31: that is 14 px on a
+// 852 x 393 phone (scale about 0.47), the smallest size the display test measures (#27). The legal line is on the page, not the canvas.
+export const TYPE_SCALE = { title: 88, heading: 52, button: 40, body: 32, caption: 31, legal: 31 };
 export const MIN_TAP_TARGET = 88; // design units, from the project's tap-target rule
 
 // ---- Shape language ------------------------------------------------------------------
@@ -264,7 +265,15 @@ export function deriveTheme(brief) {
     font: { display: FONTS[brief.mood], body: BODY_FONT, scale: TYPE_SCALE, kb: FONTS[brief.mood].kb + BODY_FONT.kb },
     shape: { ...SHAPES[brief.mood], buttonHeight: MIN_TAP_TARGET },
     // Object colours by material. materials has every material; entities is the four this game uses.
-    materials: Object.fromEntries(Object.keys(MATERIALS).map((n) => [n, materialColour(n, seed, brief.energy, dark, bg)])),
+    // The four this game uses are kept at least 0.07 apart (see entityColours), in `materials` too, so code that reads
+    // theme.materials.wood and theme.materials.brick cannot end up with two near-identical reds (#136).
+    materials: (() => {
+      const names = brief.materials ?? SETTING_MATERIALS[brief.setting];
+      const entities = entityColours(names, seed, brief.energy, dark, bg);
+      const all = Object.fromEntries(Object.keys(MATERIALS).map((n) => [n, materialColour(n, seed, brief.energy, dark, bg)]));
+      names.forEach((n, i) => { all[n] = entities[i]; });
+      return all;
+    })(),
     entityNames: brief.materials ?? SETTING_MATERIALS[brief.setting],
     entities: entityColours(brief.materials ?? SETTING_MATERIALS[brief.setting], seed, brief.energy, dark, bg),
     positive: oklch(actionL, 0.16, 145),

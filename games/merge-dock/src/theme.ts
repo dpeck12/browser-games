@@ -29,7 +29,7 @@ export const theme: GameTheme = {
     sand: "#837d39",
     fire: "#ac6803",
     ice: "#4e8491",
-    gold: "#817f06",
+    gold: "#727002",
     brick: "#ac6820",
     slime: "#3d9018",
     crystal: "#7768cd",
@@ -52,5 +52,5 @@ export const theme: GameTheme = {
     ],
   },
   shape: { radius: 24, panel: 30, outline: 0, lip: 6, shadow: 0, object: 0.35, buttonHeight: 88 },
-  scale: { title: 88, heading: 52, button: 40, body: 30, caption: 24, legal: 20 },
+  scale: { title: 88, heading: 52, button: 40, body: 32, caption: 31, legal: 31 },
 };
