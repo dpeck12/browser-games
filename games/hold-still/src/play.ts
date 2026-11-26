@@ -470,8 +470,8 @@ export class PlayScene extends Scene {
     const vw = this.game.viewWidth;
     this.overlayDim.clear().rect(0, 0, vw, H).fill({ color: "#0b0e14", alpha: this.mode === "over" ? 0.82 : 1 });
     this.title.position.set(vw / 2, this.mode === "shop" ? 70 : 130);
-    this.body.position.set(vw / 2, 330);
-    this.coinText.position.set(vw / 2, this.mode === "shop" ? 130 : 440);
+    this.body.position.set(vw / 2, 316);
+    this.coinText.position.set(vw / 2, this.mode === "shop" ? 130 : 462);
     this.legal.position.set(vw / 2, 712);
     this.playButton.place(vw / 2 - 190, 560);
     this.shopButton.place(vw / 2 + 190, 560);
