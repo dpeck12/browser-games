@@ -204,6 +204,9 @@ export class PlayScene extends Scene {
       if (this.prevDay.root.visible) add(this.prevDay);
       if (this.nextDay.root.visible) add(this.nextDay);
       for (const b of [this.rushButton, this.dailyButton, this.upgradesButton]) if (b.root.visible) add(b);
+    } else if (this.mode === "paused") {
+      add(this.primary);
+      add(this.secondary);
     } else if (this.mode === "dayEnd") {
       add(this.primary);
       if (this.secondary.root.visible) add(this.secondary); // the reward offer, or Upgrades
@@ -265,7 +268,11 @@ export class PlayScene extends Scene {
         break;
 
       case "paused":
-        if (tap || pausePressed) this.resume();
+        // Resume and Home are the only buttons (GamePix rejected a pause menu with no way home). A stray tap does not
+        // resume, so a player aiming at Home never restarts play by accident. P and Esc still resume.
+        if (pausePressed && !this.pressOnPause) this.resume();
+        else if (tap && hit(this.primary.rect, p)) this.resume();
+        else if (tap && hit(this.secondary.rect, p)) this.goHome();
         break;
 
       case "dayEnd": {
@@ -584,9 +591,19 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
-    this.showOverlay("Paused", `${this.daily ? "Daily harbour" : "Day " + (this.dayIndex + 1) + " · " + this.cfg.name}\n\nTap to resume`, true);
-    this.overlayBody.y = H * 0.46;
-    this.primary.root.visible = this.secondary.root.visible = this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
+    this.showOverlay("Paused", `${this.daily ? "Daily harbour" : "Day " + (this.dayIndex + 1) + " · " + this.cfg.name}`, true);
+    drawPanel(this.overlayPanel.clear(), theme, 340, 70, 600, 500);
+    this.overlayBody.y = H * 0.37;
+    this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
+    this.setButton(this.primary, "Resume", W / 2, H * 0.55, false, "primary");
+    this.setButton(this.secondary, "Home", W / 2, H * 0.72, false, "secondary");
+  }
+
+  /** Pause menu, Home: abandon this day's run and go back to the title screen. */
+  private goHome(): void {
+    this.daily = null;
+    this.loadDay(this.dayIndex);
+    this.showTitle();
   }
 
   private resume(): void {

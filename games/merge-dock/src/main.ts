@@ -20,15 +20,12 @@ if (import.meta.env.DEV) {
 
 const game = new Game({ id: "merge-dock", parent, background: theme.colors.bg, orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
 
-// Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
-// GamePix names itself; every other portal gets a neutral line.
+// Footer wording: index.html holds a neutral line with no portal name (GamePix rejects any portal name there).
+// Only CrazyGames gets its account-save wording.
 {
-  const portalId = import.meta.env.VITE_PORTAL;
   const legal = document.getElementById("legal");
-  if (legal && portalId && portalId !== "crazygames") {
-    legal.textContent = portalId === "gamepix"
-      ? "Terms & Privacy: Merge Dock saves your progress in this browser through GamePix. No personal information is collected."
-      : "Terms & Privacy: Merge Dock saves your progress in this browser. No personal information is collected.";
+  if (legal && import.meta.env.VITE_PORTAL === "crazygames") {
+    legal.textContent = "Terms & Privacy: Merge Dock saves your unlocked days, coins and loss stats. On CrazyGames these save to your account. No personal information is collected.";
   }
 }
 const audio = new GameAudio(game.storage);

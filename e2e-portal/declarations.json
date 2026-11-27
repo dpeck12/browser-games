@@ -1,0 +1,10 @@
+{
+  "gamepix": {
+    "merge-dock": "landscape",
+    "light-puzzle": "landscape",
+    "orbit-arcade": "landscape",
+    "ring-defense": "landscape",
+    "idle-colony": "landscape",
+    "wobble-wheels": "landscape"
+  }
+}
