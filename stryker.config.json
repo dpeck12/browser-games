@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stryker-mutator/stryker/master/packages/core/schema/stryker-core.schema.json",
+  "testRunner": "vitest",
+  "tsconfigFile": "tsconfig.stryker-none.json",
+  "vitest": { "configFile": "vitest.stryker.config.ts" },
+  "mutate": ["games/merge-dock/src/sim/dock.ts", "games/merge-dock/src/upgrades.ts", "games/merge-dock/src/progress.ts"],
+  "coverageAnalysis": "perTest",
+  "ignoreStatic": true,
+  "reporters": ["clear-text", "json"],
+  "jsonReporter": { "fileName": "test-results/mutation/merge-dock.json" },
+  "tempDirName": "test-results/stryker-tmp",
+  "concurrency": 2,
+  "timeoutMS": 60000,
+  "ignorePatterns": ["test-results", "dist", "dist-display", "release", "engine-lab", "training"],
+  "thresholds": { "high": 85, "low": 70, "break": null }
+}
