@@ -191,6 +191,8 @@ Palette from `src/theme.ts`: background #c0eefa, surface #acdae6, text and ink #
 
 How it serves the mechanic: the sunny, low-contrast water keeps the dock grid and the ship sign the only high-contrast shapes, so the two things to read are the two things that stand out; tier is carried by crate shape so a merged crate looks different from two crates; the cosy mood is deliberately set against the tide timer, which supplies the pressure.
 
+Depth (27 Nov 2026, #234): the first visual critique ([visual-quality-rubric.md](../visual-quality-rubric.md), scored by the checking agent with no second critic) gave 6 of 12: hierarchy 2, depth 1, cohesion 2, thumbnail 1, because the harbour was flat bands and the title panel hid the ship. The harbour now has sky and sea gradients, a dock shadow with foam, a glowing sun, a shaded hull with a shadow on the water, a soft shadow under the order sign, bevelled slots and a highlight on each crate (`src/render.ts`, all drawn once or as plain shapes, so no extra per-frame cost). Order-sign and tier pips and the tide bar are larger for phones. Re-looked at the play frames: depth is about 2, so the total is about 7, still **below the pass line of 8**. Open: the title screen hides the harbour and the ship (#235), the order sign and ship do not yet lead the eye and Skip is too prominent (#236), the header text is small on a phone (#237), and the end screen buttons differ in width (#238). The tide, which is the hook, is not visible on the title screen.
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |
@@ -224,7 +226,7 @@ PixiJS drawing, no physics engine. The sim (`src/sim/dock.ts`) is pure and deter
 |---|---|---|---|
 | Load time | 5 s | 2.7 s throttled (4x CPU, 4 Mbit/s, 70 ms), 2026-11-25, before the recorded audio | `node e2e/perf-report.mjs`, [display-test-perf.md](../display-test-perf.md) |
 | Frame rate | 60 fps | Idle title: median 16.7 ms, p95 33.4 ms. During play: not measured | same |
-| Bundle size | 918 KB gzip | 255.5 KB gzip for the JS and sounds on 25 Nov ([performance.md](../performance.md)). Since then `public/music/music.ogg` (1,129,907 bytes) and 8 sound files (70,300 bytes) were added; OGG does not compress, so the files alone sum to about 1.2 MB and the build is likely over the 918 KB budget. Not re-measured | `npm run perf:bundle -- --fail` would settle it |
+| Bundle size | 918 KB gzip | Measured 27 Nov 2026 with `scripts/bundle-size.mjs`: **342 KB gzip at start-up** on all four portal builds (itch, crazygames, gamepix, playgama): JS 237 KB, fonts 35 KB, sound cues about 60 KB. The 1.1 MB music file (`public/music/music.ogg`, OGG does not compress) was 1,443 KB in total when fetched at start; it now loads when the first day starts and the script lists it as deferred, not counted. Slow-4G estimate 2.05 s, arithmetic only. The music file itself is still 1.1 MB: no audio encoder is installed to re-encode it, and a smaller loop needs listening for a seam | `node scripts/bundle-size.mjs --games merge-dock` |
 | Frame-rate independence | same results at 60, 144, 240 Hz | All ten days won with the same ships delivered; coins differ by at most 1 | `src/rate-audit.test.ts` |
 | Worst-case entities | 12 slots, 8 ships a day, particles | not profiled | not known yet |
 | Memory | no target set | not measured; the music file is decoded in memory | not known yet |
@@ -335,7 +337,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 4.2 | 2 | Per-action table with sample, gain and rate, sources, LUFS and peak levels, and the unheard-mix caveat. |
 | 4.3 | 1 | Moments named; cover contents and thumbnail test not done. |
 | 5.1 | 2 | No physics, seeded sim, fixed step, and why determinism drives the tuning. |
-| 5.2 | 1 | Measurements are stale and the bundle is probably over budget; in-play frame time and memory missing. |
+| 5.2 | 1 | Bundle now measured (342 KB gzip at start-up, music deferred); load time and frame rate are stale or idle-only, and in-play frame time and memory are missing. |
 | 5.3 | 2 | In, cut and next with reasons; proposals flagged. |
 | 5.4 | 2 | Pause, ad calls, save keys, blocked storage and age rating stated. |
 | 6.1 | 2 | Glossary defines day, tier, line, tide, rush, balance and the bot. |
