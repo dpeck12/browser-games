@@ -18,7 +18,7 @@ if (import.meta.env.DEV) {
   if (day) startDay = Number(day) - 1;
 }
 
-const game = new Game({ id: "merge-dock", parent, background: theme.colors.bg, orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+const game = new Game({ id: "merge-dock", parent, background: theme.colors.bg, orientation: "landscape" });
 
 // Footer wording: index.html holds a neutral line with no portal name (GamePix rejects any portal name there).
 // Only CrazyGames gets its account-save wording.
