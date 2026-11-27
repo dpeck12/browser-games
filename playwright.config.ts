@@ -1,5 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
+/** Long-running specs have their own config (playwright.long.config.ts): monkey, saves, autoplay, soak. */
+export const LONG_SPECS = ["**/monkey.spec.ts", "**/saves.spec.ts", "**/autoplay.spec.ts", "**/soak.spec.ts"];
+
 const PORT = Number(process.env.DISPLAY_TEST_PORT ?? 4399);
 
 /**
@@ -12,7 +15,7 @@ export default defineConfig({
   testMatch: "**/*.spec.ts",
   // Perf numbers only mean something on an idle machine with the real GPU, so the perf spec runs
   // on its own: npm run test:display:perf.
-  testIgnore: process.env.PERF ? [] : ["**/perf.spec.ts"],
+  testIgnore: [...(process.env.PERF ? [] : ["**/perf.spec.ts"]), ...LONG_SPECS],
   outputDir: "test-results/artifacts",
   fullyParallel: true,
   // Games render with software WebGL in headless Chromium; more workers than

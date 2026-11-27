@@ -44,8 +44,16 @@ export function installTestHook(game: Game): void {
     return { x: c.x + b.x, y: c.y + b.y, width: b.width, height: b.height };
   };
 
+  let frames = 0;
+  game.app.ticker.add(() => {
+    frames++;
+  });
+
   window.__bg = {
     gameId: game.id,
+    get frames() {
+      return frames;
+    },
     get scene() {
       return game.scenes.active?.constructor.name ?? null;
     },

@@ -46,7 +46,7 @@ export async function openGame(
   folder: string,
   device: Device,
   query = "",
-  opts: { path?: string; viewport?: { width: number; height: number } } = {},
+  opts: { path?: string; viewport?: { width: number; height: number }; init?: () => void } = {},
 ): Promise<OpenedGame> {
   // Locally on Windows, use the real GPU for WebGL: software rendering was 6x
   // slower and made heavy games time out when run in parallel. CI has no GPU, so
@@ -89,6 +89,8 @@ export async function openGame(
       }
     }, css);
   }
+  // Runs before any page script, so a test can break storage or an API before the game's first line.
+  if (opts.init) await context.addInitScript(opts.init);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));

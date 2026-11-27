@@ -56,6 +56,17 @@ export interface BgApi {
   interactives(): BgInteractive[];
   /** Visible text objects with their on-screen font size. */
   texts(): BgText[];
+  /**
+   * Render-loop ticks since load. Tests sample it twice to prove the loop is not frozen. Optional: a game with its own
+   * hook that does not count frames is checked with page-level heuristics only.
+   */
+  frames?: number;
+  /**
+   * Optional bot contract (issue #202). A game that has a sim bot can implement `step()` to return where to press next, in
+   * page CSS pixels, or `null` when nothing is needed now. e2e/autoplay.spec.ts uses it when present and falls back to the
+   * generic monkey bot otherwise.
+   */
+  autoplay?: { step(): { x: number; y: number; hold?: number } | null };
   /** Stops the render loop so the current frame stays on screen (stable screenshots). */
   freeze(): void;
   /** Resumes the render loop after `freeze()`. */
