@@ -31,3 +31,6 @@ dist-display/
 # Local stats history (scripts/portal-stats.mjs)
 stats-log.csv
 itch-stats-log.csv
+
+# Local coordination file, see CLAUDE.md
+docs/active-sessions.md
