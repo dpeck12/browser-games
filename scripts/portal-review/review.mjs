@@ -3,7 +3,7 @@
 // fake origin inside an iframe of the portal's size, with a fake portal SDK, then runs the checks a
 // reviewer runs. It tests the submission, not the game: it does not use the display-test hook.
 //
-// Usage: node scripts/portal-review/review.mjs <zip> [--portal gamepix] [--size 907x510] [--sdk ok|fail|hang|none] [--out dir]
+// Usage: node scripts/portal-review/review.mjs <zip> [--portal gamepix] [--size 907x510] [--sdk ok|fail|hang|none|real] [--out dir]
 // Exit code 1 if any check fails. Report: test-results/portal-review/<zip name>.md
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -19,7 +19,7 @@ const opt = (name, fallback) => {
   return i >= 0 ? args[i + 1] : fallback;
 };
 if (!zipPath) {
-  console.error("usage: node scripts/portal-review/review.mjs <zip> [--portal gamepix] [--size 907x510] [--sdk ok|fail|hang|none]");
+  console.error("usage: node scripts/portal-review/review.mjs <zip> [--portal gamepix] [--size 907x510] [--sdk ok|fail|hang|none|real]");
   process.exit(2);
 }
 const portal = opt("portal", (basename(zipPath).match(/-(gamepix|crazygames|poki|y8|itch|newgrounds|gamejolt|kongregate|playgama)-/) ?? [])[1] ?? "gamepix");
@@ -118,7 +118,9 @@ check("S6", "images that need a manual look for portal names or logos", images.l
 const ORIGIN = "https://game.portal.test";
 const HOST = "https://host.portal.test";
 const useGpu = process.platform === "win32" && !process.env.CI;
-const browser = await chromium.launch({ args: useGpu ? ["--use-gl=angle", "--use-angle=d3d11", "--ignore-gpu-blocklist"] : [] });
+// --no-webgl simulates a reviewer machine with WebGL switched off or blocklisted (a plausible cause of a black screen).
+const noWebgl = args.includes("--no-webgl");
+const browser = await chromium.launch({ args: noWebgl ? ["--disable-gpu", "--disable-3d-apis", "--disable-software-rasterizer"] : useGpu ? ["--use-gl=angle", "--use-angle=d3d11", "--ignore-gpu-blocklist"] : [] });
 try {
   const context = await browser.newContext({ viewport: { width: W + 80, height: H + 80 } });
   const page = await context.newPage();
@@ -146,6 +148,7 @@ try {
     const sdk = SDK[portal];
     if (sdk && new URL(sdk.match.replace("**", "x")).origin === url.origin) {
       if (sdkMode === "none") return route.abort("failed");
+      if (sdkMode === "real") return route.continue(); // the live SDK from the portal's own host (network needed)
       return route.fulfill({ status: 200, contentType: "text/javascript", body: sdk.source(sdkMode) });
     }
     blocked.push(url.href);
