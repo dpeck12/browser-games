@@ -48,3 +48,4 @@ export { verticalGradient, moodGradient, drawHighlight, drawGlow, drawRectGlow, 
 export { Backdrop, BACKDROP_SETTINGS, backdropLayers, backdropShapeCount, type BackdropLayer, type BackdropOptions, type BackdropSetting, type Shape } from "./backdrop";
 export { easeNamed, squashScale, pressTween, scorePop, enterTween, materialBurst, ScreenTransition, type TransitionKind } from "./motion";
 export { drawIcon, ICON_NAMES, HUD_HEIGHT, ScorePill, Lives, ProgressBar, Toast, type IconName } from "./hud";
+export { simulate, simulateOne, runAtRate, rateAudit, STANDARD_RATES, type SimAdapter, type SimOptions, type SimReport, type RunResult, type RateOptions, type RateAuditOptions, type Summary as SimSummary } from "./sim-harness";
