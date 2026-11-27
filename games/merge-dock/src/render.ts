@@ -456,16 +456,16 @@ export class DockView {
         // Count as pips: one dot per crate still wanted, ticks for delivered.
         for (let k = 0; k < l.count; k++) {
           const px = cx + 34;
-          const py = sy - 44 + k * 22;
-          if (k < l.count - left) g.circle(px, py, 9).fill(COLORS.tick);
-          else g.circle(px, py, 9).fill(COLORS.signPip);
+          const py = sy - 46 + k * 28;
+          if (k < l.count - left) g.circle(px, py, 12).fill(COLORS.tick);
+          else g.circle(px, py, 12).fill(COLORS.signPip);
         }
       });
       // Tide bar under the sign.
       const ship = s.ship;
       const p = ship.tide / ship.tideMax;
-      g.roundRect(sx - signW / 2, sy + 80, signW, 16, 8).fill({ color: theme.colors.ink, alpha: 0.4 });
-      g.roundRect(sx - signW / 2, sy + 80, Math.max(16, signW * p), 16, 8).fill(p < 0.3 ? COLORS.tideLow : COLORS.tide);
+      g.roundRect(sx - signW / 2, sy + 80, signW, 22, 11).fill({ color: theme.colors.ink, alpha: 0.4 });
+      g.roundRect(sx - signW / 2, sy + 80, Math.max(22, signW * p), 22, 11).fill(p < 0.3 ? COLORS.tideLow : COLORS.tide);
     } else if (happy) {
       // Big tick on a filled order as it sails.
       g.moveTo(sx - 40, sy).lineTo(sx - 10, sy + 30).lineTo(sx + 45, sy - 35).stroke({ color: COLORS.tick, width: 16, cap: "round", join: "round" });
@@ -542,9 +542,9 @@ export function drawCrate(g: Graphics, code: number, x: number, y: number, size:
     g.ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).fill({ color: theme.colors.onPrimary, alpha: 0.95 * alpha }).ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).stroke({ color: look.dark, width: 2, alpha });
   }
   // Tier pips along the bottom so tiers read without colour, on a dark pill so they show on any background.
-  const pw = (tier - 1) * 14 + 28;
-  g.roundRect(x - pw / 2, y + h * 0.95 + 4, pw, 16, 8).fill({ color: theme.colors.ink, alpha: 0.5 * alpha });
-  for (let i = 0; i < tier; i++) g.circle(x - (tier - 1) * 7 + i * 14, y + h * 0.95 + 12, 5).fill({ color: pale, alpha: 0.95 * alpha });
+  const pw = (tier - 1) * 18 + 34;
+  g.roundRect(x - pw / 2, y + h * 0.95 + 4, pw, 22, 11).fill({ color: theme.colors.ink, alpha: 0.5 * alpha });
+  for (let i = 0; i < tier; i++) g.circle(x - (tier - 1) * 9 + i * 18, y + h * 0.95 + 15, 7).fill({ color: pale, alpha: 0.95 * alpha });
 }
 
 function mergeWord(tier: number): string {
