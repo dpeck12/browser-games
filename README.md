@@ -113,6 +113,15 @@ Zip the **contents** of `dist/` (with `index.html` at the top of the zip) and pu
 
 > **About the `.env.<portal>` files.** They are tracked in git: each holds only `VITE_PORTAL` and public portal game IDs, never secrets. A game with no `.env.<portal>` file falls back to the local stub driver, so a missing file gives a build that looks fine but has no portal code. Plain `.env` and `.env.local` stay git-ignored; put anything secret there.
 
+### Local checks (no CI)
+
+Run from PowerShell.
+
+- `npm run verify -- --tier=0` (fast: typecheck, Biome lint, conventions, tests for changed files), `--tier=1` (before commit: full tests, design checks), `--tier=2` (before an upload: portal bundles, layout specs), `--tier=3` (adds frame rates and bundle size). Add `--keep-going` to run past a failure. A summary lands in `test-results/summary.md`.
+- `npm run lint`: Biome (correctness rules, no formatter). `npm run lint:conventions`: no `Math.random` in sim code, no portal SDK outside `@bg/portal`, no raw hex.
+- `npm run coverage`: line coverage per game and package, with a to-do list of files under 70%, in `test-results/coverage/coverage.md`.
+- Pre-push hook (simple-git-hooks, installed by `npm install`): runs tier 0 and `npm audit --audit-level=high`. Skip once with `SKIP_SIMPLE_GIT_HOOKS=1 git push` or `git push --no-verify`.
+
 ### Windows notes
 
 - Run tests from PowerShell or a `C:/...` path. Git Bash's `/c/...` path makes Vitest load twice and every suite fails with "Cannot read properties of undefined (reading 'config')". This, not a broken toolchain, was the cause of the earlier "tests can't run" note.

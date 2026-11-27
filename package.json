@@ -39,13 +39,27 @@
     "test:display:report": "node e2e/layout-report.mjs",
     "test:display:perf": "node e2e/run-perf.mjs",
     "test:display:perf:ci": "node e2e/run-perf.mjs --ci",
-    "test:display:visual": "node e2e/run-visual.mjs"
+    "test:display:visual": "node e2e/run-visual.mjs",
+    "check:design-docs": "node scripts/check-design-docs.mjs",
+    "lint": "biome lint .",
+    "lint:conventions": "node scripts/check-conventions.mjs",
+    "coverage": "vitest run --coverage && node scripts/coverage-report.mjs",
+    "verify": "node scripts/verify.mjs",
+    "prepare": "simple-git-hooks",
+    "audit:gate": "npm audit --audit-level=high"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
     "@playwright/test": "^1.65.1",
     "@types/node": "^24.19.2",
+    "@vitest/coverage-v8": "^5.1.1",
+    "fast-check": "^4.11.0",
+    "simple-git-hooks": "^2.14.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.1"
+  },
+  "simple-git-hooks": {
+    "pre-push": "npm run verify -- --tier=0 && npm run audit:gate"
   }
 }

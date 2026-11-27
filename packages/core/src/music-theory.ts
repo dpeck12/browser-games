@@ -102,7 +102,7 @@ export interface NoteEvent {
 }
 
 export function midiToHz(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
+  return 440 * 2 ** ((midi - 69) / 12);
 }
 
 /** MIDI note of a scale degree. Degrees past the scale length wrap up an octave; negatives wrap down. */
