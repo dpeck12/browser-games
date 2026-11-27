@@ -1,5 +1,5 @@
 import { Button as CoreButton, EndPanel, FixedStep, Rng, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, itchLinks, openLink, type AutoplayStep, type ButtonKind, type Game, type GameAudio, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { deliverableSlot, shouldTeachDelivery } from "./teach-plan";
 import { theme } from "./theme";
@@ -90,6 +90,8 @@ export class PlayScene extends Scene {
   private rewardOffered = false;
   /** The rewarded button was tapped at this day end: no midgame ad in the same break. */
   private rewardAttempted = false;
+  /** When a midgame ad may be asked for: never before the first day ends, every second day end, 90 s apart (#187). */
+  private readonly breaks: RunBreaks;
   private pressOnPause = false;
   private pressOnMute = false;
   /** Day-end win screen: the rewarded offer is shown alone; Next day (the ad break) comes after. */
@@ -157,6 +159,7 @@ export class PlayScene extends Scene {
     startDay?: number,
   ) {
     super(game);
+    this.breaks = new RunBreaks(portal);
     this.progress = loadProgress(game.storage);
     this.rush = this.progress.rushOn;
     this.dayIndex = clampDay(startDay ?? this.progress.unlocked);
@@ -491,6 +494,7 @@ export class PlayScene extends Scene {
     const special = this.daily !== null || this.rush;
     this.rewardUsed = false;
     this.rewardAttempted = false;
+    this.breaks.runEnded();
     this.lastCoins = s.coins;
     if (s.status === "won") {
       let best = false;
@@ -572,13 +576,8 @@ export class PlayScene extends Scene {
     // natural break). Skipped after a loss and whenever the rewarded button was tapped in this break.
     this.loadDay(this.dayIndex);
     let gated = false;
-    if (shouldShowMidgame({ won, rewardedAttemptedThisBreak: this.rewardAttempted })) {
-      try {
-        gated = await this.portal.commercialBreak();
-      } catch {
-        gated = false; // an ad failure never blocks play
-      }
-    }
+    // RunBreaks decides when (and never lets an ad failure block play).
+    if (shouldShowMidgame({ won, rewardedAttemptedThisBreak: this.rewardAttempted })) gated = await this.breaks.beforeNextRun();
     if (won && special) {
       this.loadDay(this.dayIndex);
       this.showTitle();
