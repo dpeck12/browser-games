@@ -410,8 +410,8 @@ export class PlayScene extends Scene {
     const day = DAYS[this.dayIndex]!;
     const today = dayKey(new Date());
     const streak = liveDailyStreak(this.progress, today);
-    const dailyLine = this.progress.dailyDone[today] !== undefined ? `Daily harbour done today${streak > 1 ? ` · ${streak} day streak` : ""}` : streak > 0 ? `Daily harbour: ${streak} day streak to keep` : "Daily harbour: a new set of orders every day";
-    this.showOverlay("Merge Dock", `Ships sail on the tide, ready or not.\nMerge crates fast. Don't let the dock fill.\n\nDay ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}${this.rush ? "  ·  RUSH x" + RUSH_COIN_MULT : ""}\n${dailyLine}`);
+    const dailyLine = this.progress.dailyDone[today] !== undefined ? `Daily Harbour done today${streak > 1 ? ` · ${streak} day streak` : ""}` : streak > 0 ? `Daily Harbour: ${streak} day streak to keep` : "Daily Harbour: today's orders, 1.5x coins";
+    this.showOverlay("Merge Dock", `Ships sail on the tide, ready or not.\nMerge crates fast. Don't let the dock fill.\n\nCampaign: day ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}${this.rush ? "  ·  RUSH x" + RUSH_COIN_MULT : ""}\n${dailyLine}`);
     // Title layout (#235): the card sits on the dock side so the harbour, the ship with its order sign and the tide bar
     // stay in view on the left, and the screen is not dimmed. Card x 540 to 1240, y 88 to 696 (below the sun, inside the 24 unit edge), centre 890.
     const cx = 890;
@@ -420,16 +420,17 @@ export class PlayScene extends Scene {
     this.overlayTitle.position.set(cx, 140);
     this.overlayBody.x = cx;
     this.overlayBody.y = 288;
-    this.setButton(this.primary, this.sdkReady ? "Play" : "Loading…", cx, 442, false, "primary");
+    this.setButton(this.primary, this.sdkReady ? `Play day ${this.dayIndex + 1}` : "Loading…", cx, 442, false, "primary");
     this.secondary.root.visible = false;
+    this.setButton(this.prevDay, "‹", cx - 250, 442, false, "secondary");
+    this.setButton(this.nextDay, "›", cx + 250, 442, false, "secondary");
+    // After setButton, which makes a button visible: arrows show only where there is a day to go to.
     this.prevDay.root.visible = this.dayIndex > 0;
     this.nextDay.root.visible = this.dayIndex < this.progress.unlocked;
-    this.setButton(this.prevDay, "<", cx - 250, 442, false, "secondary");
-    this.setButton(this.nextDay, ">", cx + 250, 442, false, "secondary");
     // Row 1: Daily and Upgrades. Row 2 (only on a cleared day): Rush.
     const cleared = dayCleared(this.progress, day.id);
     const afford = anyAffordable(this.progress);
-    this.setButton(this.dailyButton, "Daily", cx - 170, 542, false, "secondary");
+    this.setButton(this.dailyButton, "Daily Harbour", cx - 170, 542, false, "secondary");
     this.setButton(this.upgradesButton, afford ? "Upgrades!" : "Upgrades", cx + 170, 542, false, afford ? "primary" : "secondary");
     if (cleared) this.setButton(this.rushButton, this.rush ? "Rush: ON" : "Rush: off", cx, 644, false, this.rush ? "primary" : "secondary");
     else this.rushButton.root.visible = false;

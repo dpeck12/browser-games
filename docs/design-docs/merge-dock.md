@@ -187,7 +187,7 @@ Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`); the upgrade sho
 
 Design brief (`scripts/design/briefs.mjs`): setting sea, mood cosy, mode light, energy medium, action hue shifted by -15.
 
-Palette from `src/theme.ts`: background #c0eefa, surface #acdae6, text and ink #04191e, primary #a83634, accent #05635b, positive #03791f, danger #d33a3c. Fonts Baloo 2 (display) and Nunito. Shapes: radius 24, no outline. Two harbours: Fishers' Quay (days 1 to 5, sunny) and Tea Wharf (days 6 to 10, evening palette), with fish crates in warm tones and tea crates in green and purple.
+Palette from `src/theme.ts`: background #c0eefa, surface #acdae6, text and ink #04191e, primary #a83634, accent #05635b, positive #03791f, danger #d33a3c. Fonts Barlow Semi Condensed (display) and Barlow. Shapes: radius 24, no outline. Two harbours: Fishers' Quay (days 1 to 5, sunny) and Tea Wharf (days 6 to 10, evening palette), with fish crates in warm tones and tea crates in green and purple.
 
 How it serves the mechanic: the sunny, low-contrast water keeps the dock grid and the ship sign the only high-contrast shapes, so the two things to read are the two things that stand out; tier is carried by crate shape so a merged crate looks different from two crates; the cosy mood is deliberately set against the tide timer, which supplies the pressure.
 
