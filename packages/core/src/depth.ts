@@ -1,5 +1,5 @@
 import { FillGradient, type Graphics } from "pixi.js";
-import { darken, mix, objectRadius, outlineColour, type GameTheme } from "./theme-helpers";
+import { darken, lightColour, mix, objectRadius, outlineColour, type GameTheme } from "./theme-helpers";
 import { depthOf } from "./tokens";
 
 /**
@@ -29,7 +29,7 @@ export function verticalGradient(top: string, bottom: string): FillGradient {
 export function moodGradient(theme: GameTheme, colour: string): FillGradient | string {
   if (typeof document === "undefined") return colour;
   const k = depthOf(theme).gradient;
-  return verticalGradient(mix(colour, theme.colors.text, k * 0.25), colour);
+  return verticalGradient(mix(colour, lightColour(theme), k * 0.25), colour);
 }
 
 /** Light strip along the top of a rounded rect. Does nothing in moods with no highlight. */
@@ -38,7 +38,7 @@ export function drawHighlight(g: Graphics, theme: GameTheme, x: number, y: numbe
   if (d.alpha <= 0 || d.height <= 0) return g;
   const hh = Math.max(2, h * d.height);
   const inset = Math.min(radius * 0.5, w / 4);
-  g.roundRect(x + inset, y + 2, w - inset * 2, hh, Math.min(radius, hh / 2)).fill({ color: theme.colors.text, alpha: d.alpha });
+  g.roundRect(x + inset, y + 2, w - inset * 2, hh, Math.min(radius, hh / 2)).fill({ color: lightColour(theme), alpha: d.alpha });
   return g;
 }
 
@@ -119,7 +119,7 @@ export function drawLitCircle(g: Graphics, theme: GameTheme, cx: number, cy: num
   drawGlow(g, theme, cx, cy, radius, fill);
   g.circle(cx, cy, radius).fill(fill);
   const hl = depthOf(theme).highlight;
-  if (hl.alpha > 0) g.circle(cx - radius * 0.3, cy - radius * 0.35, radius * 0.35).fill({ color: theme.colors.text, alpha: hl.alpha * 1.5 });
+  if (hl.alpha > 0) g.circle(cx - radius * 0.3, cy - radius * 0.35, radius * 0.35).fill({ color: lightColour(theme), alpha: hl.alpha * 1.5 });
   const width = theme.shape.outline * (radius * 2 > 60 ? 1 : 0.6);
   if (width > 0) g.circle(cx, cy, radius).stroke({ color: outlineColour(theme, fill), width });
   return g;

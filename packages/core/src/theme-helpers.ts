@@ -126,6 +126,14 @@ export function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
+/**
+ * The colour that lights things on this theme: the text colour on a dark theme (light on dark), white on a light theme
+ * (where the text colour is dark and would darken a highlight instead). Use it for highlights, foam, glints and sky lift.
+ */
+export function lightColour(theme: GameTheme): string {
+  return theme.mode === "dark" ? theme.colors.text : "#ffffff";
+}
+
 /** A material colour by name. Throws if the theme has no such material, so a typo fails loudly instead of drawing "undefined". */
 export function materialOf(theme: GameTheme, name: string): string {
   const c = theme.materials[name];

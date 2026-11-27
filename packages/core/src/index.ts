@@ -22,6 +22,7 @@ export {
   objectRadius,
   themeCase,
   mix,
+  lightColour,
   withAlpha,
   materialOf,
   outlineColour,

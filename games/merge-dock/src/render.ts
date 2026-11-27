@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from "pixi.js";
-import { darken, displayStyle, objectRadius } from "@bg/core";
+import { darken, displayStyle, drawGlow, drawShadow, drawVignette, lightColour, mix, moodGradient, objectRadius, verticalGradient } from "@bg/core";
 import type { Cue } from "./sound";
 import { theme } from "./theme";
 import { SLOT_COUNT, TUNING, emptySlots, lineOf, tierOf, type DayState, type DockEvent } from "./sim/dock";
@@ -352,17 +352,28 @@ export class DockView {
   private drawBackground(): void {
     const g = this.bg;
     const pal = HARBOURS[this.harbour]!;
-    g.rect(0, 0, 1280, 720).fill(pal.sky);
+    // Depth (#234): the sky and the sea are gradients (lighter at the horizon), the dock throws a soft shadow on the
+    // water with a line of foam where they meet, the planks have a lit top edge, and the sun glows. All plain shapes
+    // drawn once here, so the per-frame cost is unchanged.
+    g.rect(0, 0, 1280, 720).fill(moodGradient(theme, pal.sky));
     // Sea on the left, dock planks on the right.
-    g.rect(0, 120, 520, 600).fill(pal.seaTop);
-    g.rect(0, 420, 520, 300).fill({ color: pal.seaBottom, alpha: 0.6 });
+    g.rect(0, 120, 520, 600).fill(verticalGradient(mix(pal.seaTop, lightColour(theme), 0.18), pal.seaTop));
+    g.rect(0, 420, 520, 300).fill(verticalGradient(mix(pal.seaBottom, pal.seaTop, 0.4), pal.seaBottom));
+    g.rect(0, 120, 520, 6).fill({ color: lightColour(theme), alpha: 0.35 });
     g.rect(520, 100, 760, 620).fill(pal.plank);
     for (let y = 100; y < 720; y += 34) g.rect(520, y, 760, 3).fill(pal.plankDark);
     for (let x = 520; x < 1280; x += 190) g.rect(x, 100, 3, 620).fill({ color: pal.plankDark, alpha: 0.5 });
+    // Shadow of the dock on the water, then foam along the edge, then the lit top edge of the planks.
+    for (let i = 4; i >= 1; i--) g.rect(520 - i * 12, 120, i * 12, 600).fill({ color: "#000000", alpha: 0.05 });
+    g.rect(508, 120, 12, 600).fill({ color: lightColour(theme), alpha: 0.22 });
+    g.rect(520, 100, 760, 8).fill({ color: lightColour(theme), alpha: 0.28 });
+    g.rect(520, 108, 760, 4).fill({ color: pal.plankDark, alpha: 0.4 });
     // Bollards on the dock edge.
-    for (const y of [180, 420, 660]) g.circle(520, y, 16).fill(theme.colors.ink).circle(520, y, 10).fill(theme.materials.metal!);
-    // Sun.
-    g.circle(700, 52, 30).fill(pal.sun);
+    for (const y of [180, 420, 660]) g.circle(520, y, 16).fill(theme.colors.ink).circle(520, y, 10).fill(theme.materials.metal!).circle(516, y - 4, 4).fill({ color: lightColour(theme), alpha: 0.5 });
+    // Sun, with a glow.
+    drawGlow(g, theme, 820, 52, 30, pal.sun);
+    g.circle(820, 52, 30).fill(pal.sun).circle(812, 44, 10).fill({ color: lightColour(theme), alpha: 0.3 });
+    drawVignette(g, theme, 1280, 720);
   }
 
   private drawWaves(g: Graphics, time: number): void {
@@ -400,6 +411,9 @@ export class DockView {
         continue;
       }
       g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).fill({ color: COLORS.slot, alpha: 0.7 });
+      // Sunk into the planks: a darker inner top edge and a light lower lip.
+      g.roundRect(c.x - SLOT / 2 + 6, c.y - SLOT / 2 + 4, SLOT - 12, 12, 6).fill({ color: "#000000", alpha: 0.16 });
+      g.roundRect(c.x - SLOT / 2 + 10, c.y + SLOT / 2 - 8, SLOT - 20, 4, 2).fill({ color: lightColour(theme), alpha: 0.14 });
     }
     // Crate chute: shows when the next crate lands.
     const p = 1 - s.arrivalTimer / s.day.arrivalInterval;
@@ -414,10 +428,14 @@ export class DockView {
   private drawShip(g: Graphics, x: number, time: number, s: DayState | null, happy: boolean): void {
     const bob = Math.sin(time * 1.8) * 5;
     const y = SHIP_Y + bob;
+    // Shadow and foam on the water under the hull (depth, #234).
+    g.ellipse(x - 5, y + 62, 205, 16).fill({ color: "#000000", alpha: 0.16 });
+    g.ellipse(x - 5, y + 54, 190, 8).fill({ color: lightColour(theme), alpha: 0.35 });
     // Hull, deck, cabin, mast.
     g.poly([x - 190, y - 40, x + 190, y - 40, x + 150, y + 50, x - 160, y + 50]).fill(COLORS.hull);
     g.rect(x - 190, y - 48, 380, 12).fill(COLORS.deck);
     g.rect(x - 160, y + 20, 310, 10).fill(COLORS.hullDark);
+    g.poly([x - 186, y - 36, x + 186, y - 36, x + 178, y - 20, x - 180, y - 20]).fill({ color: lightColour(theme), alpha: 0.18 });
     g.roundRect(x + 60, y - 120, 100, 72, 8).fill(theme.colors.bg);
     for (let i = 0; i < 3; i++) g.circle(x + 82 + i * 28, y - 90, 8).fill(theme.materials.water!);
     g.rect(x - 70, y - 260, 10, 212).fill(COLORS.mast);
@@ -426,7 +444,9 @@ export class DockView {
     const sy = SIGN_Y + bob;
     const lines = s?.ship?.order.lines ?? this.sailing?.lines ?? [];
     const signW = Math.max(220, lines.length * 130 + 30);
+    drawShadow(g, theme, sx - signW / 2, sy - 70, signW, 140, theme.shape.panel);
     g.roundRect(sx - signW / 2, sy - 70, signW, 140, theme.shape.panel).fill(COLORS.sign);
+    g.roundRect(sx - signW / 2 + 12, sy - 66, signW - 24, 10, 5).fill({ color: lightColour(theme), alpha: 0.35 });
     if (s?.ship) {
       lines.forEach((l, i) => {
         const cx = sx - ((lines.length - 1) * 130) / 2 + i * 130;
@@ -515,6 +535,8 @@ export function drawCrate(g: Graphics, code: number, x: number, y: number, size:
       break;
     }
   }
+  // A soft highlight on the lit side of the body (depth, #234).
+  g.ellipse(x - h * 0.4, y - h * 0.3, h * 0.3, h * 0.1).fill({ color: lightColour(theme), alpha: 0.3 * alpha });
   // Tea crates carry a leaf, so the two cargo lines read without colour.
   if (tea) {
     g.ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).fill({ color: theme.colors.onPrimary, alpha: 0.95 * alpha }).ellipse(x + h * 0.55, y - h * 0.62, h * 0.3, h * 0.14).stroke({ color: look.dark, width: 2, alpha });
