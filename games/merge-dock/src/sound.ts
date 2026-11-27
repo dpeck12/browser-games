@@ -59,7 +59,6 @@ export class DockSound {
   private music: { stop(fadeOut?: number): void } | null = null;
   /** The music file is fetched once, the first time a day is played. */
   private musicRequested = false;
-  private musicRequested = false;
 
   constructor(private readonly audio: GameAudio) {}
 
@@ -97,10 +96,6 @@ export class DockSound {
         this.music = null;
       }
       return;
-    }
-    if (!this.musicRequested) {
-      this.musicRequested = true;
-      void this.audio.loadSample("music", SAMPLE_FILES.music);
     }
     if (!this.musicRequested) {
       this.musicRequested = true;
