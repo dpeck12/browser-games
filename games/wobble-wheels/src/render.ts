@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { outlineColour } from "@bg/core/theme-helpers";
 import { heightAt, type Level } from "./levels";
 import type { WobbleSim } from "./sim";
 import { theme } from "./theme";
@@ -113,24 +115,49 @@ export class Renderer {
     this.camera.updateProjectionMatrix();
   }
 
+  /**
+   * The buggy follows docs/art-rules.md: at most three fills (body = primary, cabin = accent, wheels = ink) plus an
+   * outline, rounded by the theme's object rounding, with one detail per part (a window, a hub cap). The outline is an
+   * inverted hull: a slightly larger copy drawn on its back faces in the outline colour, which gives a cartoon edge
+   * that stays visible on a phone where a 0.35 m wheel is about 20 px across.
+   */
   private buildBuggy(): void {
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(2.0, 0.6, 1.2),
-      new THREE.MeshStandardMaterial({ color: theme.colors.primary, roughness: 0.5 }),
-    );
-    const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(1.0, 0.5, 1.0),
-      new THREE.MeshStandardMaterial({ color: theme.colors.accent, roughness: 0.4 }),
-    );
+    const round = Math.max(0.05, theme.shape.object * 0.6);
+    const edge = outlineColour(theme, theme.colors.primary);
+    const outlined = (geo: THREE.BufferGeometry, fill: string, outline: string, grow: number): THREE.Group => {
+      const g = new THREE.Group();
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: fill, roughness: 0.5 }));
+      g.add(mesh);
+      if (theme.shape.outline > 0) {
+        const hull = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: outline, side: THREE.BackSide }));
+        hull.scale.setScalar(grow);
+        g.add(hull);
+      }
+      return g;
+    };
+    const body = outlined(new RoundedBoxGeometry(2.0, 0.6, 1.2, 3, round), theme.colors.primary, edge, 1.06);
+    const cabin = outlined(new RoundedBoxGeometry(1.0, 0.5, 1.0, 3, round), theme.colors.accent, outlineColour(theme, theme.colors.accent), 1.08);
     cabin.position.set(-0.2, 0.5, 0);
+    // The one detail on the cabin: a window on each side, in the ink colour, so the buggy reads as a vehicle with someone in it.
+    const windowMat = new THREE.MeshBasicMaterial({ color: theme.colors.ink });
+    for (const z of [0.51, -0.51]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.26, 0.04), windowMat);
+      w.position.set(0, 0.04, z);
+      cabin.add(w);
+    }
     this.buggy.add(body, cabin);
 
     // Wheels sit at the four mount points used by the physics vehicle.
     const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.25, 16);
     wheelGeo.rotateX(Math.PI / 2); // axle along z, as in the physics
     const wheelMat = new THREE.MeshStandardMaterial({ color: theme.colors.ink, roughness: 0.8 });
+    const hubGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.27, 12);
+    hubGeo.rotateX(Math.PI / 2);
+    const hubMat = new THREE.MeshStandardMaterial({ color: theme.colors.accent, roughness: 0.4 });
     for (let i = 0; i < 4; i++) {
       const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+      // A hub cap in the accent colour makes the spin visible (a plain dark disc shows no rotation) and lifts the wheel off a dark edge.
+      wheel.add(new THREE.Mesh(hubGeo, hubMat));
       // Wheels move in world space (sync sets their position), so they sit outside the buggy group.
       this.scene.add(wheel);
       this.wheels.push(wheel);

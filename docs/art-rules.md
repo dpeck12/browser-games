@@ -28,7 +28,7 @@ Everything is drawn from shapes in code (Pixi `Graphics`, or CSS for Wobble Whee
 
 ## Scenery
 
-1. **Three layers, no more.** Far: the background colour, plus at most one band of `mix(bg, surface, 0.5)`. Middle: `surface`. Near: the game's materials. Each layer is one flat colour per shape; no gradients except a plain sky.
+1. **Three layers, no more.** Far: the background colour, plus at most one band of `mix(bg, surface, 0.5)` (on a dark theme `mix(bg, surface, 0.6)` lifted 5% toward `text`: the plain mix is invisible on subtle palettes). Middle: `surface` (dark themes: lifted 9% toward `text`). Near: the game's materials. `Backdrop` in `@bg/core` generates all three. Each layer is one flat colour per shape; no gradients except a plain sky.
 2. **Repetition builds scenery, not detail.** A roofline, a row of trees or a wave is one shape repeated with seeded variation (`Rng`, so the picture is the same every run). Vary height and spacing by up to 30%; do not vary colour.
 3. **Roofs** (the Moonlit Fang failure): a gable is a triangle with height 0.45 to 0.6 of its width, overhanging the wall by 8% on each side, and a chimney or window is a plain rectangle in `surface` darkened 20%. Draw the wall first, then the roof, then the one detail. Three buildings of different widths beat one building with ten details.
 3. Scenery is **darker and lower in contrast than anything the player touches** (mix 30 to 50% toward `bg`), so it never competes with play objects.
@@ -67,6 +67,6 @@ An agent does not hand art back until every box is ticked, with the evidence nam
 - [ ] Scenery darker and quieter than play objects.
 - [ ] The layout test still passes for the game on four devices (`npx playwright test e2e/layout.spec.ts --grep <game>`).
 
-## Not decided yet
+## What applying the rules found (27 Nov 2026)
 
-These rules have not been applied to the existing games. A pass over Moonlit Fang's roofs and Wobble Wheels' buggy against them would be the first test of whether the rules are right.
+Applied to Moonlit Fang first (`Backdrop` ruins scenery, lit bats, moons and fang). Findings: the far and middle colour rule was too faint on dark themes (fixed above); scenery has to rise above the play objects' top edge to be seen at all; the play columns themselves are the weakest shape. Wobble Wheels' buggy is not yet done. See design-system.md section 8.

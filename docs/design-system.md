@@ -268,3 +268,22 @@ All 16 games were restyled onto the system: each has a brief in [scripts/design/
 Blast Chain (neon, playful, dark, high, action shift 60), Block Spin (workshop, calm, dark, medium, action shift 15), Hold Still (swamp, tense, dark, high, action shift 15) and Tidal Merge (ice, heroic, dark, medium, action shift -120) have briefs, generated themes and fonts, and use theme colours, themed buttons and the type scale. Scrapyard Climb (folder `stunt-builder`) now has its real title and a workshop setting.
 
 Art rules for characters and scenery, the agent design brief and the review checklist: [art-rules.md](art-rules.md).
+
+## 8. Shared helpers in `@bg/core` (#216, #218, #220, #222, #223, #224)
+
+Added 27 Nov 2026. The look of a game was colours, fonts and shapes; this section adds what was missing to make it look *made*: depth, scenery, motion, HUD pieces, layout and a visual gate. Each is chosen from the game's **mood** (`moodOf(theme)`, worked out from the theme's display font, so no theme needed regenerating) and takes colours only from the theme. Pixi-free tokens import from `@bg/core/tokens`.
+
+| Area | API | What it does |
+|---|---|---|
+| Depth (#216) | `depthOf`, `drawLitRect`, `drawLitCircle`, `drawGlow`, `drawHighlight`, `drawShadow`, `drawVignette`, `moodGradient` | Per mood: eerie = rim glow, strong vignette, no shadow; playful = top highlight and hard shadow; calm = soft stacked shadow and a sky gradient. Plain shapes with alpha, **no filters, no blur**; the worst case is 8 extra shapes per object (`depthShapeCost`, tested). Gradients need a canvas, so with no DOM (tests) they fall back to the flat colour |
+| Backdrops (#218) | `new Backdrop(theme, setting, seed, { only, horizon, w })`, pixi-free `backdropLayers` | Seeded scenery for all 14 settings in three layers (far, middle, near) with parallax `scroll(x)`: skylines, gabled towns, waves, trees, dunes, peaks, hills, clouds, stars, moon. Same seed gives the same picture. The roof rule from art-rules.md (gable height 0.45 to 0.6 of width, 8% overhang) is a unit test |
+| Motion (#220) | `motionOf`, `pressTween`, `scorePop`, `enterTween`, `squashScale`, `ScreenTransition`, `materialBurst` | Per-mood easing, durations (fast, base, slow), squash, press scale and pop size. Transitions: fade, slide, wipe, iris (mood picks one). `materialBurst` has recipes for wood, water, stone, metal, fire, slime, glow and gold, coloured from the theme |
+| HUD and icons (#222) | `ScorePill`, `Lives`, `ProgressBar`, `Toast`, `drawIcon` (13 icons) | Themed components 64 units tall (fits the 88 high HUD band). Icons are a few polygons and circles in one colour |
+| Layout (#223) | `SPACE`, `SAFE`, `titleLayout`, `playLayout`, `endLayout` | Spacing scale 8 / 16 / 24 / 32 / 48 / 64 / 96. Safe zones: 24 edge margin, HUD band, pause button, thumb corners. Templates return rectangles; tests check they stay in the field, buttons are 88 tall and nothing overlaps |
+| Visual gate (#224) | [visual-quality-rubric.md](visual-quality-rubric.md), `scripts/design/critique-shots.mjs` | Scores hierarchy, depth, cohesion and thumbnail read from title, play and end screenshots at three sizes. Pass is 8 of 12 with no 0 |
+
+**What a first application taught (Moonlit Fang, #225):**
+- Scenery colours from the art rule "far = mix(bg, surface, 0.5)" were **invisible** on a dark theme whose surface is barely lighter than its background (Moonlit Fang: `#210314` vs `#331224`). The backdrop generator now lifts the far and middle bands toward the text colour by 5% and 9% on dark themes. Rule changed in art-rules.md.
+- A backdrop's skyline must stand **above** the play objects' top edge, or the play columns hide it; the `horizon` option places it.
+- The first screenshot script scored a title screen three times because it could not press Play (button boxes include the origin; the script now clicks the label text, as `tour.mjs` does). A gate that silently scores the wrong screen is worse than none, so the script reports whether it reached the end screen.
+- **Stale build trap:** `e2e/serve.mjs` serves `games/<folder>/dist-display` in preference to `dist`. Three capture rounds on Moonlit Fang showed the *old* game because `dist-display` was from earlier in the day, and the script reported success. `critique-shots.mjs` now rebuilds `dist-display` itself. Any ad hoc screenshot run must do the same.

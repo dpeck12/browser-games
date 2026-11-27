@@ -59,7 +59,7 @@ Fail any one and you stop. These are the things portals reject outright.
 
 **C. Feel and polish**
 11. Juice: hit feedback, particles, screen shake, sound on every action
-12. Visual cohesion: one style, no compression artefacts, bright, readable UI (how to get there: [design-system.md](design-system.md), [art-rules.md](art-rules.md), [new-game-checklist.md](new-game-checklist.md))
+12. Visual quality: scored 0 to 3 on hierarchy, depth, cohesion and thumbnail read, pass at 8 of 12 with no 0, from screenshots at three sizes ([visual-quality-rubric.md](visual-quality-rubric.md); how to get there: [design-system.md](design-system.md), [art-rules.md](art-rules.md), [new-game-checklist.md](new-game-checklist.md))
 13. Audio: consistent levels, music and SFX toggles, not too loud
 14. Frame rate steady at 60 Hz and at 144 Hz (physics identical)
 15. Big tap targets, nothing hidden by safe areas

@@ -1,4 +1,4 @@
-import { Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Backdrop, Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawGlow, drawLitCircle, drawPanel, hashSeed, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { approach, fangScale, FloatTexts } from "./sim/fx";
@@ -24,6 +24,8 @@ const C = theme.colors;
 // Roofs are the stone entity, darkened so they sit behind the actors; the edge keeps the full stone colour.
 const ROOF = darken(theme.entities[0], 0.62);
 const ROOF_EDGE = darken(theme.entities[0], 0.3);
+/** A lit window: the house colour darkened, so it reads as a hole, not as a light. */
+const WINDOW = darken(ROOF, 0.45);
 const BAT = C.danger;
 const MOON = C.accent;
 const FANG = C.primary;
@@ -55,6 +57,8 @@ export class PlayScene extends Scene {
   private fangVy = 0;
   private squash = 0;
   private airborne = false;
+  /** Seeded ruins scenery behind the field: far hills and moon, middle gabled roofline (far and middle only, so the roofs the fang runs on stay the loudest shapes). */
+  private readonly backdrop = new Backdrop(theme, "ruins", hashSeed("moonlit-fang"), { w: 1680, horizon: 250, only: ["far", "mid"] });
   private readonly world = new Graphics();
   private readonly hud = new Container();
   private readonly overlay = new Container();
@@ -95,7 +99,7 @@ export class PlayScene extends Scene {
     this.buildHud();
     this.field.addChild(this.world, this.particles.root);
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.field, this.hud, this.overlay, this.teach.root, this.mute.root);
+    this.root.addChild(this.backdrop.root, this.field, this.hud, this.overlay, this.teach.root, this.mute.root);
     this.layout();
   }
 
@@ -427,10 +431,10 @@ export class PlayScene extends Scene {
           g.roundRect(x + 2, LANE_Y[lane]!, COL_W - 4, 360, objectRadius(theme, COL_W - 4, 360)).fill(ROOF).stroke({ color: ROOF_EDGE, width: 3 });
         }
         if (col.bat[lane]) {
-          g.circle(x + COL_W / 2, LANE_Y[lane]! - 34, 16).fill(BAT).stroke({ color: C.ink, width: theme.shape.outline });
+          drawLitCircle(g, theme, x + COL_W / 2, LANE_Y[lane]! - 34, 16, BAT);
         }
       }
-      if (col.moon >= 0) g.circle(x + COL_W / 2, LANE_Y[col.moon]! - 70, 11).fill(MOON).stroke({ color: C.ink, width: theme.shape.outline });
+      if (col.moon >= 0) drawLitCircle(g, theme, x + COL_W / 2, LANE_Y[col.moon]! - 70, 11, MOON);
     }
     // The fang: a small round body on the current roof.
     // After a lost run the fang is replaced by the burst.

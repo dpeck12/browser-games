@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./theme-helpers": "./src/theme-helpers.ts",
+    "./tokens": "./src/tokens.ts",
     "./audio": "./src/audio-entry.ts"
   },
   "dependencies": {
