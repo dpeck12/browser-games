@@ -298,7 +298,7 @@ This is an as-built doc written on 2026-11-27 from commit e9c712f.
 
 | Risk or question | Test that would answer it |
 |---|---|
-| Coin farming: every win on a cleared day banks coins again with no cap, so upgrades can be bought by repeating day 1 | Count coins per minute on day 1 versus later days; add a cap or diminishing return if needed |
+| Coin farming: every win on a cleared day banks coins again with no cap, so upgrades can be bought by repeating day 1 | Measured 27 Nov 2026 (`src/economy.test.ts`, 1.4 s bot, 5 seeds): day 1 pays 232 coins/min, days 6 to 10 pay 83 to 129. Day 1 is the best farm, and repeating it pays for all 3740 coins of upgrades in about 34 plays (16 min). Decide: cap replays or pay more per minute on later days |
 | No discard and no split: unwanted high crates clog the dock and can only be delivered to a later ship; dock-full is instant | Playtest watching for dock-full losses; bot that over-merges |
 | The dock-full threat is nominal for sensible play (never above 4 slots on normal days); only Rush adds pressure | Compare Rush and normal days with real players |
 | Bundle probably over the 918 KB budget because of the 1.1 MB music file | `npm run perf:bundle -- --fail`; re-run the load test |
