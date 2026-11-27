@@ -1,4 +1,4 @@
-import { Button as CoreButton, EndPanel, FixedStep, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, itchLinks, openLink, type ButtonKind, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button as CoreButton, EndPanel, FixedStep, Rng, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, itchLinks, openLink, type AutoplayStep, type ButtonKind, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { deliverableSlot, shouldTeachDelivery } from "./teach-plan";
@@ -13,6 +13,7 @@ import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
 import { DockView, SHIP_ZONE, inShipZone, slotAt, slotCenter } from "./render";
 import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
 import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
+import type { Policy } from "./sim/bots";
 import type { DayConfig } from "./sim/types";
 
 /**
@@ -194,6 +195,24 @@ export class PlayScene extends Scene {
     this.sdkReady = true;
     if (this.mode === "title") this.showTitle();
   }
+
+  /** Autoplay test hook: the sensible-player bot's next drag, in design pixels (see Scene.autoplayStep). */
+  override autoplayStep(): AutoplayStep | null {
+    if (this.mode !== "playing" || this.state.status !== "playing") return null;
+    const a = this.autoplayPolicy?.(this.state, this.botRng);
+    if (!a) return null;
+    if (a.kind === "merge") {
+      const from = slotCenter(a.from);
+      const to = slotCenter(a.to);
+      return { x: from.x, y: from.y, toX: to.x, toY: to.y, hold: 60 };
+    }
+    const from = slotCenter(a.slot);
+    return { x: from.x, y: from.y, toX: SHIP_ZONE.x + SHIP_ZONE.w / 2, toY: SHIP_ZONE.y + SHIP_ZONE.h / 2, hold: 60 };
+  }
+
+  private readonly botRng = new Rng(1);
+  /** Set by main.ts in non-portal builds only, so the bot is not in a portal bundle. */
+  autoplayPolicy: Policy | null = null;
 
   override tapTargets(): TapTarget[] {
     const out: TapTarget[] = [];

@@ -1,5 +1,5 @@
 export { Game, type GameOptions } from "./game";
-export { Scene, SceneManager, type TapTarget } from "./scene";
+export { Scene, SceneManager, type AutoplayStep, type TapTarget } from "./scene";
 export { PlaceholderScene, type PlaceholderInfo } from "./placeholder";
 export { Input } from "./input";
 export { FixedStep } from "./loop";

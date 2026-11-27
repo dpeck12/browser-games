@@ -10,6 +10,16 @@ export interface TapTarget {
   label?: string;
 }
 
+/** One bot press in design pixels: a tap at (x, y), or a drag from there to (toX, toY). See Scene.autoplayStep. */
+export interface AutoplayStep {
+  x: number;
+  y: number;
+  toX?: number;
+  toY?: number;
+  /** Milliseconds to hold before letting go. */
+  hold?: number;
+}
+
 /**
  * A screen in the game: title, level select, gameplay, results.
  * Subclasses add display objects to `this.root`.
@@ -27,6 +37,14 @@ export abstract class Scene {
    */
   tapTargets(): TapTarget[] {
     return [];
+  }
+
+  /**
+   * Optional bot hook for the autoplay test (e2e/autoplay.spec.ts): the next press a bot would make, in design pixels,
+   * or null when nothing is needed. Only the test hook calls it. A game with a sim bot implements it by asking the bot.
+   */
+  autoplayStep(): AutoplayStep | null {
+    return null;
   }
 
   /** Called when the scene becomes active. */

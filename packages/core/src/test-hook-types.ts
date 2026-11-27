@@ -63,10 +63,10 @@ export interface BgApi {
   frames?: number;
   /**
    * Optional bot contract (issue #202). A game that has a sim bot can implement `step()` to return where to press next, in
-   * page CSS pixels, or `null` when nothing is needed now. e2e/autoplay.spec.ts uses it when present and falls back to the
+   * page CSS pixels (a tap, or a drag to toX, toY), or `null` when nothing is needed now. e2e/autoplay.spec.ts uses it when present and falls back to the
    * generic monkey bot otherwise.
    */
-  autoplay?: { step(): { x: number; y: number; hold?: number } | null };
+  autoplay?: { step(): { x: number; y: number; toX?: number; toY?: number; hold?: number } | null };
   /** Stops the render loop so the current frame stays on screen (stable screenshots). */
   freeze(): void;
   /** Resumes the render loop after `freeze()`. */

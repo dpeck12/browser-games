@@ -51,6 +51,17 @@ export function installTestHook(game: Game): void {
 
   window.__bg = {
     gameId: game.id,
+    autoplay: {
+      step() {
+        const st = game.scenes.active?.autoplayStep();
+        if (!st) return null;
+        const k = game.stage.scale.x || 1;
+        const at = (x: number, y: number) => toPage({ x: game.stage.position.x + x * k, y: game.stage.position.y + y * k, width: 0, height: 0 });
+        const from = at(st.x, st.y);
+        const to = st.toX !== undefined && st.toY !== undefined ? at(st.toX, st.toY) : null;
+        return { x: from.x, y: from.y, toX: to?.x, toY: to?.y, hold: st.hold };
+      },
+    },
     get frames() {
       return frames;
     },

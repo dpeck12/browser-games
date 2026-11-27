@@ -13,14 +13,14 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
  *  2. The generic monkey bot (bot.ts): random taps, drags and keys inside the play area.
  *
  * Per game it asserts: Play is reachable, the screen changes after input, no console or page errors, the render loop
- * runs, and (for games in AUTOPLAY_MUST_END, a comma list or "*") an end screen is reached within AUTOPLAY_SECONDS and
+ * runs, and (for games in AUTOPLAY_MUST_END, a comma list or "*"; default merge-dock, the only game with a wired bot) an end screen is reached within AUTOPLAY_SECONDS and
  * retry starts a new run. Other games are endless or need skilled input; they only have to stay alive and show change.
  *
  * Needs a build with the hook: npm run build:display.
  */
 const SECONDS = Number(process.env.AUTOPLAY_SECONDS ?? 90);
 
-const MUST_END = new Set<string>((process.env.AUTOPLAY_MUST_END ?? "").split(",").filter(Boolean));
+const MUST_END = new Set<string>((process.env.AUTOPLAY_MUST_END ?? "merge-dock").split(",").filter(Boolean));
 
 const device = selectDevices(process.env.AUTOPLAY_DEVICE ?? "iphone-15").find((d) => d.orientation === "landscape")!;
 const games = discoverGames();
@@ -34,7 +34,7 @@ if (games.length === 0) {
 for (const game of games) {
   const seed = pickSeed(game.folder);
   test(`${game.folder}: bot plays to the end and retries`, async ({ playwright, browserName }) => {
-    test.setTimeout((SECONDS + 90) * 1000);
+    test.setTimeout((SECONDS + 180) * 1000);
     const { close, page, errors } = await openGame(playwright[browserName], game.folder, device);
     const rand = rng(seed);
     const log: string[] = [];
@@ -87,6 +87,7 @@ for (const game of games) {
         if (step) {
           await page.mouse.move(step.x, step.y);
           await page.mouse.down();
+          if (step.toX !== undefined && step.toY !== undefined) await page.mouse.move(step.toX, step.toY, { steps: 6 });
           await page.waitForTimeout(step.hold ?? 40);
           await page.mouse.up();
         } else {

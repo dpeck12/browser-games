@@ -55,6 +55,8 @@ await portalReady;
 // Must be set before the scene loads progress.
 game.useSaveBackend(portal.saveBackend());
 const scene = new PlayScene(game, portal, audio, startDay);
+// Test builds only (no VITE_PORTAL): the sim bot behind window.__bg.autoplay. Vite drops this from portal bundles.
+if (!import.meta.env.VITE_PORTAL) scene.autoplayPolicy = (await import("./sim/bots")).sensiblePolicy;
 await game.scenes.switchTo(scene);
 portal.loadingFinished();
 scene.markReady();
