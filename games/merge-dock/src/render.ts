@@ -140,6 +140,12 @@ export class DockView {
   /** Order on the ship at the berth, kept so a ship sailing off still shows its sign. */
   private lastLines: { tier: number; count: number; line?: number }[] = [];
 
+  /**
+   * Title screen (#235): when on and no real ship is berthed, a demo ship with an order sign sits at the berth and its tide
+   * bar slowly runs down and refills, so the hook (every ship leaves on the tide) shows before the first tap.
+   */
+  titleDemo = false;
+
   /** Crate being dragged: drawn at the pointer instead of in its slot. */
   drag: { slot: number; x: number; y: number } | null = null;
 
@@ -247,6 +253,16 @@ export class DockView {
     const w = this.world.clear();
     this.drawWaves(w, time);
     if (s.ship) this.lastLines = s.ship.order.lines;
+    if (this.titleDemo && !s.ship && !this.sailing) {
+      const needs = new Array<number>(30).fill(0);
+      needs[2] = 1;
+      needs[3] = 1;
+      // Tide swings between about 20% and 80% (red under 30%), a slow 12 second cycle.
+      const tide = 0.5 + 0.32 * Math.sin(time * 0.52);
+      const order = { lines: [{ tier: 2, count: 2 }, { tier: 3, count: 1 }] };
+      const demo = { ship: { index: 0, order, needs, tide, tideMax: 1 } } as unknown as DayState;
+      this.drawShip(w, SHIP_X, time, demo, true);
+    }
     // The departing ship sails off to the left while the next one comes in.
     if (this.sailing) this.drawShip(w, SHIP_X + this.sailing.offset, time, null, this.sailing.happy);
     if (s.ship) this.drawShip(w, SHIP_X + this.shipOffset, time, s, true);

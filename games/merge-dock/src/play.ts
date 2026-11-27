@@ -323,6 +323,7 @@ export class PlayScene extends Scene {
 
     this.updateTeach(dt);
     this.view.consume(this.state, dropAt);
+    this.view.titleDemo = this.mode === "title";
     this.view.draw(this.state, this.mode === "playing" || this.mode === "dayEnd" ? dt : 0, this.time);
     this.updateHud();
   }
@@ -411,18 +412,26 @@ export class PlayScene extends Scene {
     const streak = liveDailyStreak(this.progress, today);
     const dailyLine = this.progress.dailyDone[today] !== undefined ? `Daily harbour done today${streak > 1 ? ` · ${streak} day streak` : ""}` : streak > 0 ? `Daily harbour: ${streak} day streak to keep` : "Daily harbour: a new set of orders every day";
     this.showOverlay("Merge Dock", `Ships sail on the tide, ready or not.\nMerge crates fast. Don't let the dock fill.\n\nDay ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}${this.rush ? "  ·  RUSH x" + RUSH_COIN_MULT : ""}\n${dailyLine}`);
-    this.overlayBody.y = H * 0.44;
-    this.setButton(this.primary, this.sdkReady ? "Play" : "Loading…", W / 2, H * 0.72, false, "primary");
+    // Title layout (#235): the card sits on the dock side so the harbour, the ship with its order sign and the tide bar
+    // stay in view on the left, and the screen is not dimmed. Card x 540 to 1240, y 88 to 696 (below the sun, inside the 24 unit edge), centre 890.
+    const cx = 890;
+    this.overlayDim.visible = false;
+    drawPanel(this.overlayPanel.clear(), theme, 540, 88, 700, 608);
+    this.overlayTitle.position.set(cx, 140);
+    this.overlayBody.x = cx;
+    this.overlayBody.y = 288;
+    this.setButton(this.primary, this.sdkReady ? "Play" : "Loading…", cx, 442, false, "primary");
     this.secondary.root.visible = false;
     this.prevDay.root.visible = this.dayIndex > 0;
     this.nextDay.root.visible = this.dayIndex < this.progress.unlocked;
-    this.setButton(this.prevDay, "<", W / 2 - 300, H * 0.72, false, "secondary");
-    this.setButton(this.nextDay, ">", W / 2 + 300, H * 0.72, false, "secondary");
-    // Bottom row: Rush (only on a cleared day), Daily, Upgrades.
+    this.setButton(this.prevDay, "<", cx - 250, 442, false, "secondary");
+    this.setButton(this.nextDay, ">", cx + 250, 442, false, "secondary");
+    // Row 1: Daily and Upgrades. Row 2 (only on a cleared day): Rush.
     const cleared = dayCleared(this.progress, day.id);
-    this.setButton(this.dailyButton, "Daily", cleared ? W / 2 : W / 2 - 170, H * 0.87, false, "secondary");
-    this.setButton(this.upgradesButton, anyAffordable(this.progress) ? "Upgrades!" : "Upgrades", cleared ? W / 2 + 320 : W / 2 + 170, H * 0.87, false, anyAffordable(this.progress) ? "primary" : "secondary");
-    if (cleared) this.setButton(this.rushButton, this.rush ? "Rush: ON" : "Rush: off", W / 2 - 320, H * 0.87, false, this.rush ? "primary" : "secondary");
+    const afford = anyAffordable(this.progress);
+    this.setButton(this.dailyButton, "Daily", cx - 170, 542, false, "secondary");
+    this.setButton(this.upgradesButton, afford ? "Upgrades!" : "Upgrades", cx + 170, 542, false, afford ? "primary" : "secondary");
+    if (cleared) this.setButton(this.rushButton, this.rush ? "Rush: ON" : "Rush: off", cx, 644, false, this.rush ? "primary" : "secondary");
     else this.rushButton.root.visible = false;
   }
 
@@ -797,6 +806,9 @@ export class PlayScene extends Scene {
 
   /** `small` is the compact pause panel; `titleColor` defaults to the accent. */
   private showOverlay(title: string, body: string, small = false, titleColor: string = colors.accent): void {
+    this.overlayDim.visible = true;
+    this.overlayTitle.position.set(W / 2, H * 0.2);
+    this.overlayBody.x = W / 2;
     this.overlayTitle.text = title;
     this.overlayTitle.style.fill = titleColor;
     this.overlayBody.text = body;
