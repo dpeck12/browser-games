@@ -1,0 +1,346 @@
+# Merge Dock design doc
+
+- **Folder:** `games/merge-dock` (in-game name Merge Dock, game id `merge-dock`)
+- **Doc type:** as-built (written from the code on 2026-11-27)
+- **Last checked against the code:** 2026-11-27, commit e9c712f
+- **Owner:** Dan Peck
+- **Related:** status log [docs/games/merge-dock.md](../games/merge-dock.md)
+
+> Rules: [design-doc-criteria.md](../design-doc-criteria.md). Numbers over adjectives. Every figure from the code names its file. "Not known yet" is a valid answer if it names the test that would settle it. No real player has played this game yet, so every "sensible player" or "careless player" below is a bot, not a person. Merge Dock is the game picked for goal G3 in [NORTH-STAR.md](../NORTH-STAR.md).
+
+## 0. Concept
+
+- **Hook (one sentence, verb-led):** Drag matching crates together to merge them up a tier and onto the ship waiting at the dock before its tide runs out, without letting the dock fill.
+- **Audience and session:** Casual merge and puzzle players on phone or desktop, landscape (`orientation: "landscape"`, GamePix build `"any"`, `src/main.ts`), letterboxed to 1280 by 720 (no `fit: "expand"`). Played in a portal iframe (Playgama is the current portal, see NORTH-STAR) or on itch.io. Status log numbers for a sensible bot are 30 s to 2.5 min a day over 10 days (24 Nov, before tea and fog were added); what a person's session lasts is not known yet. Playgama's own yardstick is 9:00 average play time per play. The test is a cold playtest with `?playtest=1` (itch and local builds) and the first 100 Playgama plays.
+- **Nearest live games and the difference:** From [hook-check-2026-11-25.md](../research/hook-check-2026-11-25.md) (search snippets only): Merge Haven (merge to complete orders, stars unlock renovation), Piece of Cake: Merge and Bake (match items for customer orders) and Candy Merge. The hook check's verdict is "thin difference": orders alone are not a hook. What is Merge Dock's own is the tide: a ship sails when its timer ends and a full dock loses the day, plus Rush and a daily harbour. Its hook task: pitch and thumbnail around the tide and the ship sailing away, not "merge crates".
+
+## 1. Core loop and mechanics
+
+### 1.1 The 30-second loop
+
+| Step | What the player does | What they see and hear | Time | Reward |
+|---|---|---|---|---|
+| 1. Read the sign | Looks at the berthed ship's order sign (for example 2 fish barrels, 1 cold crate) and the tide bar under it. | Sign with pips that tick off as crates arrive; tide bar that shrinks and turns a warning colour below 30%. Horn when a ship berths. | A day-1 tide is 22 s, later days 30 to 38 s | None |
+| 2. Merge | Drags a crate onto an identical crate: they become one crate a tier up (fish, barrel, cold crate, pallet, container). | Slide, pop and bounce, "Pop!" or "Nice!" text, pop sound pitched up by tier. | A new crate arrives every 1.7 to 2.2 s, so a merge is needed about that often | Progress toward the order |
+| 3. Deliver | Drags a crate the ship asked for onto the ship zone. | Crate flies to the ship, thunk, pip ticks. | One drag | Coins: 1 per tier-1 unit (a tier t crate is 2 to the power t minus 1 units) |
+| 4. Sail | Fills the last line of the order. | Big tick, happy jingle, next ship berths after 2.5 s. | 2.5 s gap (`shipGap`) | Tide bonus: 1 coin per whole second left |
+| 5. Day end | Last ship sails full (win) or a loss triggers. | Panel with coins; on a win a "Double today's coins" offer first, then Next day. | A day is 5 to 8 ships | Coins, best, next day unlocks |
+
+Source: `src/sim/dock.ts` (`TUNING`), `src/days.ts`, `src/render.ts`. Crates arrive at a random empty usable slot; if none is empty the day is lost at once.
+
+### 1.2 Why one loop is fun on its own
+
+Merging to a deadline is a loop without any meta: the sign says what is wanted, the player builds it, and the ship leaves happy. No coins, upgrades or modes are needed for it to make sense, and day 1 has none of them in play (upgrades are off at the start, `NO_UPGRADES`). The only evidence is from bots: a sensible bot (1.0 s and 1.4 s per drag) wins all ten days with tide to spare and careless and never-merge bots lose all ten (`src/days.test.ts`), which shows the days are winnable and not trivial for a random player. Whether a person finds it fun is not known yet; a 2-minute self-play of days 1 to 3 and 5 cold playtests would settle it.
+
+### 1.3 Choices and risk versus reward
+
+- **What to build first.** Orders list several lines (up to 3 from day 6) and a crate can only go to a ship that asks for it. The player decides which tier to build toward and when to merge spare pairs.
+- **Space versus speed.** The dock has 10 usable slots at the start (two corners blocked) and arrivals do not wait. Merging early frees slots; merging a pair that a ship needs later costs nothing but the crate is gone from the lower tier, and nothing can be split or discarded.
+- **Tea versus fish** (days 6 to 10): two cargo lines that merge only with their own kind, so two chains must be built at once.
+- **Fog** (days 7, 9, 10): a new crate is hidden and unusable for 2 s (2.5 s on day 10); the player cannot plan around it.
+- **Best strategy.** Deliver anything wanted at once, build toward the biggest crate the ship still wants, and merge spare low-tier pairs when the dock is crowded; this is exactly the bot's `sensiblePolicy` (`src/sim/bots.ts`), and it clears every day. It is not the only route: a player can build toward the next ship early while a ship is berthed. On normal days the sensible bot never fills more than 4 slots (status log), so the dock-full threat is mostly nominal for competent play; pressure comes from the tide. Rush (below) exists to add pressure.
+- **Rush and Daily.** Rush replays a cleared day with a shorter tide (x0.55 to x0.72) and faster crates (x0.45 to x0.62) for double coins. The daily harbour is one set of orders per date at 1.5 times coins.
+
+### 1.4 Controls and game feel
+
+| Parameter | Value | Source file |
+|---|---|---|
+| Dock | 4 columns by 3 rows of 150 px slots, 14 px gap, at x 548, y 168; base dock blocks slots 3 and 0 (hatched, padlock) | `src/sim/dock.ts` (`TUNING`), `src/render.ts` |
+| Ship zone (drop target) | x 30, y 150, 470 by 520 px | `src/render.ts` (`SHIP_ZONE`) |
+| Sim step | 1/60 s via `FixedStep`; drops are applied between frames before the steps | `src/play.ts`, `src/sim/dock.ts` |
+| First ship | berths at 1.5 s; 2.5 s between ships | `TUNING.firstShipDelay`, `shipGap` |
+| Tide | 22 s on day 1, 30 to 38 s later; +10% per Slower-tide level | `src/days.ts`, `TUNING.tidePerLevel` |
+| Crate arrival | every 1.7 to 2.2 s by day; tier 2 chance 0 to 25% (+5% per Lucky level) | `src/days.ts` |
+| Drag | press on any occupied slot to pick up; release on a slot or the ship zone; a rejected drop snaps back | `src/play.ts` (`handleDrag`) |
+| Legal drops | same code onto same code (merge); empty usable slot (move); a crate on the order onto the ship (deliver); a fogged crate does nothing | `src/sim/dock.ts` |
+| Crane (upgrade) | merges the lowest spare pair every 16, 11 or 7 s; never delivers | `TUNING.craneInterval` |
+| Input to response | A drop is applied in the frame it happens, before the steps; replay at 60, 144, 240 Hz with 40% jitter loses nothing and coins differ by at most 1 (under 1%) | `src/rate-audit.test.ts`, [performance.md](../performance.md) |
+| Hit-stop, shake, coyote time | none | not applicable |
+| Real device input latency | not measured | not known yet |
+
+### 1.5 Challenge and variety
+
+| Day | Name | Ships | Tide (s) | Crate gap (s) | Order units | New idea |
+|---|---|---|---|---|---|---|
+| 1 | First light | 5 | 22 | 2.1 | 2 to 4 | Fixed first order: one fish barrel |
+| 2 | Calm water | 6 | 30 | 2.2 | 3 to 5 | tier 3 orders |
+| 3 | Gull hour | 6 | 32 | 2.1 | 4 to 7 | |
+| 4 | Busy quay | 6 | 32 | 2.0 | 5 to 8 | |
+| 5 | Cold store | 6 | 34 | 1.95 | 6 to 10 | tier 4 orders |
+| 6 | Spring tide | 7 | 34 | 1.9 | 7 to 11 | Tea Wharf, tea cargo (25%), 3 lines |
+| 7 | Fog bank | 7 | 34 | 1.85 | 8 to 12 | Fog 2 s |
+| 8 | Market day | 7 | 38 | 1.8 | 9 to 13 | More tea (30%) |
+| 9 | Big haul | 7 | 36 | 1.75 | 10 to 15 | tier 5 orders, fog |
+| 10 | Storm warning | 8 | 36 | 1.7 | 11 to 16 | Tea 35%, fog 2.5 s |
+
+Source: `src/days.ts`. Pressure (units a ship asks for per second of tide) climbs from 0.136 on day 1 to 0.375 on day 10, never falls more than 5% and never grows more than 35% day to day (`src/curve.test.ts`, [difficulty-curves-2026-11-26.md](../difficulty-curves-2026-11-26.md)). Tightest margins for a 1.4 s bot are day 6 (6 s of tide left on the worst ship) and day 10 (7 s) (status log). What stops one strategy working forever: new cargo and fog change what is optimal, and Rush shortens the tide; see 6.4 for the gaps.
+
+## 2. Progression, retention and economy
+
+### 2.1 Pacing and unlocks
+
+| Time | What is available | What unlocked it |
+|---|---|---|
+| Minute 1 | Day 1 with a ghost-hand merge demo, then a delivery demo; Play, Daily and Upgrades buttons | nothing |
+| Minute 5 | Not known yet. Days open one at a time (clearing day N opens N+1). Upgrades: the cheapest costs 80 and a sensible bot earns 111 coins on day 1, so one purchase is likely after day 1 (bot figure from the status log). | a day clear; coins |
+| Minute 15 | Not known yet. Tea Wharf (day 6) and Rush (after a day is cleared) and the daily harbour if the player has played. | day clears |
+
+Everything unlocks by clearing the previous day; there is no star gate. The title screen lets the player step back to any cleared day with the arrow buttons.
+
+### 2.2 Playtime and replay
+
+- Content: 10 days, 4 upgrades (10 levels, 3,740 coins in all), Rush on every cleared day, a daily harbour.
+- First-session length, days per session, hours to finish: not known yet. A sensible bot earns about 2,030 coins a playthrough, so a full upgrade set is about 1.8 playthroughs (status log, 24 to 26 Nov bot figures).
+- Replay drivers: coins for upgrades, Rush (own best coins), daily harbour with a streak, replaying a day for a better coin total.
+- Coins are not capped and a cleared day can be replayed for coins every time, so upgrades can be bought by repeating an easy day (6.4).
+
+### 2.3 Reward cadence
+
+| Reward | Trigger | Interval |
+|---|---|---|
+| Pop, bounce, text | Every merge | Roughly every crate arrival, 1.7 to 2.2 s |
+| Coins and thunk | Each delivery | Several per ship |
+| Ship sails with a tick and jingle | An order filled | Every 20 to 38 s (one ship per tide) |
+| Day clear with coins and "best yet" | Last ship sails | Every 30 s to 2.5 min per the status log |
+| Upgrade bought | Balance reaches a price | The end-of-day bar shows progress to the cheapest upgrade; a "NEW" badge appears when one is affordable |
+| Streak bonus | First daily clear of a date | 20 coins per streak day, up to 7 days (140) |
+
+### 2.4 Monetisation
+
+No purchases. Ads: `playBreak` on Play and Daily (GameDistribution's pre-roll only); a midgame `commercialBreak` only after a win, and never in the same break as a tapped rewarded button (`shouldShowMidgame` in `src/ad-flow.ts`, unit-tested): after "Next day" the next day loads and the ad runs as part of that transition, never on a loss. Rewarded: "Double today's coins", offered at most once per session and only when the day paid coins (`shouldOfferReward`), shown alone with a "No thanks" button; it is optional, and on itch.io (`portal.hasAds` false) it is free. A failed or cancelled rewarded ad goes straight to Next day; ad errors are caught. Upgrades are paid in coins only and are tuned so the base dock still wins every day, so nothing favours a paying or ad-watching player, though a doubled-coin offer gets upgrades sooner. Resuming from pause shows no ad.
+
+## 3. Onboarding and UX/UI
+
+### 3.1 Time to fun
+
+- Load to first input: 2.7 s on the throttled profile (4x CPU, 4 Mbit/s, 70 ms; `docs/display-test-perf.md`, 2026-11-25). That run predates the recorded audio added on 27 Nov, which loads in the background (`void audio.loadSample`) and does not delay the first frame; whether it delays first sound is not known yet. Play is disabled ("Loading…") until the portal SDK is ready, and Play with no pre-roll starts day 1 at once.
+- First reward: day 1 starts with two fish crates in the middle slots and a fixed first order of one fish barrel, berthing at 1.5 s. The shortest path is one drag (merge, pop sound at once) and one more drag (deliver, ship sails happy). Seconds not measured with a person.
+- What teaches the game: a ghost hand drags one crate onto its twin and a hint line says "Drag a crate onto a matching one to merge it"; after the first merge a second ghost hand drags a wanted crate onto the ship and the hint reads "Drag cargo a ship wants onto the ship to fill its order". Both can be skipped and are remembered (`first-merge`, `first-delivery`). New ideas get a one-off 8 s tip on their first day (tea, fog, Rush, daily). No wall of text.
+
+### 3.2 Screens and hierarchy
+
+Screens: title with day picker, Rush, Daily and Upgrades buttons; "Tap to start" gate (only after an ad); play; paused; day-end (win with the rewarded offer, then Next day; or loss with Try again); upgrade shop. Positions are design px on the 1280 by 720 stage (`src/play.ts`, `src/render.ts`).
+
+```
+Play screen
++------------------------------------------------------------------------------+
+| Day 3/10 · Gull hour                   14 coins   [mute 88]  [pause 88]       |
+| Ship 2 of 6          (coins = this day's earnings, right-aligned at x 1062)    |
+|                      +--------------+      +-----+-----+-----+-----+         |
+|   ~ water ~          |  order sign  |      |blkd | [1] |     | blkd|         |
+|                      | 2x barrel    |      +-----+-----+-----+-----+         |
+|    ship zone         | 1x fish      |      |     | [2] | [1] |     |  dock  |
+|   (30,150)           +--------------+      +-----+-----+-----+-----+  4 x 3   |
+|    470 x 520          tide bar =====       |     |     | [2] |     |  slots   |
+|        __/\__                              +-----+-----+-----+-----+  150 px  |
+|       |ship   |                            (548,168) to (1190,646)            |
+|                                                                               |
+|          Drag a crate onto a matching one to merge it   (hint line, y 676)    |
++------------------------------------------------------------------------------+
+```
+
+```
+Day-end screen, win, after the rewarded offer
++------------------------------------------------------------------------------+
+|                          DAY CLEAR!   (88 px)                                 |
+|        Gull hour: all 6 ships sailed full.                                    |
+|        +42 coins · best yet                                                   |
+|        Next upgrade: Slower tide   42 / 80 coins   (goal bar)                 |
+|                          [   Next day   ]   (y 533)                           |
+|                          [ Upgrades  NEW ]  (y 637)                           |
++------------------------------------------------------------------------------+
+First on a win (once per session): [ Double today's coins ] (y 518) and [ No thanks ] (y 634).
+Loss: title "Dock full" or "Missed the tide", ships filled N of M, [ Try again ] and [ Upgrades ].
+```
+
+What the player must read, in priority order:
+
+1. The ship's order sign and its tide bar (pips tick off; the bar turns a warning colour below 30%).
+2. Free dock slots and the crates in them (tier shown by shape, size and pips).
+3. The hint line while it is showing.
+4. Coins and the day name, top left and top right.
+
+Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`); the upgrade shop's description lines are 26 px (`src/play.ts`, `desc` text), under the 31 px rule. The layout check in `docs/display-test-findings.md` (2026-11-26) reports tap size, safe area, text size and off-screen as ok on the title and first gameplay screen only.
+
+### 3.3 Accessibility
+
+| Area | What is done | What is not done |
+|---|---|---|
+| Colour-blind | Crates differ by shape and size per tier (open crate with fish, barrel with hoops, snowflake crate, pallet of boxes, container with ridges) and carry tier pips along the bottom; tea crates carry a leaf, so cargo line and tier read without colour (`drawCrate` in `src/render.ts`). Order signs use pips. | The tide bar's warning state is a colour change (its length also shrinks). No simulator check. |
+| Text size | Canvas text 31 design px or more except the shop's 26 px descriptions. | No text-scale setting. |
+| Controls | Drag with mouse or touch; P pauses (Esc too, except the Playgama build where Esc is blocked); M mutes. | No keyboard or tap-to-select way to merge or deliver, so the game cannot be played without a pointer. No remapping. |
+| Audio cues | Merge, deliver, horn, sail and loss each have a visual twin (pop text, crate flight, sign, tick or cross). Mute button and M key; portal mute respected. | No captions. |
+| Motion | Pops, bounces and fog drift only; no shake. | No reduced-motion setting; the game does not read `prefers-reduced-motion`. The tide bar is the only timer. |
+
+### 3.4 Input and devices
+
+| Device | Input | Notes (orientation, safe area, iframe sizes) |
+|---|---|---|
+| Touch phone or tablet | Drag crates, tap buttons (88 px) | Landscape; upright shows the rotate notice and pauses the day. GamePix build allows any orientation. Safe area handled by `Game`. |
+| Mouse | Same as touch | Letterboxed 16:9 stage, not expanded. |
+| Keyboard | P (and Esc, except Playgama) pause, M mute, Esc leaves the shop | No other keys. |
+| Portal iframe sizes | CrazyGames 800x450, 907x510, 1280x720, 1920x1080 in `e2e/iframe.spec.ts` | At 800x450 the stage scale is about 0.575, so a 150 px slot is about 86 px on screen; not otherwise checked beyond the first gameplay screen. |
+
+## 4. Aesthetics, audio and presentation
+
+### 4.1 Identity
+
+Design brief (`scripts/design/briefs.mjs`): setting sea, mood cosy, mode light, energy medium, action hue shifted by -15.
+
+Palette from `src/theme.ts`: background #c0eefa, surface #acdae6, text and ink #04191e, primary #a83634, accent #05635b, positive #03791f, danger #d33a3c. Fonts Baloo 2 (display) and Nunito. Shapes: radius 24, no outline. Two harbours: Fishers' Quay (days 1 to 5, sunny) and Tea Wharf (days 6 to 10, evening palette), with fish crates in warm tones and tea crates in green and purple.
+
+How it serves the mechanic: the sunny, low-contrast water keeps the dock grid and the ship sign the only high-contrast shapes, so the two things to read are the two things that stand out; tier is carried by crate shape so a merged crate looks different from two crates; the cosy mood is deliberately set against the tide timer, which supplies the pressure.
+
+### 4.2 Juice and audio
+
+| Player action | Feedback (visual) | Feedback (audio) |
+|---|---|---|
+| Merge | Slide, pop and bounce, word ("Pop!", "Nice!", "Great!", "Huge!" by tier), particles | `pop.ogg` at 0.7, playback rate `2^(tier x 0.04 - 0.1)` |
+| Move a crate | Slide | `move.ogg` at 0.5 |
+| Deliver | Crate flies to the ship, pip ticks | `thunk.ogg` at 0.8 |
+| Ship berths | Ship sails in | `horn.ogg` at 0.5 |
+| Ship sails | Big tick (happy) or cross (missed) | `happy.ogg` at 0.7 or `sad.ogg` at 0.6 |
+| Day ends | Panel | `day.ogg` at 0.7; `lost.ogg` at 0.8 on a loss |
+| Music | none | `music.ogg` loop at 0.3, only while a day is being played |
+
+Audio sources and licences (`public/CREDITS.md`): eight Kenney sound files (CC0) of 4 to 15 KB each, and one music loop, "Interior Birdecorator Explore" by Abstraction (CC0), 1,129,907 bytes, normalised to -23 LUFS; effects peak-normalised to -3 dBFS. No sound is synthesised in code, because Playgama rejects code-synthesised sound and procedural music (rules 3.3.1, 3.3.2). A file that fails to load is silent. The CREDITS note says nobody listened to the files: selection was by names, durations and analysis only. By-ear check: not known yet. Silent on purpose: menus (music stops outside play, with a 1 s fade).
+
+### 4.3 Shareable moments
+
+- A big merge chain: a pallet or container "Huge!" pop.
+- A ship sailing off with the big tick and the tide bar nearly empty.
+- A Rush clear with the dock crowded.
+- Covers: `release/itch-covers/merge-dock-cover-630x500.png` exists and so does a GIF cover set; what they show was not reviewed for this doc. The hook check says the cover should lead with the tide and the departing ship; not verified. The 150 px thumbnail test would settle it.
+
+## 5. Technical feasibility and scope
+
+### 5.1 Engine and architecture
+
+PixiJS drawing, no physics engine. The sim (`src/sim/dock.ts`) is pure and deterministic: a seeded `Rng` per day (`daySeed`), fixed 1/60 s steps through `FixedStep`, and player drops applied between steps. Determinism is the whole tuning method: bots replay a day exactly, the daily harbour is validated by playing each candidate date with the sensible bot before it is kept, and every day has a fixed seed so a replay is identical. Because input lands on a frame, replays are not bit-identical across refresh rates, but results agree (5.2). Core parts used: `Game`, `Scene`, `FixedStep`, `Rng`, `GameAudio` (samples and loops), `MuteButton`, `TeachOverlay`, `EndPanel`, themed buttons and panels; `@bg/portal` for ads and saves.
+
+### 5.2 Performance budgets
+
+| Budget | Target | Measured | Measured by |
+|---|---|---|---|
+| Load time | 5 s | 2.7 s throttled (4x CPU, 4 Mbit/s, 70 ms), 2026-11-25, before the recorded audio | `node e2e/perf-report.mjs`, [display-test-perf.md](../display-test-perf.md) |
+| Frame rate | 60 fps | Idle title: median 16.7 ms, p95 33.4 ms. During play: not measured | same |
+| Bundle size | 918 KB gzip | 255.5 KB gzip for the JS and sounds on 25 Nov ([performance.md](../performance.md)). Since then `public/music/music.ogg` (1,129,907 bytes) and 8 sound files (70,300 bytes) were added; OGG does not compress, so the files alone sum to about 1.2 MB and the build is likely over the 918 KB budget. Not re-measured | `npm run perf:bundle -- --fail` would settle it |
+| Frame-rate independence | same results at 60, 144, 240 Hz | All ten days won with the same ships delivered; coins differ by at most 1 | `src/rate-audit.test.ts` |
+| Worst-case entities | 12 slots, 8 ships a day, particles | not profiled | not known yet |
+| Memory | no target set | not measured; the music file is decoded in memory | not known yet |
+
+### 5.3 Scope: in, cut, next
+
+| Item | Status | Reason |
+|---|---|---|
+| Fixed 4 by 3 dock, 5-tier fish line, ships with tide, 10 days, saves | In | the core |
+| Tea cargo, fog, two harbours | In | variety (issue #46) |
+| Upgrades: bigger dock, slower tide, lucky crates, crane | In | coin sink (issue #45) |
+| Rush and daily harbour with streak | In | pressure and return driver (issue #48) |
+| Recorded CC0 sound and music only | In (27 Nov) | Playgama rules 3.3.1 and 3.3.2 |
+| Free-form dock, more cargo lines, relaxed no-tide mode, hold-the-ship reward | Cut | not built; hold-the-ship was replaced by "double the coins" |
+| Check the bundle against the budget with the music file | Next | likely over 918 KB |
+| Cold playtests of days 1 to 6 (G1, G3) | Next | no player evidence yet |
+| Crate discard or an overflow queue, farming cap | Next (proposed) | design gaps in 6.4 |
+| Keyboard play, reduced motion, 31 px shop text | Next (proposed) | accessibility gaps in 3.3 |
+
+Proposed items are not yet on the project board.
+
+### 5.4 Portal and platform constraints
+
+| Concern | Behaviour |
+|---|---|
+| Pause on blur or ad | Hidden tab and upright touch device pause a day; P (Esc too, except Playgama), the button pause. An ad sets `game.paused` and mutes audio; a "Tap to start" gate follows an ad. |
+| Ad calls | `playBreak` on Play and Daily, `commercialBreak` after a win (not after a loss or a rewarded tap), `rewardedBreak` for "Double today's coins", `gameplayStart` when a day starts or resumes, `gameplayStop` on day end and pause. |
+| Saved data (keys, contents) | `progress-v1`: `unlocked`, `coins`, `spent`, `bestRush`, `rushOn`, `dailyDone` (newest 30 dates), `dailyStreak`, `dailyLast`, `upgrades` (levels, clamped on load), `bestCoins`, `plays`, `losses` by reason; plus demo flags `taught:first-merge` and `taught:first-delivery`. Uses the portal save module when there is one. |
+| Storage blocked | `SafeStorage` keeps memory only; progress is lost on reload; no warning. |
+| Age rating | Not known yet; no form filled in this doc's scope. No violence or text input; no personal data collected. |
+
+## 6. Document quality
+
+### 6.1 Glossary and exact names
+
+- **Day:** one harbour session of 5 to 8 ships; ten in the campaign. **Ship:** one order at a time, berthed from the day's order list. **Order:** lines of crate count by tier and cargo line.
+- **Tier:** crate level 1 to 5 (fish, barrel, cold crate, pallet, container); a tier t crate is 2 to the power t minus 1 units. **Cargo line:** fish or tea; they never merge or deliver across lines. **Crate code:** tier, plus 10 for tea.
+- **Tide:** seconds a ship waits; **tide bonus:** 1 coin per whole second left. **Dock-full:** a crate arrives with no empty usable slot, the day is lost. **Ship-missed:** the tide ran out.
+- **Rush:** a cleared day replayed with shorter tide and faster crates for 2 times coins. **Daily harbour:** one day per local date at 1.5 times coins. **Balance:** coins earned minus coins spent.
+- **Sensible bot:** the `sensiblePolicy` player with a fixed seconds-per-drag. **Design px:** units of the 1280 by 720 stage.
+
+### 6.2 Edge cases and failure states
+
+| Situation | What happens |
+|---|---|
+| Player loses | Panel "Dock full" or "Missed the tide" with ships filled N of M, Try again and Upgrades. Losses are counted per day and reason on the device. No coins are banked from a lost day. |
+| Restart mid-run | No restart button during a day; pause shows only "Tap to resume". A lost day offers Try again. |
+| Tab hidden or ad playing | Hidden: the day pauses and resumes with a fresh fixed-step accumulator; audio silenced. Ad: the sim is frozen by `game.paused`. |
+| Ad fails to load | Rewarded failure or cancel: straight to Next day; midgame failure is caught and the next day loads. Neither blocks play. |
+| Storage blocked or save corrupt | Blocked: memory only. Corrupt: an invalid or wrong-type top-level save gives a fresh one; `upgrades` are clamped per field. Other nested maps (`bestCoins`, `plays`, `losses`, `dailyDone`) are only defaulted when missing and are not type-checked field by field. |
+| Resize or rotate | Stage letterboxes; upright touch pauses with a notice. |
+| Double tap or key mash | A press on pause or mute is not also a drag. Day-end buttons set mode "busy" so a second tap is ignored. A drop on an illegal target snaps back. A crate under fog cannot be picked up usefully: merge, move and deliver are refused. |
+| Soft-lock possible? | No hard lock. A day always ends: by a win, a missed tide or a full dock. A player can ruin a day by merging crates past what the order needs (merges cannot be undone and nothing can be discarded), but arrivals continue and the tide ends the day. Orders are checked in tests to fit the tide at the arrival rate. |
+| Daily or Rush edge | Rush needs the base day cleared once; after a win in Rush or daily the game returns to the title. Daily replays on the same date pay coins but no streak bonus. The date is the device clock. |
+
+### 6.3 Success measures
+
+| Measure | Pass line | How measured |
+|---|---|---|
+| Start playing without help | 4 of 5 cold testers | `?playtest=1` log on an itch or local build |
+| Second day or retry | 3 of 5 | same |
+| Median total session | 8 minutes or more | same |
+| Input to first merge | under 10 s | same |
+| Playgama 30-day yardstick (NORTH-STAR) | 100 qualifying plays, 9:00 average play time, 0.30 ad shows per play | Playgama dashboard |
+| First-minute reach (G3) | day 1 cleared in the first session: no figure set | playtest summary; no baseline |
+| Day loss rate by reason | no day lost by most testers | saved `losses` per day and the playtest log |
+
+### 6.4 Status, risks and open questions
+
+This is an as-built doc written on 2026-11-27 from commit e9c712f.
+
+| Risk or question | Test that would answer it |
+|---|---|
+| Coin farming: every win on a cleared day banks coins again with no cap, so upgrades can be bought by repeating day 1 | Count coins per minute on day 1 versus later days; add a cap or diminishing return if needed |
+| No discard and no split: unwanted high crates clog the dock and can only be delivered to a later ship; dock-full is instant | Playtest watching for dock-full losses; bot that over-merges |
+| The dock-full threat is nominal for sensible play (never above 4 slots on normal days); only Rush adds pressure | Compare Rush and normal days with real players |
+| Bundle probably over the 918 KB budget because of the 1.1 MB music file | `npm run perf:bundle -- --fail`; re-run the load test |
+| Recorded audio never heard by a person | Listen pass; LUFS check of a recorded session |
+| Day 6 may be too sudden a jump (second cargo line plus 3 order lines) | Playtest loss rate on days 5, 6 and 7 |
+| Hook is thin: orders are common; the tide must carry the pitch and cover | 150 px thumbnail test; first 100 Playgama plays |
+| Shop text is 26 px; no keyboard play; no reduced motion | Raise text to 31 px; add keyboard selection and a setting |
+| The daily harbour and streak use the device clock | Accept, or move to a server date later |
+| Fog is time-based, so it cannot be skilled around; two chains plus fog may be fiddly | Playtest days 7, 9, 10 |
+
+## Scorecard
+
+Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N/A (with reason). The `Score` column is read by `scripts/check-design-docs.mjs`.
+
+| ID | Score | Reason (point at a sentence in this doc) |
+|---|---|---|
+| 0.1 | 2 | Hook is verb-led and names the twist (merge crates onto a ship before the tide runs out). |
+| 0.2 | 1 | Device mix, venue and Playgama yardstick given; real session length is "not known yet". |
+| 0.3 | 2 | Three named competitors, the hook check's "thin difference" verdict and what is Merge Dock's own. |
+| 1.1 | 2 | Five-step table with 1.5 s first ship, 2.5 s gap, 22 to 38 s tides, 1.7 to 2.2 s arrivals. |
+| 1.2 | 1 | Argues the loop stands alone; evidence is bot-only and says so. |
+| 1.3 | 2 | Choices, trade-offs, the sensible-bot best strategy and why it is not the only route. |
+| 1.4 | 2 | Constants table with files, legal drops, rate audit; device latency marked not measured. |
+| 1.5 | 2 | Ten-day table plus pressure curve test and tightest margins. |
+| 2.1 | 1 | Minute 1 concrete; minutes 5 and 15 "not known yet". |
+| 2.2 | 1 | Content size and bot earnings; no real-player figures and a farming gap. |
+| 2.3 | 2 | Reward table with triggers and intervals, streak numbers, short versus long term. |
+| 2.4 | 2 | Exact ad rules and tests, optional rewarded offer once per session, itch behaviour. |
+| 3.1 | 1 | Load 2.7 s measured but stale; first-merge time not measured with a person. |
+| 3.2 | 2 | Two wireframes with coordinates, priority list, sizes and the 26 px exception. |
+| 3.3 | 2 | Table with tier shapes, pips and leaf done, and no keyboard play or reduced motion. |
+| 3.4 | 2 | Device table with letterbox, keys, Playgama Esc rule and 800x450 scale. |
+| 4.1 | 2 | Brief, hex palette, fonts, shapes, two harbours and how they serve the mechanic. |
+| 4.2 | 2 | Per-action table with sample, gain and rate, sources, LUFS and peak levels, and the unheard-mix caveat. |
+| 4.3 | 1 | Moments named; cover contents and thumbnail test not done. |
+| 5.1 | 2 | No physics, seeded sim, fixed step, and why determinism drives the tuning. |
+| 5.2 | 1 | Measurements are stale and the bundle is probably over budget; in-play frame time and memory missing. |
+| 5.3 | 2 | In, cut and next with reasons; proposals flagged. |
+| 5.4 | 2 | Pause, ad calls, save keys, blocked storage and age rating stated. |
+| 6.1 | 2 | Glossary defines day, tier, line, tide, rush, balance and the bot. |
+| 6.2 | 2 | Nine situations with real behaviour, including the over-merge case. |
+| 6.3 | 1 | Pass lines and the Playgama yardstick, but no data and no baseline for G3. |
+| 6.4 | 2 | As-built status and ten risks each with a test. |
+
+**Total:** 46 of 54 (85%). **Result:** pass. **Gaps to close:** Doc: 0.2, 1.2, 2.1, 2.2, 3.1, 4.3, 5.2, 6.3 need real players, a re-run of the load and bundle checks, and a thumbnail test. Game: re-check the bundle against the 918 KB budget (the music file alone is 1.1 MB), cap coin farming, and give the player a way to discard or avoid clogging crates (plus keyboard play and a 31 px shop).
