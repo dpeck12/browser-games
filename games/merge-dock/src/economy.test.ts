@@ -30,3 +30,15 @@ describe("coin economy (bot, 1.4 s reaction)", () => {
     expect(rows[0]!.wins).toBeGreaterThan(0);
   });
 });
+
+describe("coins per minute never fall as the days get harder", () => {
+  const rows = DAYS.map((_, i) => perDay(i));
+  it("each day pays at least 95% of the previous day's rate", () => {
+    for (let i = 1; i < rows.length; i++) {
+      expect(rows[i]!.perMinute, `${DAYS[i]!.id} vs ${DAYS[i - 1]!.id}`).toBeGreaterThanOrEqual(rows[i - 1]!.perMinute * 0.95);
+    }
+  });
+  it("day 1 is no longer the best place to farm", () => {
+    for (let i = 1; i < rows.length; i++) expect(rows[i]!.perMinute).toBeGreaterThanOrEqual(rows[0]!.perMinute);
+  });
+});

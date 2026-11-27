@@ -22,7 +22,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
     name: "Bigger dock",
     levels: [
       { cost: 120, text: "Open a blocked corner slot" },
-      { cost: 320, text: "Open the last blocked slot" },
+      { cost: 640, text: "Open the last blocked slot" },
     ],
   },
   {
@@ -30,8 +30,8 @@ export const UPGRADES: readonly UpgradeDef[] = [
     name: "Slower tide",
     levels: [
       { cost: 80, text: "Ships wait 10% longer" },
-      { cost: 200, text: "Ships wait 20% longer" },
-      { cost: 440, text: "Ships wait 30% longer" },
+      { cost: 400, text: "Ships wait 20% longer" },
+      { cost: 880, text: "Ships wait 30% longer" },
     ],
   },
   {
@@ -39,8 +39,8 @@ export const UPGRADES: readonly UpgradeDef[] = [
     name: "Lucky crates",
     levels: [
       { cost: 100, text: "5% more crates arrive a tier up" },
-      { cost: 240, text: "10% more crates arrive a tier up" },
-      { cost: 520, text: "15% more crates arrive a tier up" },
+      { cost: 480, text: "10% more crates arrive a tier up" },
+      { cost: 1040, text: "15% more crates arrive a tier up" },
     ],
   },
   {
@@ -48,8 +48,8 @@ export const UPGRADES: readonly UpgradeDef[] = [
     name: "Dock crane",
     levels: [
       { cost: 240, text: "Merges a spare pair every 16 s" },
-      { cost: 520, text: "Merges a spare pair every 11 s" },
-      { cost: 960, text: "Merges a spare pair every 7 s" },
+      { cost: 1040, text: "Merges a spare pair every 11 s" },
+      { cost: 1920, text: "Merges a spare pair every 7 s" },
     ],
   },
 ];

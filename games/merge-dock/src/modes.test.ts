@@ -16,7 +16,7 @@ describe("Rush mode", () => {
       expect(r, d.id).not.toBeNull();
       expect(r.tideSeconds).toBeLessThan(d.tideSeconds);
       expect(r.arrivalInterval).toBeLessThan(d.arrivalInterval);
-      expect(r.coinMult).toBe(RUSH_COIN_MULT);
+      expect(r.coinMult).toBe(RUSH_COIN_MULT * (d.coinMult ?? 1));
       expect(r.id).toBe(`${d.id}-rush`);
       expect(r.ships).toBe(d.ships);
     }
@@ -77,7 +77,8 @@ describe("daily harbour", () => {
 
   it("is built from a later day and pays 1.5x", () => {
     for (const c of configs) {
-      expect(c.coinMult).toBe(DAILY_COIN_MULT);
+      const template = DAILY_TEMPLATES.find((t) => t.ships === c.ships && t.tideSeconds === c.tideSeconds && t.arrivalInterval === c.arrivalInterval)!;
+      expect(c.coinMult).toBe(DAILY_COIN_MULT * (template.coinMult ?? 1));
       expect(DAILY_TEMPLATES.some((t) => t.ships === c.ships && t.tideSeconds === c.tideSeconds && t.arrivalInterval === c.arrivalInterval)).toBe(true);
       expect(c.fixedOrders).toBeUndefined();
     }

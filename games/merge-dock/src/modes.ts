@@ -21,7 +21,7 @@ export function rushOf(day: DayConfig): DayConfig | null {
     name: `${day.name} (Rush)`,
     tideSeconds: day.tideSeconds * day.rush.tide,
     arrivalInterval: day.arrivalInterval * day.rush.interval,
-    coinMult: RUSH_COIN_MULT,
+    coinMult: RUSH_COIN_MULT * (day.coinMult ?? 1),
     rush: undefined,
     fixedOrders: undefined,
   };
@@ -48,7 +48,7 @@ export function dailyConfig(key: string): DayConfig {
       ...template,
       id: attempt === 0 ? `daily-${key}` : `daily-${key}-${attempt}`,
       name: "Daily harbour",
-      coinMult: DAILY_COIN_MULT,
+      coinMult: DAILY_COIN_MULT * (template.coinMult ?? 1),
       rush: undefined,
       fixedOrders: undefined,
     };
