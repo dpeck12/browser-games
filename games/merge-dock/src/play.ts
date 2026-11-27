@@ -1,6 +1,7 @@
 import { Button as CoreButton, EndPanel, FixedStep, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, itchLinks, openLink, type ButtonKind, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
+import { deliverableSlot, shouldTeachDelivery } from "./teach-plan";
 import { theme } from "./theme";
 import { DockSound } from "./sound";
 import { shouldOfferReward, shouldShowMidgame } from "./ad-flow";
@@ -11,7 +12,7 @@ import { addBonusCoins, dayCleared, liveDailyStreak, loadProgress, recordDailyWi
 import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
 import { DockView, SHIP_ZONE, inShipZone, slotAt, slotCenter } from "./render";
 import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
-import { canDeliver, deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
+import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
 import type { DayConfig } from "./sim/types";
 
 /**
@@ -439,7 +440,7 @@ export class PlayScene extends Scene {
     this.hint.visible = this.teachMerge;
     // Players who already cleared day 1 do not need the delivery lesson again.
     if (this.progress.unlocked > 0) this.teachShip.markTaught();
-    this.teachDeliver = this.dayIndex === 0 && !this.teachShip.progress.taught;
+    this.teachDeliver = shouldTeachDelivery(this.dayIndex, this.progress.unlocked, this.teachShip.progress.taught);
     // One-off tips when a new idea first appears: tea (first day with a second cargo line) and fog.
     this.tipUntil = 0;
     const day = this.cfg;
@@ -628,13 +629,7 @@ export class PlayScene extends Scene {
       return;
     }
     const s = this.state;
-    let slot = -1;
-    for (let i = 0; i < s.slots.length; i++) {
-      if (s.slots[i] && !(s.fog[i]! > 0) && canDeliver(s, i)) {
-        slot = i;
-        break;
-      }
-    }
+    const slot = deliverableSlot(s);
     if (slot < 0) {
       overlay.root.visible = false;
       return;
