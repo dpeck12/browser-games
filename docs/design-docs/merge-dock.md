@@ -306,7 +306,7 @@ This is an as-built doc written on 2026-11-27 from commit e9c712f.
 | Bundle was 1443 KB gzip, over the 918 KB budget, because of the 1.1 MB music file. Fixed 27 Nov 2026: the music now loads when the first day starts, so the start-up download is 342 KB gzip (2.05 s on slow 4G by arithmetic; not a measured load) | `npm run perf:bundle -- --fail`; re-run the load test |
 | Recorded audio never heard by a person | Listen pass; LUFS check of a recorded session |
 | Day 6 may be too sudden a jump (second cargo line plus 3 order lines) | Playtest loss rate on days 5, 6 and 7 |
-| Hook is thin: orders are common; the tide must carry the pitch and cover | 150 px thumbnail test; first 100 Playgama plays |
+| Hook is thin: orders are common; the tide must carry the pitch and cover | 150 px thumbnail test (done 27 Nov 2026 on `release/itch-covers/merge-dock-cover-630x500.png`): at 150 px the title and the two-small-fish-make-a-big-fish idea read clearly, at 50 px only the title does. It shows no ship and no tide, so it sells a generic merge game (#133 wants the tide and the ship led with); first 100 Playgama plays |
 | Shop text is 26 px; no keyboard play; no reduced motion | Raise text to 31 px; add keyboard selection and a setting |
 | The daily harbour and streak use the device clock | Accept, or move to a server date later |
 | Fog is time-based, so it cannot be skilled around; two chains plus fog may be fiddly | Playtest days 7, 9, 10 |
