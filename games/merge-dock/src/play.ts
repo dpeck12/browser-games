@@ -137,7 +137,7 @@ export class PlayScene extends Scene {
   private readonly shopCoins = new Text({ text: "", style: displayStyle(theme, 34, { fill: colors.accent }) });
   private readonly shopRows = UPGRADES.map(() => ({
     name: new Text({ text: "", style: displayStyle(theme, 36) }),
-    desc: new Text({ text: "", style: bodyStyle(theme, 26, { fill: colors.textMuted }) }),
+    desc: new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: colors.textMuted }) }),
     pips: new Graphics(),
   }));
   private readonly buyButtons: Btn[];
