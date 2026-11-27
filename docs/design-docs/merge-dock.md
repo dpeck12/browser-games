@@ -107,7 +107,7 @@ Everything unlocks by clearing the previous day; there is no star gate. The titl
 
 ### 2.4 Monetisation
 
-No purchases. Ads: `playBreak` on Play and Daily (GameDistribution's pre-roll only); a midgame `commercialBreak` only after a win, and never in the same break as a tapped rewarded button (`shouldShowMidgame` in `src/ad-flow.ts`, unit-tested): after "Next day" the next day loads and the ad runs as part of that transition, never on a loss. Rewarded: "Double today's coins", offered at most once per session and only when the day paid coins (`shouldOfferReward`), shown alone with a "No thanks" button; it is optional, and on itch.io (`portal.hasAds` false) it is free. A failed or cancelled rewarded ad goes straight to Next day; ad errors are caught. Upgrades are paid in coins only and are tuned so the base dock still wins every day, so nothing favours a paying or ad-watching player, though a doubled-coin offer gets upgrades sooner. Resuming from pause shows no ad.
+No purchases. Ads: `playBreak` on Play and Daily (GameDistribution's pre-roll only); a midgame `commercialBreak` only after a win, never in the same break as a tapped rewarded button (`shouldShowMidgame` in `src/ad-flow.ts`, unit-tested), and only when `RunBreaks` allows it: never before the first day ends, every second day end, at least 90 s apart (27 Nov 2026, #187; `ad-flow.test.ts`): after "Next day" the next day loads and the ad runs as part of that transition, never on a loss. Rewarded: "Double today's coins", offered at most once per session and only when the day paid coins (`shouldOfferReward`), shown alone with a "No thanks" button; it is optional, and on itch.io (`portal.hasAds` false) it is free. A failed or cancelled rewarded ad goes straight to Next day; ad errors are caught. Upgrades are paid in coins only and are tuned so the base dock still wins every day, so nothing favours a paying or ad-watching player, though a doubled-coin offer gets upgrades sooner. Resuming from pause shows no ad.
 
 ## 3. Onboarding and UX/UI
 
@@ -253,7 +253,7 @@ Proposed items are not yet on the project board.
 | Concern | Behaviour |
 |---|---|
 | Pause on blur or ad | Hidden tab and upright touch device pause a day; P (Esc too, except Playgama), the button pause. An ad sets `game.paused` and mutes audio; a "Tap to start" gate follows an ad. |
-| Ad calls | `playBreak` on Play and Daily, `commercialBreak` after a win (not after a loss or a rewarded tap), `rewardedBreak` for "Double today's coins", `gameplayStart` when a day starts or resumes, `gameplayStop` on day end and pause. |
+| Ad calls | `playBreak` on Play and Daily, `commercialBreak` after a win through `RunBreaks` (not after a loss or a rewarded tap; not after the first day; every second day end, 90 s apart), `rewardedBreak` for "Double today's coins", `gameplayStart` when a day starts or resumes, `gameplayStop` on day end and pause. |
 | Saved data (keys, contents) | `progress-v1`: `unlocked`, `coins`, `spent`, `bestRush`, `rushOn`, `dailyDone` (newest 30 dates), `dailyStreak`, `dailyLast`, `upgrades` (levels, clamped on load), `bestCoins`, `plays`, `losses` by reason; plus demo flags `taught:first-merge` and `taught:first-delivery`. Uses the portal save module when there is one. |
 | Storage blocked | `SafeStorage` keeps memory only; progress is lost on reload; no warning. |
 | Age rating | Not known yet; no form filled in this doc's scope. No violence or text input; no personal data collected. |
@@ -335,7 +335,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.4 | 2 | Device table with letterbox, keys, Playgama Esc rule and 800x450 scale. |
 | 4.1 | 2 | Brief, hex palette, fonts, shapes, two harbours and how they serve the mechanic. |
 | 4.2 | 2 | Per-action table with sample, gain and rate, sources, LUFS and peak levels, and the unheard-mix caveat. |
-| 4.3 | 1 | Moments named; cover contents and thumbnail test not done. |
+| 4.3 | 1 | Moments named; thumbnail test done on 27 Nov (reads at 150 px, shows no ship or tide); cover still to redo. |
 | 5.1 | 2 | No physics, seeded sim, fixed step, and why determinism drives the tuning. |
 | 5.2 | 1 | Bundle now measured (342 KB gzip at start-up, music deferred); load time and frame rate are stale or idle-only, and in-play frame time and memory are missing. |
 | 5.3 | 2 | In, cut and next with reasons; proposals flagged. |
@@ -345,4 +345,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 1 | Pass lines and the Playgama yardstick, but no data and no baseline for G3. |
 | 6.4 | 2 | As-built status and ten risks each with a test. |
 
-**Total:** 46 of 54 (85%). **Result:** pass. **Gaps to close:** Doc: 0.2, 1.2, 2.1, 2.2, 3.1, 4.3, 5.2, 6.3 need real players, a re-run of the load and bundle checks, and a thumbnail test. Game: re-check the bundle against the 918 KB budget (the music file alone is 1.1 MB), cap coin farming, and give the player a way to discard or avoid clogging crates (plus keyboard play and a 31 px shop).
+**Total:** 46 of 54 (85%). **Result:** pass. **Gaps to close:** Doc: 0.2, 1.2, 2.1, 2.2, 3.1, 4.3, 5.2, 6.3 need real players (drag speed first: `docs/merge-dock-playtest.md`, #239), a re-run of the load check and a cover that leads with the ship and tide. Game: done on 27 Nov: bundle (342 KB at start-up), coin farming (later days pay more per minute), ad cadence. Still open: retune the days if real players drag slower than 1.4 s, a way to discard crates, keyboard play and a 31 px shop.
