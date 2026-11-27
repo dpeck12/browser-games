@@ -12,6 +12,10 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 
+// Files a game fetches only after it is running (not needed to start). They count in the file list but not in the
+// load budget. Keep this in step with the game's own loading code.
+const DEFERRED = { "merge-dock": ["music/music.ogg"] };
+
 const args = process.argv.slice(2);
 const opt = (n, d) => {
   const i = args.indexOf(n);
@@ -93,13 +97,15 @@ for (const { game, portal, outDir, error } of jobs) {
       return { name: relative(outDir, f).split(sep).join("/"), raw: buf.length, gz: gzipSync(buf, { level: 9 }).length };
     })
     .sort((a, b) => b.gz - a.gz);
-  const raw = files.reduce((s, f) => s + f.raw, 0);
-  const gz = files.reduce((s, f) => s + f.gz, 0);
+  for (const f of files) f.deferred = (DEFERRED[game] ?? []).includes(f.name);
+  const raw = files.filter((f) => !f.deferred).reduce((s, f) => s + f.raw, 0);
+  const gz = files.filter((f) => !f.deferred).reduce((s, f) => s + f.gz, 0);
+  const deferredGz = files.filter((f) => f.deferred).reduce((s, f) => s + f.gz, 0);
   const flag = gz > budgetBytes;
   if (flag) over = true;
-  console.log(`\n${game} [${portal}]  total raw ${kb(raw)}  gzip ${kb(gz)}  ${flag ? "OVER BUDGET" : "ok"}`);
+  console.log(`\n${game} [${portal}]  total raw ${kb(raw)}  gzip ${kb(gz)}  ${flag ? "OVER BUDGET" : "ok"}${deferredGz ? `  (+ ${kb(deferredGz)} gzip loaded after start, not counted)` : ""}`);
   for (const f of files) {
-    console.log(`  ${kb(f.raw)} raw ${kb(f.gz)} gz  ${f.gz > budgetBytes / 2 ? "[>50% of budget] " : ""}${f.name}`);
+    console.log(`  ${kb(f.raw)} raw ${kb(f.gz)} gz  ${f.deferred ? "[deferred] " : f.gz > budgetBytes / 2 ? "[>50% of budget] " : ""}${f.name}`);
   }
   summary.push({ game, portal, raw, gz, files: files.length, flag });
 }

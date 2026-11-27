@@ -10,10 +10,16 @@ function fakeAudio(loopHandle: { stop: ReturnType<typeof vi.fn> } | null = { sto
 }
 
 describe("Merge Dock sound: recorded files only (Playgama 3.3.1 and 3.3.2)", () => {
-  it("loads every file through GameAudio with a relative URL", () => {
+  it("loads every cue at start-up through GameAudio with a relative URL, and leaves the 1.1 MB music for the first day", () => {
     const { audio, loadSample } = fakeAudio();
     loadDockSamples(audio);
-    expect(loadSample.mock.calls.map((c) => String((c as unknown[])[0])).sort()).toEqual(Object.keys(SAMPLE_FILES).sort());
+    expect(loadSample.mock.calls.map((c) => String((c as unknown[])[0])).sort()).toEqual(Object.keys(SAMPLE_FILES).filter((n) => n !== "music").sort());
+    const sound = new DockSound(audio);
+    for (let i = 0; i < 20; i++) sound.update(0.1, "title");
+    expect(loadSample).toHaveBeenCalledTimes(Object.keys(SAMPLE_FILES).length - 1);
+    for (let i = 0; i < 20; i++) sound.update(0.1, "playing");
+    expect(loadSample).toHaveBeenCalledTimes(Object.keys(SAMPLE_FILES).length);
+    expect(loadSample.mock.calls.filter((c) => (c as unknown[])[0] === "music")).toEqual([["music", SAMPLE_FILES.music]]);
     for (const url of Object.values(SAMPLE_FILES)) expect(url).toMatch(/^\.\/(sfx|music)\/[a-z]+\.ogg$/);
   });
 
@@ -67,6 +73,15 @@ describe("Merge Dock sound: recorded files only (Playgama 3.3.1 and 3.3.2)", () 
     const s = new DockSound(audio);
     for (let i = 0; i < 5; i++) s.update(0.1, "playing");
     expect(playSampleLoop).toHaveBeenCalledTimes(5);
+  });
+
+  it("fetches the music once, when the first day starts, not on the title screen", () => {
+    const { audio, loadSample } = fakeAudio();
+    const s = new DockSound(audio);
+    s.update(0.1, "title");
+    expect(loadSample).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) s.update(0.1, "playing");
+    expect(loadSample.mock.calls).toEqual([["music", SAMPLE_FILES.music]]);
   });
 
   it("the mix keeps the music well under the cues", () => {

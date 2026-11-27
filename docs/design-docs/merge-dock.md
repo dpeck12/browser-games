@@ -301,7 +301,7 @@ This is an as-built doc written on 2026-11-27 from commit e9c712f.
 | Coin farming: every win on a cleared day banks coins again with no cap, so upgrades can be bought by repeating day 1 | Fixed 27 Nov 2026: each day now has a `coinMult` so coins per minute rise from day 1 (232) to day 10 (303); levels 2 and 3 of every upgrade cost double (all upgrades 6940 coins, 63 plays of day 1 or about two playthroughs). `src/economy.test.ts` guards the order. Rush and the daily multiply the day multiplier |
 | No discard and no split: unwanted high crates clog the dock and can only be delivered to a later ship; dock-full is instant | Playtest watching for dock-full losses; bot that over-merges |
 | The dock-full threat is nominal for sensible play (never above 4 slots on normal days); only Rush adds pressure | Compare Rush and normal days with real players |
-| Bundle probably over the 918 KB budget because of the 1.1 MB music file | `npm run perf:bundle -- --fail`; re-run the load test |
+| Bundle was 1443 KB gzip, over the 918 KB budget, because of the 1.1 MB music file. Fixed 27 Nov 2026: the music now loads when the first day starts, so the start-up download is 342 KB gzip (2.05 s on slow 4G by arithmetic; not a measured load) | `npm run perf:bundle -- --fail`; re-run the load test |
 | Recorded audio never heard by a person | Listen pass; LUFS check of a recorded session |
 | Day 6 may be too sudden a jump (second cargo line plus 3 order lines) | Playtest loss rate on days 5, 6 and 7 |
 | Hook is thin: orders are common; the tide must carry the pitch and cover | 150 px thumbnail test; first 100 Playgama plays |

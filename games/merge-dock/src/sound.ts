@@ -41,9 +41,13 @@ export const LEVELS: Record<SampleName, number> = {
   music: 0.3,
 };
 
-/** Start fetching every file. Call once at start-up; playback waits for the player's first tap. */
+/**
+ * Start fetching the sound cues. Call once at start-up; playback waits for the player's first tap. The music (1.1 MB, the
+ * biggest file by far) is NOT fetched here: `DockSound.update` requests it when the first day starts, so it does not
+ * compete with the game's code and fonts on a slow link (bundle budget, 27 Nov 2026).
+ */
 export function loadDockSamples(audio: GameAudio): void {
-  for (const [name, url] of Object.entries(SAMPLE_FILES)) void audio.loadSample(name, url);
+  for (const [name, url] of Object.entries(SAMPLE_FILES)) if (name !== "music") void audio.loadSample(name, url);
 }
 
 /** Merge pop pitch: a little higher for each crate tier, as a playback rate. */
@@ -53,6 +57,9 @@ export function mergeRate(tier: number): number {
 
 export class DockSound {
   private music: { stop(fadeOut?: number): void } | null = null;
+  /** The music file is fetched once, the first time a day is played. */
+  private musicRequested = false;
+  private musicRequested = false;
 
   constructor(private readonly audio: GameAudio) {}
 
@@ -90,6 +97,14 @@ export class DockSound {
         this.music = null;
       }
       return;
+    }
+    if (!this.musicRequested) {
+      this.musicRequested = true;
+      void this.audio.loadSample("music", SAMPLE_FILES.music);
+    }
+    if (!this.musicRequested) {
+      this.musicRequested = true;
+      void this.audio.loadSample("music", SAMPLE_FILES.music);
     }
     // Retries every frame until the player's first tap has unlocked audio and the file has decoded.
     if (!this.music) {
