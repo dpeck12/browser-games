@@ -297,7 +297,7 @@ export class PlayScene extends Scene {
     switch (this.mode) {
       case "title":
         if (!this.sdkReady || !input.pressed || this.pressOnMute) break;
-        if (hit(this.primary.rect, p)) void this.play();
+        if (hit(this.primary.rect, p) || (this.isFirstRun() && p.x >= 540 && p.x <= 1240 && p.y >= 88 && p.y <= 696)) void this.play();
         else if (this.prevDay.root.visible && hit(this.prevDay.rect, p)) this.pickDay(-1);
         else if (this.nextDay.root.visible && hit(this.nextDay.rect, p)) this.pickDay(1);
         else if (this.upgradesButton.root.visible && hit(this.upgradesButton.rect, p)) this.openShop("title");
@@ -447,7 +447,10 @@ export class PlayScene extends Scene {
     const today = dayKey(new Date());
     const streak = liveDailyStreak(this.progress, today);
     const dailyLine = this.progress.dailyDone[today] !== undefined ? `Daily Harbour done today${streak > 1 ? ` · ${streak} day streak` : ""}` : streak > 0 ? `Daily Harbour: ${streak} day streak to keep` : "Daily Harbour: today's orders, 1.5x coins";
-    this.showOverlay("Merge Dock", `Ships sail on the tide, ready or not.\nMerge crates fast. Don't let the dock fill.\n\nCampaign: day ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}${this.rush ? "  ·  RUSH x" + RUSH_COIN_MULT : ""}\n${dailyLine}`);
+    // First launch (#263): 68 of 99 Playgama launches never played. A new player has nothing to choose, so the card is
+    // the title, one line and one big Play; any tap on the card starts day 1. Daily, Upgrades and Rush appear later.
+    const firstRun = this.isFirstRun();
+    this.showOverlay("Merge Dock", firstRun ? "Merge matching crates,\nthen drag them onto the ship." : `Ships sail on the tide, ready or not.\nMerge crates fast. Don't let the dock fill.\n\nCampaign: day ${this.dayIndex + 1} of ${DAYS.length} · ${day.name}${this.rush ? "  ·  RUSH x" + RUSH_COIN_MULT : ""}\n${dailyLine}`);
     // Title layout (#235): the card sits on the dock side so the harbour, the ship with its order sign and the tide bar
     // stay in view on the left, and the screen is not dimmed. Card x 540 to 1240, y 88 to 696 (below the sun, inside the 24 unit edge), centre 890.
     const cx = 890;
@@ -456,8 +459,12 @@ export class PlayScene extends Scene {
     this.overlayTitle.position.set(cx, 140);
     this.overlayBody.x = cx;
     this.overlayBody.y = 288;
-    this.setButton(this.primary, this.sdkReady ? `Play day ${this.dayIndex + 1}` : "Loading…", cx, 442, false, "primary");
+    this.setButton(this.primary, this.sdkReady ? (firstRun ? "Play" : `Play day ${this.dayIndex + 1}`) : "Loading…", cx, firstRun ? 470 : 442, false, "primary");
     this.secondary.root.visible = false;
+    if (firstRun) {
+      this.prevDay.root.visible = this.nextDay.root.visible = this.dailyButton.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.shiftButton.root.visible = false;
+      return;
+    }
     this.setButton(this.prevDay, "‹", cx - 250, 442, false, "secondary");
     this.setButton(this.nextDay, "›", cx + 250, 442, false, "secondary");
     // After setButton, which makes a button visible: arrows show only where there is a day to go to.
@@ -476,6 +483,11 @@ export class PlayScene extends Scene {
       this.setButton(this.shiftButton, best > 0 ? `Shift · best ${best}` : "Harbour shift", cleared ? cx + 170 : cx, 644, false, "secondary");
       if (cleared) this.setButton(this.rushButton, this.rush ? "Rush: ON" : "Rush: off", cx - 170, 644, false, this.rush ? "primary" : "secondary");
     } else this.shiftButton.root.visible = false;
+  }
+
+  /** A brand-new player: no day played or cleared, and not in a special mode. */
+  private isFirstRun(): boolean {
+    return this.dayIndex === 0 && this.progress.unlocked === 0 && !this.rush && Object.keys(this.progress.plays).length === 0;
   }
 
   private toggleRush(): void {
@@ -908,6 +920,8 @@ Best shift: ${this.progress.bestShift} ships`,
   /** `small` is the compact pause panel; `titleColor` defaults to the accent. */
   private showOverlay(title: string, body: string, small = false, titleColor: string = colors.accent, dayEnd = false): void {
     const cx = dayEnd ? END_CX : W / 2;
+    // The play hint sits at the bottom of the screen and peeked out under the left edge of the end panel; the next day's toReady shows it again.
+    if (dayEnd) this.hint.visible = false;
     this.overlayDim.visible = true;
     // The dimmer is drawn once at alpha 0.75; scale it down on day-end screens so the ship shows through.
     this.overlayDim.alpha = dayEnd ? END_DIM_ALPHA / 0.75 : 1;

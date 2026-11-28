@@ -384,6 +384,20 @@ export class DockView {
     g.rect(520, 100, 760, 620).fill(pal.plank);
     for (let y = 100; y < 720; y += 34) g.rect(520, y, 760, 3).fill(pal.plankDark);
     for (let x = 520; x < 1280; x += 190) g.rect(x, 100, 3, 620).fill({ color: pal.plankDark, alpha: 0.5 });
+    // Sun reflection (depth): a column of short glints under the sun that widen and fade down the water.
+    for (let i = 0; i < 9; i++) {
+      const w = 70 - i * 6;
+      g.roundRect(430 - w / 2 + (i % 2 ? 8 : -8), 150 + i * 30, w, 7, 3).fill({ color: lightColour(theme), alpha: 0.55 - i * 0.05 });
+    }
+    // Plank grain and knots, from fixed offsets so the dock looks the same every frame and every run.
+    for (let y = 100 + 17; y < 720; y += 34) {
+      for (let k = 0; k < 4; k++) {
+        const gx = 520 + ((y * 7 + k * 211) % 700);
+        g.roundRect(gx, y, 60 + ((y + k * 37) % 70), 2, 1).fill({ color: pal.plankDark, alpha: 0.28 });
+      }
+      const kx = 540 + ((y * 13) % 700);
+      g.ellipse(kx, y, 9, 5).fill({ color: pal.plankDark, alpha: 0.35 }).ellipse(kx - 2, y - 1, 4, 2).fill({ color: lightColour(theme), alpha: 0.12 });
+    }
     // Shadow of the dock on the water, then foam along the edge, then the lit top edge of the planks.
     for (let i = 4; i >= 1; i--) g.rect(520 - i * 12, 120, i * 12, 600).fill({ color: "#000000", alpha: 0.05 });
     g.rect(508, 120, 12, 600).fill({ color: lightColour(theme), alpha: 0.22 });
