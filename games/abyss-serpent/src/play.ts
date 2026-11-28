@@ -1,4 +1,4 @@
-import { bodyStyle, Button, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Scene, TeachOverlay, displayFamily, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, PauseMenu, Scene, TeachOverlay, displayFamily, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, floorGoal, newRun, relicOnDeath, RELIC_TEXT, turn, type Dir, type Relic, type SerpentState } from "./sim/serpent";
@@ -9,7 +9,7 @@ import { theme } from "./theme";
 /**
  * title     title screen with Play
  * playing   the serpent moves on its own; swipe or use arrow keys to turn
- * paused    pause overlay; tap to resume
+ * paused    shared pause menu: Resume and Home
  * over      score, the relic kept, and Retry or Menu
  */
 type Mode = "title" | "playing" | "paused" | "over";
@@ -48,6 +48,7 @@ export class PlayScene extends Scene {
   private readonly playButton = new Button(theme, themeCase(theme, "Loading…"), "primary", 320);
   private readonly retryButton = new Button(theme, themeCase(theme, "Retry"), "primary", 300);
   private readonly menuButton = new Button(theme, themeCase(theme, "Menu"), "secondary", 300);
+  private readonly pauseMenu = new PauseMenu(theme);
   private modeTime = 0;
   private readonly mute: MuteButton;
   /** Background music: the shared `abyssSerpent` preset, on only while a run is in progress. */
@@ -79,7 +80,7 @@ export class PlayScene extends Scene {
     this.teach = new TeachOverlay(game.storage, "first-swipe", { color: colors.accent, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
     this.buildHud();
     // Mute is the last child, so it is visible and tappable on every screen, the title included.
-    this.root.addChild(this.board, this.hud, this.overlay, this.mute.root);
+    this.root.addChild(this.board, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
   }
 
   override enter(): void {
@@ -173,9 +174,15 @@ export class PlayScene extends Scene {
         break;
       }
 
-      case "paused":
-        if (press || input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+      case "paused": {
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+        else if (press) {
+          const choice = this.pauseMenu.tapAt(p);
+          if (choice === "resume") this.resume();
+          else if (choice === "home") this.goHome();
+        }
         break;
+      }
 
       case "over":
         if (auto && this.modeTime > 2) this.startRun();
@@ -239,19 +246,24 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
-    this.overlay.visible = true;
-    this.showOverlay("Paused", "Tap to resume");
-    this.showButtons([]);
+    this.overlay.visible = false;
+    this.pauseMenu.show(`Floor ${this.run.floor + 1}`);
   }
 
   private resume(): void {
     this.mode = "playing";
-    this.overlay.visible = false;
+    this.pauseMenu.hide();
     this.portal.gameplayStart();
+  }
+
+  /** Pause menu, Home: abandon this run and go back to the title screen. */
+  private goHome(): void {
+    this.toTitle();
   }
 
   private toTitle(): void {
     this.mode = "title";
+    this.pauseMenu.hide();
     this.portal.gameplayStop();
     this.hud.visible = false;
     this.overlay.visible = true;
