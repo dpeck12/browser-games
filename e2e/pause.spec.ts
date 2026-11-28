@@ -8,20 +8,19 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
  * only Resume. Opens the pause menu in a real run, checks both buttons, that Resume carries on and that Home leaves
  * the run. Runs on every game; GAMES=a,b narrows it. Default is all games.
  *
- * Games with no pause at all (they only freeze when the tab is hidden) are listed in NO_PAUSE and skipped: that is a
- * known gap (blast-chain, block-spin, tidal-merge) or a DOM game outside the display hook (wobble-wheels), tracked in #231.
+ * NO_PAUSE lists games that have no pause at all, so the check skips them. It is empty: every game has one (#231).
  */
-const NO_PAUSE = new Set(["blast-chain", "block-spin", "tidal-merge", "wobble-wheels"]);
+const NO_PAUSE = new Set<string>();
 const wanted = process.env.GAMES;
 const games = discoverGames(wanted && wanted !== "all" ? wanted : undefined).filter((g) => !NO_PAUSE.has(g.folder));
 const device = selectDevices().find((d) => d.id === "iphone-15-landscape") ?? selectDevices()[0]!;
 
 /** What a player taps to get from the title into a run. Games that open straight into play have none. */
-const START = /^(play( day \d+)?|start|begin|tap to (begin|fight|start|play)|new run|quick run.*|let.?s go)$/i;
-/** The way-home button: Home everywhere, except games that already had their own wording. */
-const HOME = /^(home|menu|main menu|quit( to title)?|exit|levels)$/i;
+const START = /^(play( day \d+)?|start|begin|tap to (begin|fight|start|play)|new run|quick run.*|practice board|let.?s go)$/i;
+/** The way-home button: Home everywhere, except games that already had their own wording. A HUD "Menu" button does not count: the pause menu itself must offer the way home. */
+const HOME = /^(home|quit( to title)?|exit|levels)$/i;
 /** Games with no title screen: Home goes back to a ready card, so only "the menu is gone and Resume is gone" can be checked. */
-const NO_TITLE = new Set(["demolition", "one-touch", "stunt-builder"]);
+const NO_TITLE = new Set(["demolition", "one-touch", "stunt-builder", "wobble-wheels"]);
 
 type Hook = { __bg: { texts(): { text: string; x: number; y: number; width: number; height: number }[]; view: { canvas: { x: number; y: number; width: number; height: number } } } };
 
@@ -89,9 +88,9 @@ for (const game of games) {
 
       await openPause();
       expect(await has(/^paused$/i), `pause opens a second time (texts: ${JSON.stringify((await texts()).map((t) => t.text).slice(0, 12))})`).toBe(true);
-      await clickText(HOME);
+      await clickText(/^home$/i).catch(() => clickText(HOME));
       await page.waitForTimeout(800);
-      expect(await has(/^paused$/i), "the pause menu is gone after Home").toBe(false);
+      expect(await has(/^paused$/i), `the pause menu is gone after Home (texts: ${JSON.stringify((await texts()).map((t) => t.text).slice(0, 12))})`).toBe(false);
       expect(await has(/^resume$/i), "no Resume button after Home").toBe(false);
       if (!NO_TITLE.has(game.folder)) expect(await has(START) || await has(/^daily|^upgrades|^levels|^menu|quick run/i), `Home reaches the title screen (texts: ${JSON.stringify((await texts()).map((t) => t.text).slice(0, 12))})`).toBe(true);
       expect(errors, "console and page errors").toEqual([]);
