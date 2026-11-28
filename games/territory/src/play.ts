@@ -1,4 +1,4 @@
-import { FixedStep, MusicBed, MuteButton, Particles, Rng, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { FixedStep, MusicBed, MuteButton, Particles, PauseMenu, Rng, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Color, Container, Graphics, Text } from "pixi.js";
 import { BUTTON_SIZE, clock, hudButtons, inRect, pressGoesToWorld, type Rect } from "./hud";
@@ -14,7 +14,8 @@ import { theme } from "./theme";
  * intro   map card; first tap → gameplayStart
  * playing match running
  * over    win/lose overlay; tap continues (ad break here)
- * paused / busy as in the other games
+ * paused  shared pause menu: Resume / Home (Home abandons the match and shows the map card again)
+ * busy    as in the other games
  */
 type Mode = "intro" | "playing" | "over" | "paused" | "busy";
 
@@ -61,6 +62,8 @@ export class PlayScene extends Scene {
   private readonly hudGfx = new Graphics();
   private readonly hint = new Text({ text: "Drag from your town to a linked town to send troops", style: bodyStyle(theme, theme.scale.caption, { fill: theme.colors.textMuted }) });
   private readonly overlay = new Container();
+  /** Built on each pause (the view width changes on resize); null when not paused. */
+  private pauseMenu: PauseMenu | null = null;
   private readonly overlayDim = new Graphics();
   private readonly overlayPanel = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: displayStyle(theme, theme.scale.heading) });
@@ -173,9 +176,13 @@ export class PlayScene extends Scene {
       case "over":
         if (tap || (this.options.autoplay && this.modeTime > 2)) void this.continueAfter();
         break;
-      case "paused":
-        if (tap || pausePressed) void this.resume();
+      case "paused": {
+        // Only the two buttons act; a stray tap does nothing. P, Esc and the pause button still resume.
+        const choice = tap ? this.pauseMenu?.tapAt(screen) : null;
+        if (pausePressed || choice === "resume") void this.resume();
+        else if (choice === "home") this.goHome();
         break;
+      }
       default:
         break;
     }
@@ -304,13 +311,28 @@ export class PlayScene extends Scene {
 
   private pause(): void {
     this.portal.gameplayStop();
-    this.showOverlay("Paused", MAPS[this.mapIndex]!.name, "Tap to resume");
+    this.closePauseMenu();
+    this.pauseMenu = new PauseMenu(theme, { w: this.game.viewWidth, h: this.game.designHeight });
+    this.pauseMenu.show(MAPS[this.mapIndex]!.name);
+    // Above the HUD, below the mute button.
+    this.root.addChildAt(this.pauseMenu.root, this.root.children.indexOf(this.mute.root));
     this.setMode("paused");
+  }
+
+  private closePauseMenu(): void {
+    this.pauseMenu?.root.removeFromParent();
+    this.pauseMenu = null;
+  }
+
+  /** Pause menu, Home: abandon this match and go back to the map card ("Tap to begin"), the screen the game opens on. */
+  private goHome(): void {
+    this.closePauseMenu();
+    this.loadMap();
   }
 
   private async resume(): Promise<void> {
     this.setMode("busy");
-    this.overlay.visible = false;
+    this.closePauseMenu();
     this.fixed.reset();
     this.portal.gameplayStart();
     this.setMode("playing");
