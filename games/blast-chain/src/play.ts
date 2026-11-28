@@ -1,4 +1,4 @@
-import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawIcon, drawPanel, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyPuzzle, dayKey, emptyDaily, liveStreak, puzzleNumber, recordDaily, shareText, type DailySave } from "./daily";
@@ -13,7 +13,7 @@ import { theme } from "./theme";
  * chain      the blast is running; taps are ignored until it ends
  * result     board cleared: stars, share
  */
-type Mode = "title" | "playing" | "chain" | "result" | "busy";
+type Mode = "title" | "playing" | "chain" | "paused" | "result" | "busy";
 
 const CELL = 88;
 const WAVE_DELAY = 0.17;
@@ -53,9 +53,19 @@ export class PlayScene extends Scene {
   private noticeText = "";
   private noticeUntil = 0;
   private tapConsumed = false;
+  /** Which mode the pause menu returns to ("playing" or a blast in flight). */
+  private pausedFrom: "playing" | "chain" = "playing";
+  private pauseRect = { x: 0, y: 12, w: 88, h: 88 };
+  private pauseMenuW = 0;
 
   private readonly teach: TeachOverlay;
   private readonly mute: MuteButton;
+  private pauseMenu = new PauseMenu(theme);
+  private readonly pauseButton = new Graphics();
+  /** A hidden tab opens the pause menu, as in the other games. */
+  private readonly onVisibility = () => {
+    if (document.hidden && (this.mode === "playing" || this.mode === "chain")) this.pause();
+  };
   private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
   private readonly shake = new Shake(14, 0, 2.5);
@@ -99,7 +109,12 @@ export class PlayScene extends Scene {
   }
 
   override enter(): void {
+    document.addEventListener("visibilitychange", this.onVisibility);
     this.toTitle();
+  }
+
+  override exit(): void {
+    document.removeEventListener("visibilitychange", this.onVisibility);
   }
 
   /** Call once the portal SDK is ready; saves may now come from the portal's own backend. */
@@ -111,6 +126,7 @@ export class PlayScene extends Scene {
   }
 
   override tapTargets(): TapTarget[] {
+    if (this.mode === "paused") return [{ ...this.pauseMenu.resumeButton.bounds, label: "resume" }, { ...this.pauseMenu.homeButton.bounds, label: "home" }];
     if (this.mode !== "playing") return [];
     return [{ ...this.boardRect(), label: "board" }];
   }
@@ -124,8 +140,11 @@ export class PlayScene extends Scene {
   // --- frame ---------------------------------------------------------------
 
   update(dt: number): void {
-    this.time += dt;
-    this.modeTime += dt;
+    // Everything that runs on these clocks (the blast waves, the notice) stands still while paused.
+    if (this.mode !== "paused") {
+      this.time += dt;
+      this.modeTime += dt;
+    }
     const input = this.game.input;
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
 
@@ -144,9 +163,30 @@ export class PlayScene extends Scene {
       this.teach.skip();
       this.tapConsumed = true;
     }
+    // The pause button is a button press too: it never also drops a spark.
+    const onPause = input.pointerPressed && (this.mode === "playing" || this.mode === "chain") && this.hitPause(p);
+    if (onPause) this.tapConsumed = true;
     const tap = input.pressed && !this.tapConsumed;
+    let justPaused = false;
+    if ((this.mode === "playing" || this.mode === "chain") && (onPause || input.wasPressed("Escape") || input.wasPressed("KeyP") || this.game.blocked)) {
+      this.pause();
+      justPaused = true;
+    }
+    this.pauseButton.visible = this.mode === "playing" || this.mode === "chain";
 
     switch (this.mode) {
+      case "paused":
+        // Only the two buttons act; a tap anywhere else does nothing. P and Esc resume.
+        if (!justPaused) {
+          if (input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+          else if (input.pointerPressed && !this.tapConsumed) {
+            const choice = this.pauseMenu.tapAt(p);
+            if (choice === "resume") this.resume();
+            else if (choice === "home") this.goHome();
+          }
+        }
+        return;
+
       case "title":
         if (tap && this.sdkReady && this.dailyButton.contains(p)) void this.startPuzzle(true);
         else if (tap && this.practiceButton.contains(p)) void this.startPuzzle(false);
@@ -200,6 +240,56 @@ export class PlayScene extends Scene {
   private loadDaily(): DailySave {
     const saved = this.game.storage.get<DailySave>("daily", emptyDaily());
     return { done: saved.done ?? {}, streak: saved.streak ?? 0, last: saved.last ?? "" };
+  }
+
+  private pause(): void {
+    this.pausedFrom = this.mode === "chain" ? "chain" : "playing";
+    this.mode = "paused";
+    this.armed = false;
+    this.portal.gameplayStop();
+    this.music.stop(0.3);
+    this.pauseMenu.show(this.heading.text);
+  }
+
+  /** Resume exactly where the player left off (no ad, no tap needed). */
+  private resume(): void {
+    this.mode = this.pausedFrom;
+    this.pauseMenu.hide();
+    this.portal.gameplayStart();
+    if (!this.music.playing) this.music.play("blastChain");
+  }
+
+  /** Pause menu, Home: abandon the puzzle and go to the title screen, as the Menu button does. */
+  private goHome(): void {
+    this.pauseMenu.hide();
+    this.toTitle();
+  }
+
+  private hitPause(p: { x: number; y: number }): boolean {
+    const r = this.pauseRect;
+    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  }
+
+  private drawPauseButton(): void {
+    const { x, y, w, h } = this.pauseRect;
+    this.pauseButton.clear().roundRect(x, y, w, h, 14 * (w / 60)).fill({ color: "#000000", alpha: 0.35 });
+    drawIcon(this.pauseButton, "pause", x + w / 2, y + h / 2, 44, "#ffffff");
+  }
+
+  /** The pause menu covers the whole view, so it is rebuilt when the view width changes. */
+  private placePauseMenu(): void {
+    const vw = this.game.viewWidth;
+    if (vw === this.pauseMenuW) return;
+    this.pauseMenuW = vw;
+    const old = this.pauseMenu;
+    const wasOpen = old.visible;
+    const at = this.root.children.indexOf(old.root);
+    this.pauseMenu = new PauseMenu(theme, { w: vw, h: 720 });
+    if (wasOpen) this.pauseMenu.show(this.heading.text);
+    if (at >= 0) {
+      this.root.removeChild(old.root);
+      this.root.addChildAt(this.pauseMenu.root, at);
+    }
   }
 
   private toTitle(): void {
@@ -425,7 +515,8 @@ export class PlayScene extends Scene {
     for (const b of [this.dailyButton, this.practiceButton, this.shareButton, this.againButton, this.menuButton2]) this.overlay.addChild(b.root);
 
     // Mute is the last child of the root, so it is visible and tappable on every screen.
-    this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
+    this.hud.addChild(this.pauseButton);
+    this.root.addChild(this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
   }
 
   private layout(): void {
@@ -450,6 +541,9 @@ export class PlayScene extends Scene {
     this.resetButton.place(r.x + r.w + 168, 460);
     this.menuButton.place(r.x + r.w + 168, 570);
     this.mute.place(vw - 104, 12);
+    this.pauseRect = { x: vw - 104 - 88 - 12, y: 12, w: 88, h: 88 };
+    this.drawPauseButton();
+    this.placePauseMenu();
     // Skip sits bottom-left, clear of the board, the notice line and the mute button.
     this.teach.placeSkip(24, 610);
     if (this.teach.active && this.mode === "playing") this.startTeach();
