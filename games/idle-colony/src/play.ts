@@ -1,4 +1,4 @@
-import { Button, EndPanel, MusicBed, MuteButton, Particles, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, EndPanel, MusicBed, MuteButton, Particles, PauseMenu, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
@@ -42,7 +42,7 @@ import { theme } from "./theme";
  * welcome   "while you were away" screen: Collect, or Double via a rewarded ad
  * ready     waiting for a tap before play starts (after Play, an ad or a launch)
  * playing   colony screen active: gameplayStart has been sent
- * paused    pause overlay; tap to resume
+ * paused    shared pause menu: Resume and Home (the colony keeps mining)
  * launch    the rock is mined out and the colony has launched; tap for the new rock
  * upgrades  the metal upgrades and achievements screen
  * busy      waiting on an ad; ignores input
@@ -129,6 +129,7 @@ export class PlayScene extends Scene {
   private readonly rockText = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });
   private readonly hint = new Text({ text: "", style: displayStyle(theme, 36, { align: "center", stroke: { color: C.ink, width: 6 } }) });
   private readonly pauseButton = new Graphics();
+  private readonly pauseMenu = new PauseMenu(theme);
   private readonly pauseRect: Rect = { x: 1280 - 16 - BUTTON, y: 8, w: BUTTON, h: BUTTON };
   private readonly mute: MuteButton;
   /** Ghost-hand demo of the first tap on the rock; shown once per device. */
@@ -210,7 +211,7 @@ export class PlayScene extends Scene {
     this.buildHud();
     this.view.root.addChild(this.fx.root);
     // The mute button sits above the overlay so it stays visible and tappable on every screen.
-    this.root.addChild(this.view.root, this.hud, this.overlay, this.mute.root);
+    this.root.addChild(this.view.root, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
   }
 
   override enter(): void {
@@ -308,9 +309,15 @@ export class PlayScene extends Scene {
         if (click) this.handlePlayClick(click);
         break;
 
-      case "paused":
-        if (click || pausePressed || space) this.startPlaying();
+      case "paused": {
+        if (pausePressed || space) this.resumePlay();
+        else if (click) {
+          const choice = this.pauseMenu.tapAt(click);
+          if (choice === "resume") this.resumePlay();
+          else if (choice === "home") this.goHome();
+        }
         break;
+      }
 
       case "upgrades":
         if (pausePressed || (click && inside(click, this.upgBack))) this.closeUpgrades();
@@ -370,7 +377,18 @@ export class PlayScene extends Scene {
     this.mode = "paused";
     this.portal.gameplayStop();
     this.save();
-    this.showOverlay("Paused", "Your colony keeps mining.", "Tap to resume");
+    this.pauseMenu.show("Your colony keeps mining.");
+  }
+
+  private resumePlay(): void {
+    this.pauseMenu.hide();
+    this.startPlaying();
+  }
+
+  /** Pause menu, Home: back to the title screen. The colony is saved and keeps mining on its own clock. */
+  private goHome(): void {
+    this.pauseMenu.hide();
+    this.showTitle();
   }
 
   private async doubleOffline(): Promise<void> {
