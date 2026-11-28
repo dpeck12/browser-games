@@ -1,5 +1,5 @@
 import { CommandBuffer } from "./cmd-buffer";
-import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { afterBreak, tipsDone } from "./flow";
@@ -21,7 +21,7 @@ import { theme } from "./theme";
  * crashed   short pause showing the crash
  * offer     "Continue?" (rewarded, at most once per run, only after a decent run)
  * over      score screen with Retry and Menu (ad break on both)
- * paused    paused overlay, tap to resume
+ * paused    pause menu: Resume and Home (Home goes to the title screen, no ad)
  * resuming  after an ad: frozen until the player taps
  * hangar    the stardust shop (opened from the title or game-over screen)
  * busy      waiting on an ad; ignores input
@@ -103,6 +103,8 @@ export class PlayScene extends Scene {
   private readonly playButton = new Button(theme, "Play", "primary", 280);
   private readonly retryButton = new Button(theme, "Retry", "primary", 280);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 280);
+  /** Shared pause menu (#231). Rebuilt in resize() because the view width changes with the window. */
+  private pauseMenu = new PauseMenu(theme);
   private readonly continueButton = new Button(theme, "Continue", "primary", 340);
   private readonly skipButton = new Button(theme, "No thanks", "secondary", 340);
   private readonly hangarButton = new Button(theme, "Hangar", "secondary", 280);
@@ -157,7 +159,7 @@ export class PlayScene extends Scene {
     this.buildHud();
     this.world.addChild(this.view.root, this.hopArrow);
     // The mute button sits above the overlay so it works on every screen; particles on top of all.
-    this.root.addChild(this.world, this.hud, this.overlay, this.hangar.root, this.muteButton.root, this.particles.root);
+    this.root.addChild(this.world, this.hud, this.overlay, this.hangar.root, this.pauseMenu.root, this.muteButton.root, this.particles.root);
   }
 
   override enter(): void {
@@ -260,10 +262,12 @@ export class PlayScene extends Scene {
       }
 
       case "paused":
-        if (tap || pausePressed || confirm) {
-          this.overlay.visible = false;
-          this.tapHold.cancel();
-          this.toPlaying();
+        // P, Esc and Enter/Space resume; a tap acts only on the two buttons.
+        if (pausePressed || confirm) this.resumeFromPause();
+        else if (tap) {
+          const choice = this.pauseMenu.tapAt(p);
+          if (choice === "resume") this.resumeFromPause();
+          else if (choice === "home") this.goHome();
         }
         break;
 
@@ -518,9 +522,22 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.setMode("paused");
     this.portal.gameplayStop();
-    this.showOverlay(themeCase(theme, "Paused"), "Tap to resume");
-    this.overlayTitle.style.fill = colors.text;
-    this.showButtons();
+    this.overlay.visible = false;
+    this.pauseMenu.show();
+  }
+
+  private resumeFromPause(): void {
+    this.pauseMenu.hide();
+    this.overlay.visible = false;
+    this.tapHold.cancel();
+    this.toPlaying();
+  }
+
+  /** Pause menu, Home: abandon this run and go to the title screen (no ad: pausing is not a natural break). */
+  private goHome(): void {
+    this.pauseMenu.hide();
+    this.tapHold.cancel();
+    this.toTitle();
   }
 
   private nextSeed(): number {
@@ -593,6 +610,12 @@ export class PlayScene extends Scene {
     this.missionRows.forEach((t, i) => t.position.set(0, ROW0 + i * ROW_PITCH));
     this.hangar.layout(w, h);
     this.layoutEnd();
+    const wasOpen = this.pauseMenu.visible;
+    this.root.removeChild(this.pauseMenu.root);
+    this.pauseMenu.root.destroy({ children: true });
+    this.pauseMenu = new PauseMenu(theme, { w, h });
+    this.root.addChildAt(this.pauseMenu.root, this.root.children.indexOf(this.muteButton.root));
+    if (wasOpen) this.pauseMenu.show();
     this.continueButton.setVideoIcon(this.portal.hasAds);
   }
 
