@@ -1,6 +1,6 @@
 import { bodyStyle, Button, darken, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Particles, PauseMenu, Scene, Shake, TeachOverlay, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import { harvestBurstCount, harvestedPlots, MAX_PARTICLES, MAX_POPUPS, popupLabel, Popups, Pulses, POPUP_LIFE } from "./fx";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, advanceBy, buy, canFestival, costOf, festival, harvestValue, isMaxed, newFarm, offlineSeconds, seasonGoal, tap, TUNING, type Farm, type Kind } from "./sim/farm";
 import type { AutopilotAction } from "./sim/player";
@@ -38,6 +38,8 @@ const FESTIVAL_COLORS = [theme.materials.gold!, theme.materials.fire!, theme.col
 export class PlayScene extends Scene {
   private mode: Mode = "title";
   private sdkReady = false;
+  /** Decides when a festival is followed by a mid-roll (every second festival, 90 s gap, never the first). */
+  private readonly breaks: RunBreaks;
   private farmTick = 0;
   private farm: Farm;
   private readonly grid = new Graphics();
@@ -100,6 +102,7 @@ export class PlayScene extends Scene {
     private readonly autopilot?: (f: Farm) => AutopilotAction,
   ) {
     super(game);
+    this.breaks = new RunBreaks(portal);
     const loaded = this.load();
     this.farm = loaded.farm;
     if (loaded.lastSeen !== null) {
@@ -335,7 +338,9 @@ export class PlayScene extends Scene {
     this.sfx("festival", "win", 0.7);
     this.festivalFx();
     this.save();
-    this.portal.commercialBreak().catch(() => undefined);
+    // The festival is the natural break; RunBreaks decides whether one is due (and never throws).
+    this.breaks.runEnded();
+    void this.breaks.beforeNextRun();
   }
 
   private startFarm(): void {
