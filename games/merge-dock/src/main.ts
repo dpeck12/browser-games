@@ -60,3 +60,4 @@ if (!import.meta.env.VITE_PORTAL) scene.autoplayPolicy = (await import("./sim/bo
 await game.scenes.switchTo(scene);
 portal.loadingFinished();
 scene.markReady();
+document.getElementById("boot")?.remove();
