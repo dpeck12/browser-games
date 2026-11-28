@@ -91,7 +91,8 @@ Everything unlocks by clearing the previous day; there is no star gate. The titl
 
 - Content: 10 days, 4 upgrades (10 levels, 3,740 coins in all), Rush on every cleared day, a daily harbour.
 - First-session length, days per session, hours to finish: not known yet. A sensible bot earns about 2,030 coins a playthrough, so a full upgrade set is about 1.8 playthroughs (status log, 24 to 26 Nov bot figures).
-- Replay drivers: coins for upgrades, Rush (own best coins), daily harbour with a streak, replaying a day for a better coin total.
+- Replay drivers: coins for upgrades, Rush (own best coins), daily harbour with a streak, replaying a day for a better coin total, and the harbour shift (below).
+- **Harbour shift (#262, 28 Nov 2026).** A fourth way to play, for a player who wants to keep going: one endless run on the same dock. Ships keep calling in turn, each a little bigger and more hurried than the last (ship 1 is about day 2's feel: tide 30 s, orders of 3 to 5 units of tier 3 at most; by ship 80 the tide is 20 s and orders 10 to 15 units, tier 4), with no end except losing. A shift ends exactly as a day is lost: the dock is full when a crate arrives, or a ship sails unfilled. The result is ships filled, kept as a best-shift record on the device. Why: a sensible bot needs seven campaign days chained (about 9:00) to match Playgama's 9:00 average play-time target, while a first-time player quits after one or two (`src/session-length.test.ts`). Rules: fish only (no tea or fog in v1); the day rules, upgrades and crate arrivals are unchanged; the title screen offers it from day 3 on (`progress.unlocked >= 2`); it starts like Daily and Rush (same ad break, one tap to start); coins pay 3x per delivery, tuned so a sensible bot earns about 235 coins a minute, the rate of day 1 and under day 10's 302, so it neither out-farms the campaign nor pays nothing (`src/shift.test.ts`). Measured with bots (seeds 1 to 3, `SHIFT_REPORT=1 npx vitest run games/merge-dock/src/shift.test.ts`): a sensible bot at 0.8 to 1.4 s per drag clears 61 to 73 ships in 14 to 19 minutes; careless dies within 2 ships, a no-merge player at 0. No real player has played it yet.
 - Coins are not capped and a cleared day can be replayed for coins every time, so upgrades can be bought by repeating an easy day (6.4).
 
 ### 2.3 Reward cadence
@@ -239,6 +240,8 @@ PixiJS drawing, no physics engine. The sim (`src/sim/dock.ts`) is pure and deter
 | Tea cargo, fog, two harbours | In | variety (issue #46) |
 | Upgrades: bigger dock, slower tide, lucky crates, crane | In | coin sink (issue #45) |
 | Rush and daily harbour with streak | In | pressure and return driver (issue #48) |
+| Harbour shift (endless run, best-shift record) | In (28 Nov, #262) | long sessions for Playgama's 9:00 target; v1 is fish only |
+| Tea and fog inside the shift, shift leaderboard, shift share card | Next (proposed) | variety later; not in v1 |
 | Recorded CC0 sound and music only | In (27 Nov) | Playgama rules 3.3.1 and 3.3.2 |
 | Free-form dock, more cargo lines, relaxed no-tide mode, hold-the-ship reward | Cut | not built; hold-the-ship was replaced by "double the coins" |
 | Check the bundle against the budget with the music file | Next | likely over 918 KB |
@@ -280,6 +283,7 @@ Proposed items are not yet on the project board.
 | Resize or rotate | Stage letterboxes; upright touch pauses with a notice. |
 | Double tap or key mash | A press on pause or mute is not also a drag. Day-end buttons set mode "busy" so a second tap is ignored. A drop on an illegal target snaps back. A crate under fog cannot be picked up usefully: merge, move and deliver are refused. |
 | Soft-lock possible? | No hard lock. A day always ends: by a win, a missed tide or a full dock. A player can ruin a day by merging crates past what the order needs (merges cannot be undone and nothing can be discarded), but arrivals continue and the tide ends the day. Orders are checked in tests to fit the tide at the arrival rate. |
+| Shift edge | A shift has no end except losing; the best-shift record updates when a shift ends with more ships filled than before. Pause and Home work as on any day; leaving a shift via Home loses it, with no record update. The 400 generated orders are never exhausted in play (a sensible bot ends near 70). Upgrades apply as on days. |
 | Daily or Rush edge | Rush needs the base day cleared once; after a win in Rush or daily the game returns to the title. Daily replays on the same date pay coins but no streak bonus. The date is the device clock. |
 
 ### 6.3 Success measures
@@ -305,6 +309,7 @@ This is an as-built doc written on 2026-11-27 from commit e9c712f.
 | The dock-full threat is nominal for sensible play (never above 4 slots on normal days); only Rush adds pressure | Compare Rush and normal days with real players |
 | Bundle was 1443 KB gzip, over the 918 KB budget, because of the 1.1 MB music file. Fixed 27 Nov 2026: the music now loads when the first day starts, so the start-up download is 342 KB gzip (2.05 s on slow 4G by arithmetic; not a measured load) | `npm run perf:bundle -- --fail`; re-run the load test |
 | Recorded audio never heard by a person | Listen pass; LUFS check of a recorded session |
+| Shift is untested by real players: ramp, pay and the day 3 unlock are bot-tuned only; it may be too long, too hard or ignored | Playgama play time and the share of plays that start a shift; cold playtest |
 | Day 6 may be too sudden a jump (second cargo line plus 3 order lines) | Playtest loss rate on days 5, 6 and 7 |
 | Hook is thin: orders are common; the tide must carry the pitch and cover | 150 px thumbnail test (done 27 Nov 2026 on `release/itch-covers/merge-dock-cover-630x500.png`): at 150 px the title and the two-small-fish-make-a-big-fish idea read clearly, at 50 px only the title does. It shows no ship and no tide, so it sells a generic merge game (#133 wants the tide and the ship led with); first 100 Playgama plays |
 | Shop text is 26 px; no keyboard play; no reduced motion | Shop text raised to 31 px on 27 Nov 2026 (checked by screenshot at 1280x720). Still open: keyboard selection and a reduced-motion setting |
