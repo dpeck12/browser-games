@@ -97,6 +97,16 @@ export function anyAffordable(p: Progress): boolean {
   return UPGRADES.some((u) => canAfford(p, u.id));
 }
 
+/**
+ * The one-tap offer on a won day's end screen (#259): while the player owns no upgrade at all and can afford the
+ * cheapest first level, that upgrade (Slower tide, 80 coins). Once anything is bought it goes quiet.
+ */
+export function firstBuyOffer(p: Progress): UpgradeId | null {
+  if (UPGRADES.some((u) => levelOf(p, u.id) > 0)) return null;
+  const cheapest = UPGRADES.reduce((a, b) => (b.levels[0]!.cost < a.levels[0]!.cost ? b : a));
+  return canAfford(p, cheapest.id) ? cheapest.id : null;
+}
+
 /** Total coins for every level of every upgrade. */
 export function totalCost(): number {
   return UPGRADES.reduce((sum, u) => sum + u.levels.reduce((a, l) => a + l.cost, 0), 0);

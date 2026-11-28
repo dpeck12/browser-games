@@ -1,5 +1,5 @@
 import { Button, EndPanel, MusicBed, MuteButton, Particles, PauseMenu, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
 import { formatDuration, formatNumber } from "./format";
@@ -87,6 +87,8 @@ export class PlayScene extends Scene {
   private time = 0;
   private saveTimer = 0;
   private sdkReady = false;
+  /** Decides when a new rock is preceded by a mid-roll (every second launch, 90 s gap, never before the first). */
+  private readonly breaks: RunBreaks;
   /** Offline earnings waiting for the welcome screen. */
   private away: { seconds: number; gained: number } | null = null;
   private hiddenAt: number | null = null;
@@ -193,6 +195,7 @@ export class PlayScene extends Scene {
     private readonly speed = 1,
   ) {
     super(game);
+    this.breaks = new RunBreaks(portal);
     const loaded = loadColony(game.storage);
     this.state = loaded.state;
     if (loaded.lastSeen !== null) {
@@ -412,6 +415,7 @@ export class PlayScene extends Scene {
   private doLaunch(): void {
     const bonusBefore = launchMultiplier(this.state.launches);
     if (!launch(this.state)) return;
+    this.breaks.runEnded();
     this.portal.gameplayStop();
     this.save();
     this.mode = "launch";
@@ -433,8 +437,8 @@ export class PlayScene extends Scene {
   private async toNewRock(): Promise<void> {
     this.mode = "busy";
     this.overlay.visible = false;
-    // The one natural break in an idle game: between rocks, never during play.
-    await this.portal.commercialBreak();
+    // The one natural break in an idle game: between rocks, never during play. RunBreaks decides whether one is due.
+    await this.breaks.beforeNextRun();
     this.showReady("A new rock! Tap to mine");
   }
 

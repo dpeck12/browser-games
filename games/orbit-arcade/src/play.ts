@@ -1,6 +1,6 @@
 import { CommandBuffer } from "./cmd-buffer";
 import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { afterBreak, tipsDone } from "./flow";
 import { endGoal } from "./goal";
@@ -60,6 +60,8 @@ export class PlayScene extends Scene {
   private time = 0;
   private modeTime = 0;
   private runCount = 0;
+  /** Decides when Retry is preceded by a mid-roll (every second run, 90 s gap, never before the first, never on Menu or pause). */
+  private readonly breaks: RunBreaks;
   private continued = false;
   private newBest = false;
   private pressOnButton = false;
@@ -137,6 +139,7 @@ export class PlayScene extends Scene {
     private readonly autopilot?: (s: OrbitState) => Command,
   ) {
     super(game);
+    this.breaks = new RunBreaks(portal);
     this.music = MusicBed.forAudio(audio, "ringhop");
     this.progress = loadProgress(game.storage);
     this.teach = new TeachOverlay(game.storage, "first-hop", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
@@ -257,7 +260,7 @@ export class PlayScene extends Scene {
         if (link) openLink(link);
         else if (tap && this.hangarButton.contains(p)) this.openHangar("over");
         else if ((tap && this.retryButton.contains(p)) || confirm || (auto && this.modeTime > 1.5)) void this.retry();
-        else if ((tap && this.menuButton.contains(p)) || input.wasPressed("Escape")) void this.menu();
+        else if ((tap && this.menuButton.contains(p)) || input.wasPressed("Escape")) this.menu();
         break;
       }
 
@@ -445,6 +448,7 @@ export class PlayScene extends Scene {
     this.newBest = recordRun(this.progress, { time: s.time, score: final, cause: s.cause ?? "debris", ring: s.ring }, s.dustCollected);
     saveProgress(this.game.storage, this.progress);
     this.runCount++;
+    this.breaks.runEnded();
     // Missions: today's three; completed ones pay stardust now.
     this.missionRes = applyRun(this.progress, dayKey(new Date()), { dust: s.dustCollected, hops: s.hops, seconds: s.time, score: final, outerSeconds: s.ringTime[2] ?? 0 });
     saveProgress(this.game.storage, this.progress);
@@ -503,7 +507,7 @@ export class PlayScene extends Scene {
   private async retry(): Promise<void> {
     this.setMode("busy");
     this.overlay.visible = false;
-    const adShown = await this.portal.commercialBreak();
+    const adShown = await this.breaks.beforeNextRun();
     this.toReady();
     // One tap: with no ad, the Retry tap also starts the run (as Play does).
     if (afterBreak(adShown) === "playing") {
@@ -512,10 +516,9 @@ export class PlayScene extends Scene {
     }
   }
 
-  private async menu(): Promise<void> {
-    this.setMode("busy");
+  /** Menu is a navigation button: no ad here. */
+  private menu(): void {
     this.overlay.visible = false;
-    await this.portal.commercialBreak();
     this.toTitle();
   }
 

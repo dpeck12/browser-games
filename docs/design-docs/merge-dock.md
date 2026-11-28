@@ -62,9 +62,9 @@ Merging to a deadline is a loop without any meta: the sign says what is wanted, 
 
 | Day | Name | Ships | Tide (s) | Crate gap (s) | Order units | New idea |
 |---|---|---|---|---|---|---|
-| 1 | First light | 5 | 22 | 2.1 | 2 to 4 | Fixed first order: one fish barrel |
-| 2 | Calm water | 6 | 30 | 2.2 | 3 to 5 | tier 3 orders |
-| 3 | Gull hour | 6 | 32 | 2.1 | 4 to 7 | |
+| 1 | First light | 6 | 22 | 2.1 | 2 to 4 | Fixed first order: one fish barrel |
+| 2 | Calm water | 8 | 30 | 2.2 | 3 to 5 | tier 3 orders |
+| 3 | Gull hour | 8 | 32 | 2.1 | 4 to 7 | |
 | 4 | Busy quay | 6 | 32 | 2.0 | 5 to 8 | |
 | 5 | Cold store | 6 | 34 | 1.95 | 6 to 10 | tier 4 orders |
 | 6 | Spring tide | 7 | 34 | 1.9 | 7 to 11 | Tea Wharf, tea cargo (25%), 3 lines |
@@ -73,7 +73,7 @@ Merging to a deadline is a loop without any meta: the sign says what is wanted, 
 | 9 | Big haul | 7 | 36 | 1.75 | 10 to 15 | tier 5 orders, fog |
 | 10 | Storm warning | 8 | 36 | 1.7 | 11 to 16 | Tea 35%, fog 2.5 s |
 
-Source: `src/days.ts`. Pressure (units a ship asks for per second of tide) climbs from 0.136 on day 1 to 0.375 on day 10, never falls more than 5% and never grows more than 35% day to day (`src/curve.test.ts`, [difficulty-curves-2026-11-26.md](../difficulty-curves-2026-11-26.md)). Tightest margins for a 1.4 s bot are day 6 (6 s of tide left on the worst ship) and day 10 (7 s) (status log). What stops one strategy working forever: new cargo and fog change what is optimal, and Rush shortens the tide; see 6.4 for the gaps.
+Source: `src/days.ts`. Days 1 to 3 were lengthened on 28 Nov 2026 (#260: 5, 6, 6 ships became 6, 8, 8) because Playgama measured a 1:44 average play against a 9:00 target and a play is about one day. More ships do not change pressure (it is per ship), so the curve tests are untouched; a sensible bot at 1.0 s per drag now takes 32 s, 59 s and 81 s for days 1 to 3 (was 28, 44, 63) and still reaches 9:00 after 7 chained days. Day 1 stays under 150 s for a 3 s-per-move player (`src/rate-audit.test.ts`), day 2 pays a 1.1 coin multiplier so it keeps paying at least as many coins a minute as day 1 (`src/economy.test.ts`). Pressure (units a ship asks for per second of tide) climbs from 0.136 on day 1 to 0.375 on day 10, never falls more than 5% and never grows more than 35% day to day (`src/curve.test.ts`, [difficulty-curves-2026-11-26.md](../difficulty-curves-2026-11-26.md)). Tightest margins for a 1.4 s bot are day 6 (6 s of tide left on the worst ship) and day 10 (7 s) (status log). What stops one strategy working forever: new cargo and fog change what is optimal, and Rush shortens the tide; see 6.4 for the gaps.
 
 ## 2. Progression, retention and economy
 
@@ -82,7 +82,7 @@ Source: `src/days.ts`. Pressure (units a ship asks for per second of tide) climb
 | Time | What is available | What unlocked it |
 |---|---|---|
 | Minute 1 | Day 1 with a ghost-hand merge demo, then a delivery demo; Play, Daily and Upgrades buttons | nothing |
-| Minute 5 | Not known yet. Days open one at a time (clearing day N opens N+1). Upgrades: the cheapest costs 80 and a sensible bot earns 111 coins on day 1, so one purchase is likely after day 1 (bot figure from the status log). | a day clear; coins |
+| Minute 5 | Not known yet. Days open one at a time (clearing day N opens N+1). Upgrades: the cheapest costs 80 and a sensible bot earns 134 coins on day 1 (6 ships since #260), so one purchase is likely after day 1. #259: the day 1 win screen then offers "Buy Slower tide  80" in place of the Upgrades button, one tap and no ad, so day 2 feels different and the shop is found; once bought the button becomes Upgrades (`firstBuyOffer` in `src/upgrades.ts`, tested in `src/upgrades.test.ts`). It shows only after a cleared campaign day while the player owns no upgrade and can pay for it; the base dock stays winnable without it. | a day clear; coins |
 | Minute 15 | Not known yet. Tea Wharf (day 6) and Rush (after a day is cleared) and the daily harbour if the player has played. | day clears |
 
 Everything unlocks by clearing the previous day; there is no star gate. The title screen lets the player step back to any cleared day with the arrow buttons.
@@ -151,6 +151,7 @@ Day-end screen, win, after the rewarded offer (#238: the panel sits on the right
 |                      |            [   Next day   ]   400 wide, y 524          |
 |                      |            [ Upgrades  NEW ]  400 wide, y 628          |
 +----------------------+-------------------------------------------------------+
+On a win with nothing bought and 80 coins in hand, the lower button reads "Buy Slower tide  80" (one tap, then it becomes Upgrades).
 First on a win (once per session): [ Double today's coins ] and [ No thanks ], both 460 wide, same y as the pair above.
 Loss: title "Dock full" or "Missed the tide", ships filled N of M, [ Try again ] and [ Upgrades ], both 400 wide.
 Both buttons of a pair share one width (400 comes from `endLayout` in `@bg/core`), and the stack ends 32 px (`SPACE.l`) above the panel's bottom edge. On itch the pair moves to the left of the panel and the Rate and More games links stack on its right.

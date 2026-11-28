@@ -15,7 +15,7 @@ export const DAYS: DayConfig[] = [
   {
     id: "d01", rush: { tide: 0.55, interval: 0.45 },
     name: "First light",
-    ships: 5,
+    ships: 6,
     maxOrderTier: 2,
     orderUnits: [2, 4],
     maxLines: 2,
@@ -26,8 +26,8 @@ export const DAYS: DayConfig[] = [
     // The first ship wants exactly what the two starting crates make.
     fixedOrders: [{ lines: [{ tier: 2, count: 1 }] }],
   },
-  { id: "d02", rush: { tide: 0.55, interval: 0.45 }, name: "Calm water", ships: 6, maxOrderTier: 3, orderUnits: [3, 5], maxLines: 2, arrivalInterval: 2.2, tier2Chance: 0.05, tideSeconds: 30, startCrates: [1, 1, 1] },
-  { id: "d03", coinMult: 1.45, rush: { tide: 0.55, interval: 0.45 }, name: "Gull hour", ships: 6, maxOrderTier: 3, orderUnits: [4, 7], maxLines: 2, arrivalInterval: 2.1, tier2Chance: 0.1, tideSeconds: 32, startCrates: [1, 1, 2] },
+  { id: "d02", coinMult: 1.1, rush: { tide: 0.55, interval: 0.45 }, name: "Calm water", ships: 8, maxOrderTier: 3, orderUnits: [3, 5], maxLines: 2, arrivalInterval: 2.2, tier2Chance: 0.05, tideSeconds: 30, startCrates: [1, 1, 1] },
+  { id: "d03", coinMult: 1.45, rush: { tide: 0.55, interval: 0.45 }, name: "Gull hour", ships: 8, maxOrderTier: 3, orderUnits: [4, 7], maxLines: 2, arrivalInterval: 2.1, tier2Chance: 0.1, tideSeconds: 32, startCrates: [1, 1, 2] },
   { id: "d04", coinMult: 1.25, rush: { tide: 0.56, interval: 0.46 }, name: "Busy quay", ships: 6, maxOrderTier: 3, orderUnits: [5, 8], maxLines: 2, arrivalInterval: 2.0, tier2Chance: 0.1, tideSeconds: 32, startCrates: [1, 1, 2] },
   { id: "d05", coinMult: 1.55, rush: { tide: 0.6, interval: 0.5 }, name: "Cold store", ships: 6, maxOrderTier: 4, orderUnits: [6, 10], maxLines: 2, arrivalInterval: 1.95, tier2Chance: 0.15, tideSeconds: 34, startCrates: [1, 2, 2] },
   { id: "d06", coinMult: 3.3, rush: { tide: 0.62, interval: 0.52 }, name: "Spring tide", harbour: 1, second: { chance: 0.25, maxOrderTier: 2 }, ships: 7, maxOrderTier: 4, orderUnits: [7, 11], maxLines: 3, arrivalInterval: 1.9, tier2Chance: 0.15, tideSeconds: 34, startCrates: [1, 2, 2] },

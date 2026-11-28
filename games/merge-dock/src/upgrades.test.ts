@@ -5,7 +5,7 @@ import { loadProgress, recordWin, saveProgress, type Progress } from "./progress
 import { carelessPolicy, sensiblePolicy, simulateDay } from "./sim/bots";
 import { TUNING, blockedSlots, craneInterval, craneMerge, emptySlots, filledCount, initialState, merge, move, stepDay, usableCount } from "./sim/dock";
 import { NO_UPGRADES, type Upgrades } from "./sim/types";
-import { MAX_LEVELS, UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, nextCost, totalCost } from "./upgrades";
+import { MAX_LEVELS, UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, firstBuyOffer, isMaxed, nextCost, totalCost } from "./upgrades";
 
 const fresh = (): Progress => loadProgress(new SafeStorage("upgrades-test", null));
 const MAXED: Upgrades = { slots: 2, tide: 3, crane: 3, lucky: 3 };
@@ -66,6 +66,34 @@ describe("buying", () => {
     const storage = new SafeStorage("upgrades-bad", null);
     storage.set("progress-v1", { upgrades: { slots: 99, tide: -4, crane: "x", lucky: 2.7 } });
     expect(loadProgress(storage).upgrades).toEqual({ slots: 2, tide: 0, crane: 0, lucky: 2 });
+  });
+});
+
+describe("first-buy offer after day 1 (#259)", () => {
+  it("is Slower tide, only once the player can pay for it and owns nothing", () => {
+    const p = fresh();
+    expect(firstBuyOffer(p)).toBeNull();
+    recordWin(p, "d01", 0, 10, 79);
+    expect(firstBuyOffer(p)).toBeNull();
+    recordWin(p, "d02", 1, 10, 1);
+    expect(firstBuyOffer(p)).toBe("tide");
+    expect(buyUpgrade(p, "tide")).toBe(true);
+    expect(firstBuyOffer(p)).toBeNull();
+  });
+
+  it("goes quiet when any other upgrade is already owned", () => {
+    const p = fresh();
+    recordWin(p, "d01", 0, 10, 1000);
+    buyUpgrade(p, "crane");
+    expect(firstBuyOffer(p)).toBeNull();
+  });
+
+  it("a sensible bot's first day always pays for it, and the day is still won with the upgrade", () => {
+    const d1 = DAYS[0]!;
+    const base = simulateDay(d1, sensiblePolicy, 1.0);
+    expect(base.won).toBe(true);
+    expect(base.coins).toBeGreaterThanOrEqual(UPGRADES.find((u) => u.id === "tide")!.levels[0]!.cost);
+    expect(simulateDay(DAYS[1]!, sensiblePolicy, 1.0, 1, 900, { ...NO_UPGRADES, tide: 1 }).won).toBe(true);
   });
 });
 

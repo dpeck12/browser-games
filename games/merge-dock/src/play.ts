@@ -13,7 +13,7 @@ import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
 import { nextDayLine } from "./next-day";
 import { shiftDay, shiftOrders } from "./shift";
 import { DockView, SHIP_ZONE, inShipZone, slotAt, slotCenter } from "./render";
-import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
+import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, firstBuyOffer, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
 import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
 import type { Policy } from "./sim/bots";
 import type { DayConfig } from "./sim/types";
@@ -118,6 +118,8 @@ export class PlayScene extends Scene {
   private pressOnMute = false;
   /** Day-end win screen: the rewarded offer is shown alone; Next day (the ad break) comes after. */
   private rewardStage = false;
+  /** The upgrade offered with one tap on the won day's end screen, or null (#259). */
+  private spendOffer: UpgradeId | null = null;
   /** Day 1 hint stays up until the first merge. */
   private teachMerge = false;
   /** Time (scene seconds) when a one-off day tip hides, or 0 for none. */
@@ -340,6 +342,7 @@ export class PlayScene extends Scene {
         } else if (hit(this.primary.rect, p)) void this.continueAfterDay();
         else if (this.secondary.root.visible && hit(this.secondary.rect, p)) {
           if (this.shift) this.goHome();
+          else if (this.spendOffer) this.buySpendOffer();
           else this.openShop("dayEnd");
         }
         break;
@@ -650,7 +653,25 @@ Best shift: ${this.progress.bestShift} ships`,
 
   /** The Upgrades button on day-end screens, with a badge when something can be bought. */
   private showSpendButton(): void {
+    // After a cleared campaign day, a player with nothing bought yet gets one tap to buy Slower tide (#259).
+    const special = this.daily !== null || this.rush || this.shift;
+    this.spendOffer = this.state.status === "won" && !special ? firstBuyOffer(this.progress) : null;
+    if (this.spendOffer) {
+      const def = UPGRADES.find((u) => u.id === this.spendOffer)!;
+      this.setButton(this.secondary, `Buy ${def.name}  ${def.levels[0]!.cost}`, endButtonX(END_BTN_W), END_BTN2_Y, false, "secondary", END_BTN_W);
+      return;
+    }
     this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", endButtonX(END_BTN_W), END_BTN2_Y, false, "secondary", END_BTN_W);
+  }
+
+  /** One tap, no ad: buy the offered first upgrade and say so; the button turns into Upgrades. */
+  private buySpendOffer(): void {
+    const id = this.spendOffer;
+    if (!id || !buyUpgrade(this.progress, id)) return;
+    saveProgress(this.game.storage, this.progress);
+    this.sound.play("pop");
+    this.overlayBody.text += `\nBought ${UPGRADES.find((u) => u.id === id)!.name}: ships wait 10% longer`;
+    this.showSpendButton();
   }
 
   private async continueAfterDay(): Promise<void> {

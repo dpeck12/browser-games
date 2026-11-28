@@ -1,5 +1,5 @@
 import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, itchLinks, openLink, themeCase, type ButtonKind, type EndGoal, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
 import { endGoal } from "./goal";
@@ -36,7 +36,7 @@ import {
  * build       between waves: spin, tap slots to build, Start wave
  * wave        wave running
  * paused      overlay; tap Resume to carry on (no ad on resume)
- * ended       map won or lost; buttons go through commercialBreak
+ * ended       map won or lost; the "again" button goes through RunBreaks
  * busy        waiting on an ad; ignores input
  */
 type Mode = "title" | "tapToStart" | "build" | "wave" | "paused" | "ended" | "busy";
@@ -116,6 +116,8 @@ export class PlayScene extends Scene {
   private speed = 1;
   private selected = -1;
   private sdkReady = false;
+  /** Decides when "Play again" is preceded by a mid-roll (every second finished map, 90 s gap, never on quit or pause). */
+  private readonly breaks: RunBreaks;
   private hasSpun = false;
 
   // Pointer gesture.
@@ -200,6 +202,7 @@ export class PlayScene extends Scene {
     private readonly autopilot = false,
   ) {
     super(game);
+    this.breaks = new RunBreaks(portal);
     this.progress = loadProgress(game.storage);
     this.muteButton = new MuteButton(audio, TAP);
     this.music = MusicBed.forAudio(audio, "ringKeep");
@@ -605,6 +608,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     const won = this.state.phase === "won";
     recordEnd(this.progress, this.state, recordKey(this.map, this.quick));
     saveProgress(this.game.storage, this.progress);
+    this.breaks.runEnded();
     this.setMode("ended");
     this.speed = 1;
     this.sfx(won ? "win" : "lose", won ? "win" : "lose", won ? 0.7 : 0.6);
@@ -650,7 +654,8 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     if (this.mode !== "ended") return;
     this.setMode("busy");
     this.overlay.visible = false;
-    const adShown = await this.portal.commercialBreak();
+    // Only the "again" button can lead to a break, and RunBreaks decides whether one is due; going back to the title never shows one.
+    const adShown = again ? await this.breaks.beforeNextRun() : false;
     if (again) {
       this.newRun();
       if (adShown) this.waitForTap("Tap to begin");

@@ -1,5 +1,5 @@
 import { Button, EndPanel, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, itchLinks, openLink, type Game, type GameAudio } from "@bg/core";
-import type { Portal } from "@bg/portal";
+import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyLevel, dayKey, liveStreak, recordDaily } from "./daily";
 import { endGoal } from "./goal";
@@ -134,6 +134,9 @@ export class PlayScene extends Scene {
     if (document.hidden && this.mode === "playing") this.pause();
   };
 
+  /** Decides when a level clear is followed by a mid-roll (every second clear, 90 s gap, never on pause). */
+  private readonly breaks: RunBreaks;
+
   constructor(
     game: Game,
     private readonly portal: Portal,
@@ -142,6 +145,7 @@ export class PlayScene extends Scene {
     private readonly devLevel?: number,
   ) {
     super(game);
+    this.breaks = new RunBreaks(portal);
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "beamBlend");
     this.end = new EndPanel(theme);
@@ -239,7 +243,7 @@ export class PlayScene extends Scene {
 
       case "paused":
         if (input.wasPressed("Escape") || input.wasPressed("KeyP") || (tap && this.primaryButton.contains(p))) this.resume();
-        else if (tap && this.secondaryButton.contains(p)) void this.toMenuWithBreak();
+        else if (tap && this.secondaryButton.contains(p)) this.toMenuFromPause();
         break;
 
       case "busy":
@@ -486,6 +490,7 @@ export class PlayScene extends Scene {
     this.levelTime = 0;
     if (this.levelIndex === 0) markHintSeen(this.progress, "goal");
     saveProgress(this.game.storage, this.progress);
+    this.breaks.runEnded();
     if (!this.audio.playSample("win", 0.7)) this.audio.play("win");
 
     const par = this.level.par;
@@ -521,8 +526,8 @@ export class PlayScene extends Scene {
     const wasDaily = this.daily !== null;
     this.mode = "busy";
     this.overlay.visible = false;
-    // Natural break between levels: the only place for a mid-roll.
-    const gate = await this.portal.commercialBreak();
+    // Natural break between levels: the only place for a mid-roll, and RunBreaks decides whether it is due.
+    const gate = await this.breaks.beforeNextRun();
     const toSelect = last ? primary : !primary;
     if (toSelect) this.showSelect();
     else if (wasDaily) this.openDaily();
@@ -547,13 +552,13 @@ export class PlayScene extends Scene {
     this.startGameplay();
   }
 
-  private async toMenuWithBreak(): Promise<void> {
+  /** Leaving from Pause: never an ad here (CrazyGames: no ads on pause or navigation buttons). */
+  private toMenuFromPause(): void {
     this.mode = "busy";
     this.overlay.visible = false;
     if (!this.daily) recordTime(this.progress, this.level.id, this.levelTime);
     this.levelTime = 0;
     saveProgress(this.game.storage, this.progress);
-    await this.portal.commercialBreak();
     this.showSelect();
   }
 
