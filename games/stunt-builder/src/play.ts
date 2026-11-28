@@ -1,4 +1,4 @@
-﻿import { FixedStep, MusicBed, MuteButton, Scene, Shake, TeachOverlay, Button as ThemedButton, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type BurstOptions, type Game, type GameAudio, type TapTarget } from "@bg/core";
+﻿import { FixedStep, MusicBed, MuteButton, PauseMenu, Scene, Shake, TeachOverlay, Button as ThemedButton, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type BurstOptions, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { RunEvents } from "./events";
@@ -17,7 +17,8 @@ import { theme } from "./theme";
  * ending   run over; the crash plays out for a moment
  * results  results panel with Retry / Garage
  * garage   swap parts, pick a course, Drive
- * paused, busy as in the other games
+ * paused   shared pause menu: Resume / Home (Home abandons the run and goes back to a fresh run, the state the game opens in)
+ * busy     as in the other games
  */
 type Mode = "ready" | "driving" | "ending" | "results" | "garage" | "paused" | "busy";
 
@@ -87,6 +88,8 @@ export class PlayScene extends Scene {
   private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body) });
   private readonly hintGfx = new Graphics();
   private readonly panel = new Container();
+  /** Rebuilt by showPaused (the view width changes on resize); null when not paused. */
+  private pauseMenu: PauseMenu | null = null;
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "driving") this.pause();
@@ -201,8 +204,13 @@ export class PlayScene extends Scene {
         }
         break;
       case "paused":
-        if ((input.pressed && !onPause) || pausePressed) void this.resume();
+      {
+        // Only the two buttons act; a stray tap does nothing. P, Esc and the pause button still resume.
+        const choice = input.pressed && !onPause ? this.pauseMenu?.tapAt(p) : null;
+        if (pausePressed || choice === "resume") void this.resume();
+        else if (choice === "home") this.goHome();
         break;
+      }
       default:
         break;
     }
@@ -310,6 +318,7 @@ export class PlayScene extends Scene {
 
   private async resume(): Promise<void> {
     this.setMode("busy");
+    this.pauseMenu = null;
     this.panel.removeChildren();
     // No ad on resume: a player could trigger one just by pressing pause.
     this.fixed.reset();
@@ -403,7 +412,17 @@ export class PlayScene extends Scene {
   }
 
   private showPaused(): void {
-    this.openPanel("Paused", COURSES[this.progress.course]!.name, { w: 700, h: 360, y: 170, prompt: "Tap to resume" });
+    this.panel.removeChildren();
+    this.buttons = [];
+    this.pauseMenu = new PauseMenu(theme, { w: this.game.viewWidth, h: this.game.designHeight });
+    this.pauseMenu.show(COURSES[this.progress.course]!.name);
+    this.panel.addChild(this.pauseMenu.root);
+  }
+
+  /** Pause menu, Home: abandon this run and go back to a fresh run of the course (the state the game opens in; it has no title screen). */
+  private goHome(): void {
+    this.pauseMenu = null;
+    this.newRun();
   }
 
   /** Dimmer plus a content-sized panel with a heading and body text. Returns the panel's top edge. */
