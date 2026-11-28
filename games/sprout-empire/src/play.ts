@@ -1,4 +1,4 @@
-import { bodyStyle, Button, darken, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Particles, Scene, Shake, TeachOverlay, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, darken, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, Particles, PauseMenu, Scene, Shake, TeachOverlay, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import { harvestBurstCount, harvestedPlots, MAX_PARTICLES, MAX_POPUPS, popupLabel, Popups, Pulses, POPUP_LIFE } from "./fx";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
@@ -10,7 +10,7 @@ import { theme } from "./theme";
 /**
  * title     title screen with Play
  * farm      the season: tap ready plots to harvest, buy from the shop
- * paused    pause overlay; tap to resume
+ * paused    pause menu: Resume and Home (Home goes to the title screen)
  */
 type Mode = "title" | "farm" | "paused";
 
@@ -43,6 +43,7 @@ export class PlayScene extends Scene {
   private readonly grid = new Graphics();
   private readonly hud = new Container();
   private readonly overlay = new Container();
+  private readonly pauseMenu = new PauseMenu(theme);
   private readonly overlayDim = new Graphics();
   private readonly overlayPanel = new Graphics();
   private readonly hudPanel = new Graphics();
@@ -122,7 +123,7 @@ export class PlayScene extends Scene {
     }
     this.stage.addChild(this.grid, this.hud, this.particles.root, this.popupLayer);
     // Mute is the last child, so it is visible and tappable on every screen and never shakes.
-    this.root.addChild(this.stage, this.overlay, this.mute.root);
+    this.root.addChild(this.stage, this.overlay, this.pauseMenu.root, this.mute.root);
     this.mute.place(1280 - 16 - MUTE_SIZE, 12);
   }
 
@@ -153,7 +154,7 @@ export class PlayScene extends Scene {
     // The rotate notice covers the game: stop the economy under it.
     if (this.game.blocked && this.mode === "farm") this.pause();
     this.music.update(this.mode === "farm" && !this.game.paused);
-    // The mute button / M key never count as a harvest, a purchase, Play or "tap to resume".
+    // The mute button / M key never count as a harvest, a purchase, Play or a pause-menu button.
     let press = input.pressed;
     if (input.pointerPressed && this.mute.contains(p)) {
       this.mute.toggle();
@@ -193,7 +194,13 @@ export class PlayScene extends Scene {
         break;
 
       case "paused":
-        if (press || input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+        else if (press) {
+          // Only the two buttons act; a tap anywhere else does nothing.
+          const choice = this.pauseMenu.tapAt(p);
+          if (choice === "resume") this.resume();
+          else if (choice === "home") this.goHome();
+        }
         break;
     }
 
@@ -341,16 +348,23 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
-    this.overlay.visible = true;
-    this.showOverlay("Paused", "Tap to resume");
-    this.showButtons([]);
+    this.overlay.visible = false;
+    this.pauseMenu.show();
     this.save();
   }
 
   private resume(): void {
     this.mode = "farm";
+    this.pauseMenu.hide();
     this.overlay.visible = false;
     this.portal.gameplayStart();
+  }
+
+  /** Pause menu, Home: back to the title screen. The farm is saved (the economy keeps running offline, as after a reload). */
+  private goHome(): void {
+    this.pauseMenu.hide();
+    this.save();
+    this.toTitle();
   }
 
   private toTitle(): void {
@@ -411,13 +425,11 @@ export class PlayScene extends Scene {
   private showOverlay(title: string, body: string): void {
     this.title.text = themeCase(theme, title);
     this.body.text = body;
-    // Title screen: tall panel with the intro text, button and legal line. Pause: a small panel.
-    const big = this.mode === "title";
+    // Title screen: tall panel with the intro text, button and legal line.
     this.overlayPanel.clear();
-    if (big) drawPanel(this.overlayPanel, theme, 190, 50, 900, 620);
-    else drawPanel(this.overlayPanel, theme, 340, 230, 600, 240);
-    this.title.position.set(640, big ? 130 : 300);
-    this.body.position.set(640, big ? 195 : 380);
+    drawPanel(this.overlayPanel, theme, 190, 50, 900, 620);
+    this.title.position.set(640, 130);
+    this.body.position.set(640, 195);
     this.overlay.visible = true;
   }
 
