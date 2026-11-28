@@ -1,13 +1,13 @@
 import { RunBreaks, createPortal } from "@bg/portal";
 import { audio, cue, music } from "./sfx";
-import { isFrozen, playTarget } from "./flow";
+import { isFrozen, playTarget, togglePause } from "./flow";
 import { LEVELS, levelAt, rateRun } from "./levels";
 import { Renderer } from "./render";
 import { STEP, WobbleSim } from "./sim";
 import { installTestHook, noteScreen } from "./test-hook";
 import { applyUiTheme, loadFonts } from "./ui-style";
 
-type Screen = "title" | "select" | "playing" | "crashed" | "result";
+type Screen = "title" | "select" | "playing" | "paused" | "crashed" | "result";
 
 const SAVE_KEY = "wobble-wheels-stars-v1";
 const HINT_SECONDS = 5;
@@ -77,10 +77,10 @@ $("play").addEventListener("click", async () => {
   else show("select");
 });
 $("select-back").addEventListener("click", () => show("title"));
-$("pause").addEventListener("click", () => {
-  portal.gameplayStop();
-  show("select");
-});
+$("pause").addEventListener("click", () => setPaused(togglePause(screen) === "paused"));
+$("pause-resume").addEventListener("click", () => setPaused(false));
+// Home leaves the run for the course list. The portal was told gameplay stopped when the run paused.
+$("pause-home").addEventListener("click", () => show("select"));
 $("result-next").addEventListener("click", async () => {
   // A break comes before at most every second run. After an ad, land on the course list for a fresh tap.
   if (await breaks.beforeNextRun()) {
@@ -128,14 +128,33 @@ function show(next: Screen): void {
   $("title").classList.toggle("hidden", next !== "title");
   $("select").classList.toggle("hidden", next !== "select");
   $("result").classList.toggle("hidden", next !== "result");
-  const inRun = next === "playing" || next === "crashed";
+  $("pause-panel").classList.toggle("hidden", next !== "paused");
+  const inRun = next === "playing" || next === "crashed" || next === "paused";
   $("hud").classList.toggle("hidden", !inRun);
   $("hint").classList.toggle("hidden", !inRun);
-  $("pause").classList.toggle("hidden", !inRun);
+  $("pause").classList.toggle("hidden", !inRun || next === "paused");
   $("toast").classList.toggle("hidden", !(next === "crashed"));
   if (next === "select") buildLevelButtons();
+  if (next === "paused") $("pause-level").textContent = $("hud-level").textContent;
   if (next === "playing") {
     $("hud-level").textContent = `${level + 1}. ${levelAt(level).name}`;
+  }
+}
+
+/** Pause or resume the run in progress. No ad on either, and a resume carries on exactly where the run was. */
+function setPaused(on: boolean): void {
+  if (on) {
+    if (togglePause(screen) !== "paused") return;
+    held = false;
+    show("paused");
+    portal.gameplayStop();
+  } else {
+    if (screen !== "paused") return;
+    held = false;
+    acc = 0;
+    lastFrame = performance.now();
+    show("playing");
+    if (!adPlaying && !tabHidden) portal.gameplayStart();
   }
 }
 
@@ -199,14 +218,13 @@ document.addEventListener("visibilitychange", () => {
   held = false;
   lastFrame = performance.now();
   acc = 0;
-  if (screen === "playing") {
-    if (tabHidden) portal.gameplayStop();
-    else if (!adPlaying) portal.gameplayStart();
-  }
+  // A hidden tab opens the pause panel; coming back never resumes by itself.
+  if (screen === "playing" && tabHidden) setPaused(true);
 });
 window.addEventListener("keydown", (e) => {
   if (e.code === "KeyM" && !e.repeat) toggleMute();
-  if (e.code === "Space" && !e.repeat) held = true;
+  if ((e.code === "KeyP" || e.code === "Escape") && !e.repeat) setPaused(togglePause(screen) === "paused");
+  if (e.code === "Space" && !e.repeat) held = screen === "playing";
 });
 window.addEventListener("keyup", (e) => {
   if (e.code === "Space") held = false;

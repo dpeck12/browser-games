@@ -9,3 +9,13 @@ export function playTarget(bestStars: readonly number[]): "level" | "select" {
 export function isFrozen(adPlaying: boolean, hidden: boolean): boolean {
   return adPlaying || hidden;
 }
+
+/**
+ * What a pause request (the Pause button, P or Esc) does on each screen: a run in progress pauses, a paused run
+ * resumes, and every other screen (title, course list, crash, result) ignores it.
+ */
+export function togglePause(screen: string): "paused" | "playing" | null {
+  if (screen === "playing") return "paused";
+  if (screen === "paused") return "playing";
+  return null;
+}

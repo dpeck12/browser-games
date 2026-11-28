@@ -37,7 +37,7 @@
       </div>
       <div id="toast" class="hidden"></div>
       <div id="hint" class="hidden">Hold anywhere to drive. Let go in the air to land.</div>
-      <button id="pause" class="hidden">Menu</button>
+      <button id="pause" class="hidden">Pause</button>
       <button id="mute" class="secondary" aria-pressed="false">Sound on</button>
 
       <div id="title" class="panel">
@@ -50,6 +50,13 @@
         <h2>Pick a course</h2>
         <div class="levels" id="levels"></div>
         <button class="secondary" id="select-back">Back</button>
+      </div>
+
+      <div id="pause-panel" class="panel hidden" role="dialog" aria-label="Paused">
+        <h2>Paused</h2>
+        <p id="pause-level"></p>
+        <button id="pause-resume">Resume</button>
+        <button class="secondary" id="pause-home">Home</button>
       </div>
 
       <div id="result" class="panel hidden">

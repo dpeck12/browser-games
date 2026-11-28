@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RunBreaks } from "@bg/portal";
-import { isFrozen, playTarget } from "./flow";
+import { isFrozen, playTarget, togglePause } from "./flow";
 
 describe("playTarget", () => {
   it("goes straight to course 1 on a first launch", () => {
@@ -33,5 +33,15 @@ describe("result-screen break cadence", () => {
     breaks.runEnded();
     expect(await breaks.beforeNextRun()).toBe(false);
     expect(calls).toBe(1);
+  });
+});
+
+describe("togglePause", () => {
+  it("pauses a run and resumes a paused run", () => {
+    expect(togglePause("playing")).toBe("paused");
+    expect(togglePause("paused")).toBe("playing");
+  });
+  it("ignores every other screen", () => {
+    for (const s of ["title", "select", "crashed", "result"]) expect(togglePause(s)).toBeNull();
   });
 });
