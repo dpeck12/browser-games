@@ -8,7 +8,8 @@
     "./theme-helpers": "./src/theme-helpers.ts",
     "./tokens": "./src/tokens.ts",
     "./sim-harness": "./src/sim-harness.ts",
-    "./audio": "./src/audio-entry.ts"
+    "./audio": "./src/audio-entry.ts",
+    "./shell": "./src/shell/index.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0"
