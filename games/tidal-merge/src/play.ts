@@ -294,7 +294,7 @@ export class PlayScene extends Scene {
   private drawPauseButton(): void {
     const { x, y, w, h } = this.pauseRect;
     this.pauseButton.clear().roundRect(x, y, w, h, 14 * (w / 60)).fill({ color: "#000000", alpha: 0.35 });
-    drawIcon(this.pauseButton, "pause", x + w / 2, y + h / 2, 44, "#ffffff");
+    drawIcon(this.pauseButton, "pause", x + w / 2, y + h / 2, 44, T.text);
   }
 
   /** The pause menu covers the whole view, so it is rebuilt when the view width changes. */
