@@ -10,6 +10,7 @@ import { DAYS } from "./days";
 import { endGoal } from "./goal";
 import { addBonusCoins, dayCleared, liveDailyStreak, loadProgress, recordDailyWin, recordLoss, recordPlay, recordRush, recordWin, saveProgress, type Progress } from "./progress";
 import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
+import { nextDayLine } from "./next-day";
 import { DockView, SHIP_ZONE, inShipZone, slotAt, slotCenter } from "./render";
 import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
 import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
@@ -506,6 +507,7 @@ export class PlayScene extends Scene {
     this.rewardAttempted = false;
     this.breaks.runEnded();
     this.lastCoins = s.coins;
+    let previewLines = 0;
     if (s.status === "won") {
       let best = false;
       let extra = "";
@@ -518,9 +520,12 @@ export class PlayScene extends Scene {
         extra = `\nRush x${RUSH_COIN_MULT}`;
       } else best = recordWin(this.progress, day.id, this.dayIndex, DAYS.length, s.coins);
       const last = !special && this.dayIndex === DAYS.length - 1;
+      // Leads into the next campaign day (#258): where the player is and what is new.
+      const preview = special ? "" : nextDayLine(this.dayIndex);
+      previewLines = preview ? 1 : 0;
       this.showOverlay(
         this.daily ? "Daily clear!" : this.rush ? "Rush clear!" : last ? "Harbour done!" : "Day clear!",
-        `${this.cfg.name}: all ${s.orders.length} ships sailed full.\n+${s.coins} coins${best ? " · best yet" : ""}${extra}`,
+        `${this.cfg.name}: all ${s.orders.length} ships sailed full.\n+${s.coins} coins${best ? " · best yet" : ""}${extra}${preview ? `\n${preview}` : ""}`,
         false,
         colors.positive,
       );
@@ -547,7 +552,8 @@ export class PlayScene extends Scene {
       this.setButton(this.primary, "Try again", W / 2, H * 0.74, false, "primary");
       this.showSpendButton();
     }
-    this.overlayBody.y = H * 0.44;
+    // The body is centred on its y: one more line moves the top up by half a line (42 px) to keep clear of the goal bar.
+    this.overlayBody.y = H * 0.44 - previewLines * 21;
     this.showEnd();
     this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
     saveProgress(this.game.storage, this.progress);

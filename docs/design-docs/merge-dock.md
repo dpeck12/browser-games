@@ -119,7 +119,7 @@ No purchases. Ads: `playBreak` on Play and Daily (GameDistribution's pre-roll on
 
 ### 3.2 Screens and hierarchy
 
-Screens: title with day picker, Rush, Daily and Upgrades buttons; "Tap to start" gate (only after an ad); play; paused; day-end (win with the rewarded offer, then Next day; or loss with Try again); upgrade shop. Positions are design px on the 1280 by 720 stage (`src/play.ts`, `src/render.ts`).
+Screens: title with day picker, Rush, Daily and Upgrades buttons; "Tap to start" gate (only after an ad); play; paused; day-end (win with a "Next: day N of 10, the day name (new: ...)" line from `src/next-day.ts` so the player sees what is coming (#258, 28 Nov 2026), the rewarded offer, then Next day; or loss with Try again); upgrade shop. Positions are design px on the 1280 by 720 stage (`src/play.ts`, `src/render.ts`).
 
 ```
 Play screen
