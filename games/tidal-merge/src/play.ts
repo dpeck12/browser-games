@@ -1,4 +1,4 @@
-import { Button, MusicPlayer, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, drawIcon, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { toMetres, toPixels } from "@bg/physics";
@@ -38,12 +38,11 @@ export class PlayScene extends Scene {
   private tapConsumed = false;
   /** Which mode the pause menu returns to. */
   private pausedFrom: "playing" = "playing";
-  private pauseRect = { x: 0, y: 4, w: 88, h: 88 };
   private pauseMenuW = 0;
 
   private readonly mute: MuteButton;
   private pauseMenu = new PauseMenu(theme);
-  private readonly pauseButton = new Graphics();
+  private readonly pauseButton = new PauseButton(T.text);
   /** A hidden tab opens the pause menu, as in the other games. */
   private readonly onVisibility = () => {
     if (document.hidden && this.canPause()) this.pause();
@@ -150,7 +149,7 @@ export class PlayScene extends Scene {
       this.mute.draw();
     }
     // The pause button is a button press too: it never also drags a piece or drops one.
-    const onPause = input.pointerPressed && this.canPause() && this.hitPause(p);
+    const onPause = input.pointerPressed && this.canPause() && this.pauseButton.contains(p);
     if (onPause) this.tapConsumed = true;
     const tap = input.pressed && !this.tapConsumed;
     let justPaused = false;
@@ -158,7 +157,7 @@ export class PlayScene extends Scene {
       this.pause();
       justPaused = true;
     }
-    this.pauseButton.visible = this.canPause();
+    this.pauseButton.root.visible = this.canPause();
 
     switch (this.mode) {
       case "paused":
@@ -286,17 +285,6 @@ export class PlayScene extends Scene {
     this.toTitle();
   }
 
-  private hitPause(p: { x: number; y: number }): boolean {
-    const r = this.pauseRect;
-    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
-  }
-
-  private drawPauseButton(): void {
-    const { x, y, w, h } = this.pauseRect;
-    this.pauseButton.clear().roundRect(x, y, w, h, 14 * (w / 60)).fill({ color: "#000000", alpha: 0.35 });
-    drawIcon(this.pauseButton, "pause", x + w / 2, y + h / 2, 44, T.text);
-  }
-
   /** The pause menu covers the whole view, so it is rebuilt when the view width changes. */
   private placePauseMenu(): void {
     const vw = this.game.viewWidth;
@@ -422,7 +410,7 @@ export class PlayScene extends Scene {
     this.legal.anchor.set(0.5, 1);
     this.overlay.addChild(this.overlayDim, this.title, this.body, this.legal, this.playButton.root, this.againButton.root, this.menuButton.root);
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.hud.addChild(this.pauseButton);
+    this.hud.addChild(this.pauseButton.root);
     this.root.addChild(this.world, this.hud, this.overlay, this.teach.root, this.pauseMenu.root, this.mute.root);
   }
 
@@ -445,8 +433,7 @@ export class PlayScene extends Scene {
     this.tideText.position.set(left, 470);
     this.comboText.position.set(left, 640);
     this.mute.place(vw - 104, 12);
-    this.pauseRect = { x: vw - 104 - 88 - 12, y: 4, w: 88, h: 88 };
-    this.drawPauseButton();
+    this.pauseButton.place(vw - 204, 4);
     this.placePauseMenu();
     // Skip sits in the left column under the tide meter: the top-centre is the dropper, the right is the ladder and mute.
     this.teach.placeSkip(Math.max(8, left - 75), 536);
