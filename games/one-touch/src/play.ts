@@ -10,6 +10,7 @@ import {
   MuteButton,
   objectRadius,
   Particles,
+  PauseMenu,
   Scene,
   Shake,
   TeachOverlay,
@@ -33,7 +34,7 @@ import { theme } from "./theme";
  * flying    simulation running
  * crashed   short pause showing the crash, then back to ready
  * complete  level clear overlay, tap to continue (ad break here)
- * paused    paused overlay, tap to resume
+ * paused    pause menu: Resume and Home (Home returns to the level the game opens on)
  * resuming  after a pause: frozen in place until the player presses again
  * busy      waiting on an ad; ignores input
  */
@@ -85,6 +86,8 @@ export class PlayScene extends Scene {
   private readonly overlayTitle = new Text({ text: "", style: display(theme.scale.heading, { fill: C.accent }) });
   private readonly overlayBody = new Text({ text: "", style: body(theme.scale.body, { align: "center" }) });
   private readonly overlayPrompt = new Text({ text: "", style: display(34, { fill: C.primary }) });
+  /** Shared pause menu (#231). Rebuilt in resize() because the view width changes with the window. */
+  private pauseMenu = new PauseMenu(theme);
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "flying") this.pause();
@@ -120,7 +123,7 @@ export class PlayScene extends Scene {
     this.view = new WorldView(game.viewWidth, game.designHeight);
     this.buildHud();
     this.hud.addChild(this.teach.root);
-    this.root.addChild(this.view.root, this.particles.root, this.hud, this.overlay, this.mute.root);
+    this.root.addChild(this.view.root, this.particles.root, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
   }
 
   override enter(): void {
@@ -190,7 +193,13 @@ export class PlayScene extends Scene {
         break;
 
       case "paused":
-        if (tap || pausePressed) this.resumeFromPause();
+        if (pausePressed) this.resumeFromPause();
+        else if (tap) {
+          // Only the two buttons act; a tap anywhere else does nothing.
+          const choice = this.pauseMenu.tapAt(this.game.toDesign(input.pointer.x, input.pointer.y));
+          if (choice === "resume") this.resumeFromPause();
+          else if (choice === "home") this.goHome();
+        }
         break;
 
       case "resuming":
@@ -327,11 +336,18 @@ export class PlayScene extends Scene {
     this.mode = "paused";
     this.portal.gameplayStop();
     this.analytics.track("pause", { level: this.level.id });
-    this.showOverlay("Paused", this.level.name, "Tap to resume");
+    this.pauseMenu.show(this.level.name);
+  }
+
+  /** Pause menu, Home: leave this attempt and go back to where the game opens (the unlocked level, ready to fly). */
+  private goHome(): void {
+    this.pauseMenu.hide();
+    this.loadLevel(clampLevel(this.progress.unlocked));
   }
 
   private resumeFromPause(): void {
     // No ad here: resuming a pause is not a natural break.
+    this.pauseMenu.hide();
     this.overlay.visible = false;
     this.mode = "resuming";
     this.hint.text = "Hold to continue";
@@ -381,6 +397,14 @@ export class PlayScene extends Scene {
     this.overlayTitle.position.set(w / 2, h / 2 - 105);
     this.overlayBody.position.set(w / 2, h / 2 + 5);
     this.overlayPrompt.position.set(w / 2, h / 2 + 115);
+
+    const wasOpen = this.pauseMenu.visible;
+    const subtitle = this.level?.name ?? "";
+    this.root.removeChild(this.pauseMenu.root);
+    this.pauseMenu.root.destroy({ children: true });
+    this.pauseMenu = new PauseMenu(theme, { w, h });
+    this.root.addChildAt(this.pauseMenu.root, this.root.children.indexOf(this.mute.root));
+    if (wasOpen) this.pauseMenu.show(subtitle);
   }
 
   private showOverlay(title: string, body: string, prompt: string): void {
@@ -406,12 +430,13 @@ export class PlayScene extends Scene {
       .fill(C.primary);
 
     if (this.hint.visible) this.hint.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
-    if (this.mode === "complete" || this.mode === "paused") this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+    if (this.mode === "complete") this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
   }
 
   override tapTargets(): TapTarget[] {
     const mute = { x: this.pauseRect.x - 100, y: this.pauseRect.y, w: 88, h: 88, label: "mute" };
-    return this.mode === "paused" || this.mode === "busy" ? [mute] : [{ ...this.pauseRect, label: "pause" }, mute];
+    if (this.mode === "paused") return [mute, { ...this.pauseMenu.resumeButton.bounds, label: "resume" }, { ...this.pauseMenu.homeButton.bounds, label: "home" }];
+    return this.mode === "busy" ? [mute] : [{ ...this.pauseRect, label: "pause" }, mute];
   }
 
   private pointerOnPauseButton(): boolean {
