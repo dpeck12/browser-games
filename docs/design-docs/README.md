@@ -27,6 +27,21 @@ All 20 docs below are **as-built**: written on 2026-11-27 from the code (commit 
 | Abyss Serpent | abyss-serpent | [abyss-serpent.md](abyss-serpent.md) | 42/52 (81%) |
 | Wobble Wheels | wobble-wheels | [wobble-wheels.md](wobble-wheels.md) | 43/54 (80%) |
 
+## Planned games (epic #240, design docs before code)
+
+Written 28 Nov 2026 for games that do not exist yet. They are not scored by `check-design-docs.mjs` until a `games/<folder>` exists, so no score is listed; each must pass the checker before its game code starts, and game code waits for #249 (shared meta system).
+
+| Game | Ticket | Replaces | Doc |
+|---|---|---|---|
+| Hearthwick (match-3, restoration meta) | #241 | Tidal Merge | [hearthwick.md](hearthwick.md) |
+| Cinderdeck (card roguelite) | #242 | Sprout Empire | [cinderdeck.md](cinderdeck.md) |
+| The Last Ferry (narrative) | #243 | Wobble Wheels | [last-ferry.md](last-ferry.md) |
+| Letterfall (word) | #244 | Moonlit Fang | [letterfall.md](letterfall.md) |
+| Dead Air (trivia) | #245 | Ringhop | [dead-air.md](dead-air.md) |
+| The Brass Oracle (trivia) | #245 | Ringhop | [brass-oracle.md](brass-oracle.md) |
+
+#245 has two competing docs (Dead Air and The Brass Oracle). Dan picks one; neither is deleted.
+
 ## Findings across the games (from writing the docs)
 
 These are game problems the docs surfaced, not document problems. Each doc lists its own under 6.4 and "Gaps to close". They are leads to turn into board items, not yet verified fixes.
