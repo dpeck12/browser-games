@@ -372,6 +372,11 @@ export class DockView {
     // water with a line of foam where they meet, the planks have a lit top edge, and the sun glows. All plain shapes
     // drawn once here, so the per-frame cost is unchanged.
     g.rect(0, 0, 1280, 720).fill(moodGradient(theme, pal.sky));
+    // Sun, with a glow (#236). It sets on the horizon between the HUD text and the Skip button: drawn before the sea, so
+    // the sea hides its lower half. It used to sit at (820, 52), in the HUD band, where it read as a stray orange button
+    // behind Skip and the coin counter on every play frame.
+    drawGlow(g, theme, 430, 128, 40, pal.sun);
+    g.circle(430, 128, 40).fill(pal.sun).circle(420, 116, 11).fill({ color: lightColour(theme), alpha: 0.3 });
     // Sea on the left, dock planks on the right.
     g.rect(0, 120, 520, 600).fill(verticalGradient(mix(pal.seaTop, lightColour(theme), 0.18), pal.seaTop));
     g.rect(0, 420, 520, 300).fill(verticalGradient(mix(pal.seaBottom, pal.seaTop, 0.4), pal.seaBottom));
@@ -386,9 +391,6 @@ export class DockView {
     g.rect(520, 108, 760, 4).fill({ color: pal.plankDark, alpha: 0.4 });
     // Bollards on the dock edge.
     for (const y of [180, 420, 660]) g.circle(520, y, 16).fill(theme.colors.ink).circle(520, y, 10).fill(theme.materials.metal!).circle(516, y - 4, 4).fill({ color: lightColour(theme), alpha: 0.5 });
-    // Sun, with a glow.
-    drawGlow(g, theme, 820, 52, 30, pal.sun);
-    g.circle(820, 52, 30).fill(pal.sun).circle(812, 44, 10).fill({ color: lightColour(theme), alpha: 0.3 });
     drawVignette(g, theme, 1280, 720);
   }
 
@@ -469,12 +471,13 @@ export class DockView {
         const code = (l.line ?? 0) * 10 + l.tier;
         const left = s.ship!.needs[code] ?? 0;
         drawCrate(g, code, cx - 22, sy - 8, 96, left === 0 ? 0.35 : 1);
-        // Count as pips: one dot per crate still wanted, ticks for delivered.
+        // Count as pips: one dot per crate still wanted, ticks for delivered. Radius 15 (30 units across) so they read at
+        // phone size (#237); four still fit the 140-high sign.
         for (let k = 0; k < l.count; k++) {
-          const px = cx + 34;
-          const py = sy - 46 + k * 28;
-          if (k < l.count - left) g.circle(px, py, 12).fill(COLORS.tick);
-          else g.circle(px, py, 12).fill(COLORS.signPip);
+          const px = cx + 36;
+          const py = sy - 42 + k * 33;
+          if (k < l.count - left) g.circle(px, py, 15).fill(COLORS.tick);
+          else g.circle(px, py, 15).fill(COLORS.signPip);
         }
       });
       // Tide bar under the sign.

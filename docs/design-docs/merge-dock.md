@@ -125,8 +125,8 @@ Screens: title with day picker, Rush, Daily and Upgrades buttons; "Tap to start"
 ```
 Play screen
 +------------------------------------------------------------------------------+
-| Day 3/10 · Gull hour                   14 coins   [mute 88]  [pause 88]       |
-| Ship 2 of 6          (coins = this day's earnings, right-aligned at x 1062)    |
+| Day 3/10 · Gull hour (36)  (sun)  [Skip]  14 coins (36) [mute 88]  [pause 88] |
+| Ship 2 of 6 (40)     (coins = this day's earnings, right-aligned at x 1062)    |
 |                      +--------------+      +-----+-----+-----+-----+         |
 |   ~ water ~          |  order sign  |      |blkd | [1] |     | blkd|         |
 |                      | 2x barrel    |      +-----+-----+-----+-----+         |
@@ -141,17 +141,20 @@ Play screen
 ```
 
 ```
-Day-end screen, win, after the rewarded offer
-+------------------------------------------------------------------------------+
-|                          DAY CLEAR!   (88 px)                                 |
-|        Gull hour: all 6 ships sailed full.                                    |
-|        +42 coins · best yet                                                   |
-|        Next upgrade: Slower tide   42 / 80 coins   (goal bar)                 |
-|                          [   Next day   ]   (y 533)                           |
-|                          [ Upgrades  NEW ]  (y 637)                           |
-+------------------------------------------------------------------------------+
-First on a win (once per session): [ Double today's coins ] (y 518) and [ No thanks ] (y 634).
-Loss: title "Dock full" or "Missed the tide", ships filled N of M, [ Try again ] and [ Upgrades ].
+Day-end screen, win, after the rewarded offer (#238: the panel sits on the right, x 440 to 1260, so the ship stays visible on the left under a 0.4 dimmer)
++----------------------+-------------------------------------------------------+
+|                      |              DAY CLEAR!   (88 px)                      |
+|   ship, sign and     |   Gull hour: all 6 ships sailed full.                  |
+|   sea still show     |   +42 coins · best yet                                 |
+|   (x 75 to 455)      |   Next: day 4 of 10, ... (new: ...)                    |
+|                      |   Next upgrade: Slower tide   42 / 80 coins (goal bar) |
+|                      |            [   Next day   ]   400 wide, y 524          |
+|                      |            [ Upgrades  NEW ]  400 wide, y 628          |
++----------------------+-------------------------------------------------------+
+First on a win (once per session): [ Double today's coins ] and [ No thanks ], both 460 wide, same y as the pair above.
+Loss: title "Dock full" or "Missed the tide", ships filled N of M, [ Try again ] and [ Upgrades ], both 400 wide.
+Both buttons of a pair share one width (400 comes from `endLayout` in `@bg/core`), and the stack ends 32 px (`SPACE.l`) above the panel's bottom edge. On itch the pair moves to the left of the panel and the Rate and More games links stack on its right.
+On a win the ship has already sailed, so the left shows empty sea; on a loss the ship is still in the water.
 ```
 
 What the player must read, in priority order:
@@ -160,6 +163,8 @@ What the player must read, in priority order:
 2. Free dock slots and the crates in them (tier shown by shape, size and pips).
 3. The hint line while it is showing.
 4. Coins and the day name, top left and top right.
+
+Skip (day 1 only) is deliberately last: it is a small soft pill (112 by 56 drawn, 55% opacity, text 31) inside its full 88 px tap target (`quietSkip` in `packages/core/src/teach.ts`), so it no longer outshines the sign. The orange disc that used to sit behind Skip in every play frame was the harbour's sun, drawn at (820, 52) inside the HUD band; it now sets on the horizon at (430, 128) between the header and Skip (`drawBackground` in `src/render.ts`). Header text is 36 units (day) and 40 (ship), coins 36, and the count pips on the order sign have radius 15 (30 across), all above the 31-unit rule; at 852 by 393 the header is about 19 and 21 px on screen.
 
 Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`); the upgrade shop's description lines are 26 px (`src/play.ts`, `desc` text), under the 31 px rule. The layout check in `docs/display-test-findings.md` (2026-11-26) reports tap size, safe area, text size and off-screen as ok on the title and first gameplay screen only.
 
@@ -192,7 +197,7 @@ Palette from `src/theme.ts`: background #c0eefa, surface #acdae6, text and ink #
 
 How it serves the mechanic: the sunny, low-contrast water keeps the dock grid and the ship sign the only high-contrast shapes, so the two things to read are the two things that stand out; tier is carried by crate shape so a merged crate looks different from two crates; the cosy mood is deliberately set against the tide timer, which supplies the pressure.
 
-Depth (27 Nov 2026, #234): the first visual critique ([visual-quality-rubric.md](../visual-quality-rubric.md), scored by the checking agent with no second critic) gave 6 of 12: hierarchy 2, depth 1, cohesion 2, thumbnail 1, because the harbour was flat bands and the title panel hid the ship. The harbour now has sky and sea gradients, a dock shadow with foam, a glowing sun, a shaded hull with a shadow on the water, a soft shadow under the order sign, bevelled slots and a highlight on each crate (`src/render.ts`, all drawn once or as plain shapes, so no extra per-frame cost). Order-sign and tier pips and the tide bar are larger for phones. Re-looked at the play frames: depth is about 2, so the total is about 7, still **below the pass line of 8**. Open: the title screen hides the harbour and the ship (#235), the order sign and ship do not yet lead the eye and Skip is too prominent (#236), the header text is small on a phone (#237), and the end screen buttons differ in width (#238). The tide, which is the hook, is not visible on the title screen.
+Depth (27 Nov 2026, #234): the first visual critique ([visual-quality-rubric.md](../visual-quality-rubric.md), scored by the checking agent with no second critic) gave 6 of 12: hierarchy 2, depth 1, cohesion 2, thumbnail 1, because the harbour was flat bands and the title panel hid the ship. The harbour now has sky and sea gradients, a dock shadow with foam, a glowing sun, a shaded hull with a shadow on the water, a soft shadow under the order sign, bevelled slots and a highlight on each crate (`src/render.ts`, all drawn once or as plain shapes, so no extra per-frame cost). Order-sign and tier pips and the tide bar are larger for phones. Re-looked at the play frames: depth is about 2, so the total is about 7, still **below the pass line of 8**. 28 Nov 2026 (#236 to #238): Skip is now a quiet pill and the sun no longer sits behind the HUD, so the order sign and ship lead the play screen; the header text and sign pips are larger; the day-end screen has equal-width buttons, clear bottom padding and a right-hand panel that leaves the ship visible. Before and after phone shots (852 by 393) were compared by the agent that made the change, with no second critic, so treat any score from them as optimistic: hierarchy looks like 3 at phone size, and the total should be re-scored with `node scripts/design/critique-shots.mjs merge-dock` (not done in this change). Still open: the tide, which is the hook, is not visible on the title screen, and on a win the sailed ship leaves the left of the end screen empty.
 
 ### 4.2 Juice and audio
 

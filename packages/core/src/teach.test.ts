@@ -138,4 +138,21 @@ describe("TeachOverlay", () => {
     o.skip();
     expect(o.skipContains({ x: 640, y: 60 })).toBe(false);
   });
+
+  it("a quiet Skip draws smaller than its 88 px tap target, which does not shrink", () => {
+    const { storage } = memoryStorage();
+    const loud = new TeachOverlay(storage, "loud");
+    const quiet = new TeachOverlay(storage, "quiet", { quietSkip: true });
+    for (const o of [loud, quiet]) o.place(1280, 720);
+    expect(loud.skipDrawn.h).toBe(88);
+    expect(quiet.skipDrawn.h).toBeLessThan(88);
+    expect(quiet.skipDrawn.w).toBeLessThan(loud.skipDrawn.w);
+    // Centred in the tap target.
+    expect(quiet.skipDrawn.x + quiet.skipDrawn.w / 2).toBeCloseTo(640, 5);
+    expect(quiet.skipDrawn.y + quiet.skipDrawn.h / 2).toBeCloseTo(64, 5);
+    quiet.start([tap]);
+    // The edge of the tap target outside the drawn pill still counts.
+    expect(quiet.skipContains({ x: 640, y: 24 })).toBe(true);
+    expect(quiet.skipContains({ x: 640, y: 104 })).toBe(true);
+  });
 });

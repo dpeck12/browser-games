@@ -137,7 +137,17 @@ export interface TeachOptions {
   fontFamily?: string;
   /** Skip button fill (use the theme's surface colour so the text colour reads on it). Default dark. */
   panelColor?: string;
+  /**
+   * Draw Skip as a small soft pill instead of a full-size button, for screens where it competes with what the player must
+   * read first. The tap target stays the full 88 px; only what is drawn shrinks and fades.
+   */
+  quietSkip?: boolean;
 }
+
+/** Skip text size in design units: never below the 31-unit readable minimum. */
+const SKIP_FONT = 31;
+/** What a quiet Skip draws inside its tap target. */
+const QUIET_SKIP = { w: 112, h: 56, alpha: 0.55, textAlpha: 0.8 } as const;
 
 /** The ghost-hand overlay. Add `root` to the HUD layer; it draws in design coordinates. */
 export class TeachOverlay {
@@ -147,14 +157,18 @@ export class TeachOverlay {
   private readonly trail = new Graphics();
   private readonly caption: Text;
   private readonly skipBox = new Graphics();
+  /** Quiet Skip only: the full-size tap target, drawn almost transparent. */
+  private readonly skipHit = new Graphics();
   private readonly skipText: Text;
   private skipRect = { x: 0, y: 0, w: 150, h: 88 };
   private time = 0;
   private readonly color: string;
   private readonly panelColor: string;
+  private readonly quiet: boolean;
 
   constructor(storage: SafeStorage, id: string, opts: TeachOptions = {}) {
     this.progress = new TeachProgress(storage, id);
+    this.quiet = opts.quietSkip ?? false;
     this.color = opts.color ?? "#ffffff";
     this.panelColor = opts.panelColor ?? "#000000";
     const fill = opts.textColor ?? "#ffffff";
@@ -164,10 +178,13 @@ export class TeachOverlay {
       style: { fill, fontFamily, fontSize: 34, fontWeight: "700", stroke: { color: "#000000", width: 6 }, align: "center" },
     });
     this.caption.anchor.set(0.5);
-    this.skipText = new Text({ text: "Skip", style: { fill, fontFamily, fontSize: 30, fontWeight: "700" } });
+    this.skipText = new Text({ text: "Skip", style: { fill, fontFamily, fontSize: SKIP_FONT, fontWeight: "700" } });
     this.skipText.anchor.set(0.5);
-    this.skipBox.label = BUTTON_LABEL;
-    this.root.addChild(this.trail, this.hand, this.caption, this.skipBox, this.skipText);
+    if (this.quiet) this.skipText.alpha = QUIET_SKIP.textAlpha;
+    // A loud Skip is its own tap target. A quiet one draws a small pill, so a separate near-invisible graphic covers the
+    // full tap target and carries the label that display tests use to measure it.
+    (this.quiet ? this.skipHit : this.skipBox).label = BUTTON_LABEL;
+    this.root.addChild(this.trail, this.hand, this.caption, this.skipHit, this.skipBox, this.skipText);
     this.root.visible = false;
     this.root.eventMode = "none";
   }
@@ -242,8 +259,20 @@ export class TeachOverlay {
 
   private drawSkip(): void {
     const r = this.skipRect;
-    this.skipBox.clear().roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: this.panelColor, alpha: 0.9 }).stroke({ color: this.color, width: 3, alpha: 0.5 });
+    const d = this.skipDrawn;
+    const alpha = this.quiet ? QUIET_SKIP.alpha : 0.9;
+    if (this.quiet) this.skipHit.clear().roundRect(r.x, r.y, r.w, r.h, 18).fill({ color: this.panelColor, alpha: 0.01 });
+    this.skipBox.clear().roundRect(d.x, d.y, d.w, d.h, this.quiet ? 14 : 18).fill({ color: this.panelColor, alpha }).stroke({ color: this.color, width: this.quiet ? 2 : 3, alpha: this.quiet ? 0.25 : 0.5 });
     this.skipText.position.set(r.x + r.w / 2, r.y + r.h / 2);
+  }
+
+  /** The rectangle Skip is drawn in: the tap target, or a smaller one centred in it for a quiet Skip. */
+  get skipDrawn(): { x: number; y: number; w: number; h: number } {
+    const r = this.skipRect;
+    if (!this.quiet) return { ...r };
+    const w = Math.min(r.w, QUIET_SKIP.w);
+    const h = Math.min(r.h, QUIET_SKIP.h);
+    return { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h };
   }
 
   private drawHand(step: TeachStep, pose: HandPose): void {

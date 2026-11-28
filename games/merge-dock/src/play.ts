@@ -1,4 +1,4 @@
-import { Button as CoreButton, EndPanel, FixedStep, Rng, MuteButton, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, itchLinks, openLink, type AutoplayStep, type ButtonKind, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button as CoreButton, EndPanel, FixedStep, Rng, MuteButton, SPACE, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, endLayout, itchLinks, openLink, type AutoplayStep, type ButtonKind, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { deliverableSlot, shouldTeachDelivery } from "./teach-plan";
@@ -36,6 +36,24 @@ const H = 720;
 const { colors } = theme;
 
 /**
+ * Day-end screens (#238): the panel sits on the right so the ship (x 75 to 455) stays visible on the left under a light
+ * dimmer. Button width comes from `endLayout`, the stack is pinned to the panel's bottom with `SPACE.l` below it, and
+ * both buttons of a pair share one width.
+ */
+const END_PANEL = { x: 440, y: 24, w: 820, h: 680 };
+const END_CX = END_PANEL.x + END_PANEL.w / 2;
+const END_BTN_W = endLayout(theme, 2).buttons[0]!.w;
+/** The rewarded pair ("Double today's coins" and "No thanks") needs a wider pair than the standard one. */
+const END_REWARD_BTN_W = 460;
+const END_BTN2_Y = END_PANEL.y + END_PANEL.h - SPACE.l - theme.shape.buttonHeight / 2;
+const END_BTN1_Y = END_BTN2_Y - theme.shape.buttonHeight - SPACE.s;
+/** Day-end dimmer: light enough to see the ship through it (the title and pause keep the full dimmer). */
+const END_DIM_ALPHA = 0.4;
+const ITCH = import.meta.env.VITE_PORTAL === "itch";
+/** Centre of the end-screen buttons: panel centre, or the left of the panel on itch where the Rate and More games links take the right. */
+const endButtonX = (w: number): number => (ITCH ? END_PANEL.x + SPACE.l + w / 2 : END_CX);
+
+/**
  * A button that can switch between the theme's primary and secondary looks (core Button fixes its kind at creation, so
  * both are built and one is shown). `rect` is its tap target in design units.
  */
@@ -46,20 +64,22 @@ class Btn {
   text = "";
   private readonly variants: Record<ButtonKind, CoreButton>;
 
-  constructor(w: number) {
-    this.variants = { primary: new CoreButton(theme, "", "primary", w), secondary: new CoreButton(theme, "", "secondary", w) };
+  constructor(private readonly baseW: number) {
+    this.variants = { primary: new CoreButton(theme, "", "primary", baseW), secondary: new CoreButton(theme, "", "secondary", baseW) };
     this.root.addChild(this.variants.primary.root, this.variants.secondary.root);
-    this.rect = { x: 0, y: 0, w, h: theme.shape.buttonHeight };
+    this.rect = { x: 0, y: 0, w: baseW, h: theme.shape.buttonHeight };
   }
 
-  /** Shows the button with `label`, centred on (cx, cy). */
-  set(label: string, cx: number, cy: number, kind: ButtonKind, video: boolean): void {
+  /** Shows the button with `label`, centred on (cx, cy). `w` overrides the width for this call only (default: the width it was built with). */
+  set(label: string, cx: number, cy: number, kind: ButtonKind, video: boolean, w: number = this.baseW): void {
     this.text = label;
     this.root.visible = true;
+    this.rect.w = w;
     this.rect.x = cx - this.rect.w / 2;
     this.rect.y = cy - this.rect.h / 2;
     for (const k of ["primary", "secondary"] as const) {
       const v = this.variants[k];
+      v.setWidth(w);
       v.root.visible = k === kind;
       v.setText(label);
       v.place(cx, cy);
@@ -113,9 +133,10 @@ export class PlayScene extends Scene {
   private pressOnSkip = false;
 
   private readonly hud = new Container();
-  private readonly dayText = new Text({ text: "", style: displayStyle(theme, theme.scale.body) });
-  private readonly shipText = new Text({ text: "", style: bodyStyle(theme, 36, { fill: colors.textMuted }) });
-  private readonly coinText = new Text({ text: "", style: displayStyle(theme, theme.scale.body, { fill: colors.accent }) });
+  // Header text (#237): 36 and 40 design units, well over the 31-unit minimum, so it still reads at 852x393 (about 19 and 21 px).
+  private readonly dayText = new Text({ text: "", style: displayStyle(theme, 36) });
+  private readonly shipText = new Text({ text: "", style: bodyStyle(theme, 40, { fill: colors.textMuted }) });
+  private readonly coinText = new Text({ text: "", style: displayStyle(theme, 36, { fill: colors.accent }) });
   private readonly pauseButton = new Graphics();
   private readonly pauseRect = { x: W - 100, y: 8, w: 88, h: 88 };
   private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", wordWrap: true, wordWrapWidth: 1000 }) });
@@ -168,8 +189,9 @@ export class PlayScene extends Scene {
     this.sound = new DockSound(audio);
     this.view.cue = (c) => this.sound.cue(c);
     this.end = new EndPanel(theme);
-    this.teach = new TeachOverlay(game.storage, "first-merge", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
-    this.teachShip = new TeachOverlay(game.storage, "first-delivery", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
+    // quietSkip (#236): Skip is a small soft pill, so the order sign and the ship are the first read.
+    this.teach = new TeachOverlay(game.storage, "first-merge", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme), quietSkip: true });
+    this.teachShip = new TeachOverlay(game.storage, "first-delivery", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme), quietSkip: true });
     this.primary = new Btn(340);
     this.secondary = new Btn(520);
     this.prevDay = new Btn(88);
@@ -528,13 +550,14 @@ export class PlayScene extends Scene {
         `${this.cfg.name}: all ${s.orders.length} ships sailed full.\n+${s.coins} coins${best ? " · best yet" : ""}${extra}${preview ? `\n${preview}` : ""}`,
         false,
         colors.positive,
+        true,
       );
       this.rewardStage = shouldOfferReward({ coins: s.coins, offeredThisSession: this.rewardOffered });
       if (this.rewardStage) {
         // Rewarded offer alone first, once per session; the Next day button only appears afterwards.
         this.rewardOffered = true;
-        this.setButton(this.secondary, "Double today's coins", W / 2, H * 0.72, this.portal.hasAds, "primary");
-        this.setButton(this.primary, "No thanks", W / 2, H * 0.88, false, "secondary");
+        this.setButton(this.secondary, "Double today's coins", endButtonX(END_REWARD_BTN_W), END_BTN1_Y, this.portal.hasAds, "primary", END_REWARD_BTN_W);
+        this.setButton(this.primary, "No thanks", endButtonX(END_REWARD_BTN_W), END_BTN2_Y, false, "secondary", END_REWARD_BTN_W);
       } else {
         this.showNextStage();
       }
@@ -547,9 +570,10 @@ export class PlayScene extends Scene {
           : `No room for the next crate. Merge early to keep space.\nShips filled: ${s.shipsDone} of ${s.orders.length}`,
         false,
         colors.danger,
+        true,
       );
       this.rewardStage = false;
-      this.setButton(this.primary, "Try again", W / 2, H * 0.74, false, "primary");
+      this.setButton(this.primary, "Try again", endButtonX(END_BTN_W), END_BTN1_Y, false, "primary", END_BTN_W);
       this.showSpendButton();
     }
     // The body is centred on its y: one more line moves the top up by half a line (42 px) to keep clear of the goal bar.
@@ -562,9 +586,10 @@ export class PlayScene extends Scene {
 
   /** Day-end extras under the result text: the upgrade goal, and (itch only) links in a column on the right of the panel. */
   private showEnd(): void {
-    this.end.show(endGoal(this.progress), import.meta.env.VITE_PORTAL === "itch" ? itchLinks("merge-dock") : []);
-    this.end.placeGoal(W / 2, H * 0.44 + 74);
-    this.end.placeLinks(W - 160 - 135, H * 0.74 - 44, "column");
+    this.end.show(endGoal(this.progress), ITCH ? itchLinks("merge-dock") : []);
+    this.end.placeGoal(END_CX, H * 0.44 + 74);
+    // 270 is the width of a core link button; the column's top lines up with the first button.
+    this.end.placeLinks(END_PANEL.x + END_PANEL.w - SPACE.l - 135, END_BTN1_Y - theme.shape.buttonHeight / 2, "column");
   }
 
   /** Leave the reward offer: show the Next day button alone. */
@@ -572,13 +597,13 @@ export class PlayScene extends Scene {
     this.rewardStage = false;
     const special = this.daily !== null || this.rush;
     const last = this.dayIndex === DAYS.length - 1;
-    this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", W / 2, H * 0.74, false, "primary");
+    this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", endButtonX(END_BTN_W), END_BTN1_Y, false, "primary", END_BTN_W);
     this.showSpendButton();
   }
 
   /** The Upgrades button on day-end screens, with a badge when something can be bought. */
   private showSpendButton(): void {
-    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", W / 2, H * 0.885, false, "secondary");
+    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", endButtonX(END_BTN_W), END_BTN2_Y, false, "secondary", END_BTN_W);
   }
 
   private async continueAfterDay(): Promise<void> {
@@ -711,10 +736,10 @@ export class PlayScene extends Scene {
   // --- HUD --------------------------------------------------------------
 
   private buildHud(): void {
-    this.dayText.position.set(24, 20);
-    this.shipText.position.set(24, 60);
+    this.dayText.position.set(24, 12);
+    this.shipText.position.set(24, 56);
     this.coinText.anchor.set(1, 0);
-    this.coinText.position.set(W - 218, 26);
+    this.coinText.position.set(W - 218, 24);
     this.mute.place(W - 200, 8);
     this.hint.anchor.set(0.5);
     this.hint.position.set(W / 2, H - 44);
@@ -812,10 +837,13 @@ export class PlayScene extends Scene {
   }
 
   /** `small` is the compact pause panel; `titleColor` defaults to the accent. */
-  private showOverlay(title: string, body: string, small = false, titleColor: string = colors.accent): void {
+  private showOverlay(title: string, body: string, small = false, titleColor: string = colors.accent, dayEnd = false): void {
+    const cx = dayEnd ? END_CX : W / 2;
     this.overlayDim.visible = true;
-    this.overlayTitle.position.set(W / 2, H * 0.2);
-    this.overlayBody.x = W / 2;
+    // The dimmer is drawn once at alpha 0.75; scale it down on day-end screens so the ship shows through.
+    this.overlayDim.alpha = dayEnd ? END_DIM_ALPHA / 0.75 : 1;
+    this.overlayTitle.position.set(cx, H * 0.2);
+    this.overlayBody.x = cx;
     this.overlayTitle.text = title;
     this.overlayTitle.style.fill = titleColor;
     this.overlayBody.text = body;
@@ -824,11 +852,12 @@ export class PlayScene extends Scene {
     this.primary.root.visible = true;
     const g = this.overlayPanel.clear();
     if (small) drawPanel(g, theme, 340, 70, 600, 380);
+    else if (dayEnd) drawPanel(g, theme, END_PANEL.x, END_PANEL.y, END_PANEL.w, END_PANEL.h);
     else drawPanel(g, theme, 120, 36, 1040, 650);
   }
 
-  private setButton(b: Btn, label: string, cx: number, cy: number, video: boolean, kind: ButtonKind): void {
-    b.set(label, cx, cy, kind, video);
+  private setButton(b: Btn, label: string, cx: number, cy: number, video: boolean, kind: ButtonKind, w?: number): void {
+    b.set(label, cx, cy, kind, video, w);
   }
 
   private updateHud(): void {
