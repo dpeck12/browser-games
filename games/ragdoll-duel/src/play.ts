@@ -1,4 +1,4 @@
-import { Button, FixedStep, MusicBed, MuteButton, Rng, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, FixedStep, MusicBed, MuteButton, PauseMenu, Rng, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import type { Opponent } from "@bg/ai";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
@@ -15,7 +15,7 @@ import { theme } from "./theme";
  * fighting   round in progress
  * decided    round won; physics plays the fall out, banner shows how
  * matchOver  victory/defeat overlay; tap continues (ad break here)
- * paused     paused overlay
+ * paused     shared pause menu: Resume / Home (Home abandons the match and shows the rival card again)
  * busy       waiting on an ad
  */
 type Mode = "intro" | "banner" | "fighting" | "decided" | "matchOver" | "paused" | "busy";
@@ -63,6 +63,8 @@ export class PlayScene extends Scene {
   private queuedSwing = false;
   private pauseRect = { x: 0, y: 8, w: 88, h: 88 };
   private resumeTo: Mode = "fighting";
+  /** Built on each pause (the view width changes on resize); null when not paused. */
+  private pauseMenu: PauseMenu | null = null;
   private readonly mute: MuteButton;
   /** Ad breaks: before every second match, never before the first, never on pause or resume. */
   private readonly breaks: RunBreaks;
@@ -188,9 +190,13 @@ export class PlayScene extends Scene {
         if (tap || (this.options.autoplay && this.modeTime > 2)) void this.continueAfterMatch();
         break;
 
-      case "paused":
-        if (tap || pausePressed) void this.resume();
+      case "paused": {
+        // Only the two buttons act; a stray tap does nothing. P, Esc and the pause button still resume.
+        const choice = tap ? this.pauseMenu?.tapAt(p) : null;
+        if (pausePressed || choice === "resume") void this.resume();
+        else if (choice === "home") this.goHome();
         break;
+      }
 
       case "busy":
         break;
@@ -314,13 +320,30 @@ export class PlayScene extends Scene {
     if (this.mode !== "fighting" && this.mode !== "banner") return;
     this.resumeTo = this.mode;
     this.portal.gameplayStop();
-    this.showOverlay("Paused", `vs ${RIVALS[this.rivalIndex]!.name}`, "Tap to resume");
+    this.closePauseMenu();
+    this.pauseMenu = new PauseMenu(theme, { w: this.game.viewWidth, h: this.game.designHeight });
+    this.pauseMenu.show(`vs ${RIVALS[this.rivalIndex]!.name}`);
+    // Above the HUD and the mute button's neighbours, below the mute button itself.
+    this.root.addChildAt(this.pauseMenu.root, this.root.children.indexOf(this.mute.root));
     this.setMode("paused");
+  }
+
+  private closePauseMenu(): void {
+    this.pauseMenu?.root.removeFromParent();
+    this.pauseMenu = null;
+  }
+
+  /** Pause menu, Home: abandon this match and go back to the rival card ("Tap to fight"), the screen the game opens on. */
+  private goHome(): void {
+    this.closePauseMenu();
+    this.banner.visible = false;
+    this.banner.style.fill = C.text;
+    this.startMatch();
   }
 
   private async resume(): Promise<void> {
     this.setMode("busy");
-    this.overlay.visible = false;
+    this.closePauseMenu();
     // No ad on resume: a player could trigger one just by pressing pause.
     this.fixed.reset();
     this.portal.gameplayStart();
