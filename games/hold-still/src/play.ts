@@ -1,4 +1,4 @@
-import { Button, MusicPlayer, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { MoveStopWatch, shouldTeach } from "./teach-watch";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
@@ -19,7 +19,7 @@ const num = (hex: string): number => parseInt(hex.slice(1), 16);
  * title     Play and Shop
  * shop      spend coins on permanent upgrades
  * playing   steer with one thumb; stand still to shoot
- * paused    run frozen (window blur, tab hidden, or a fresh run waiting after an ad); only a deliberate tap resumes
+ * paused    run frozen (window blur, tab hidden): the shared pause menu with Resume and Home; also the "Ready?" gate after an ad, where a tap starts
  * levelup   pick 1 of 3 upgrades (the sim is paused)
  * over      run summary
  */
@@ -62,6 +62,12 @@ export class PlayScene extends Scene {
   private bannerTime = 0;
   private readonly stillText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, stroke: { color: T.ink, width: 4 } }) });
   private readonly pauseLayer = new Container();
+  /** The shared pause menu (Resume and Home). Rebuilt in `layout` when the view width changes. */
+  private pauseMenu = new PauseMenu(theme, { w: 1280, h: H });
+  private pauseMenuW = 1280;
+  private pauseSubtitle = "";
+  /** "menu" while the Resume/Home menu is up; "ready" for the tap-to-play gate after an ad. */
+  private pauseKind: "menu" | "ready" = "menu";
   private readonly pauseG = new Graphics();
   private readonly pauseTitle = new Text({ text: "Paused", style: displayStyle(theme, S.heading, { fill: T.accent, stroke: { color: T.ink, width: 6 } }) });
   private readonly pauseHint = new Text({ text: "Tap to resume", style: bodyStyle(theme, S.body, { align: "center", stroke: { color: T.ink, width: 4 } }) });
@@ -126,10 +132,22 @@ export class PlayScene extends Scene {
     this.acc = 0;
     this.portal.gameplayStop();
     this.music.stop(0.3);
-    this.pauseTitle.text = title;
-    this.pauseHint.text = hint;
-    this.pauseLayer.visible = true;
+    if (title === "Paused") {
+      this.pauseKind = "menu";
+      this.pauseSubtitle = `${Math.floor(this.run.t)} s into the run`;
+      this.pauseMenu.show(this.pauseSubtitle);
+    } else {
+      this.pauseKind = "ready";
+      this.pauseTitle.text = title;
+      this.pauseHint.text = hint;
+      this.pauseLayer.visible = true;
+    }
     this.layout();
+  }
+
+  /** Pause menu, Home: abandon this run and go back to the title screen. */
+  private goHome(): void {
+    this.toTitle();
   }
 
   private resumeRun(): void {
@@ -138,6 +156,7 @@ export class PlayScene extends Scene {
     this.anchor = null;
     this.acc = 0;
     this.pauseLayer.visible = false;
+    this.pauseMenu.hide();
     this.portal.gameplayStart();
     this.music.play("holdStill", { energy: 0.35 + 0.6 * Math.min(1, this.run.t / DURATION) });
   }
@@ -209,7 +228,16 @@ export class PlayScene extends Scene {
 
       case "paused":
         // A fresh press only (not a drag that was already down), never within 0.3 s of pausing, never while hidden.
-        if (input.pointerPressed && this.modeTime > 0.3 && !this.tapConsumed && !this.game.blocked && !document.hidden) this.resumeRun();
+        if (this.game.blocked || document.hidden || this.modeTime <= 0.3) break;
+        if (this.pauseKind === "ready") {
+          if (input.pointerPressed && !this.tapConsumed) this.resumeRun();
+        } else if (input.wasPressed("Escape") || input.wasPressed("KeyP")) {
+          this.resumeRun();
+        } else if (input.pointerPressed && !this.tapConsumed) {
+          const choice = this.pauseMenu.tapAt(p);
+          if (choice === "resume") this.resumeRun();
+          else if (choice === "home") this.goHome();
+        }
         break;
 
       case "levelup":
@@ -374,6 +402,7 @@ export class PlayScene extends Scene {
     this.hud.visible = false;
     this.cards.visible = false;
     this.pauseLayer.visible = false;
+    this.pauseMenu.hide();
     this.overlay.visible = true;
     this.refreshTitle();
   }
@@ -551,11 +580,22 @@ export class PlayScene extends Scene {
     this.pauseHint.anchor.set(0.5);
     this.pauseLayer.addChild(this.pauseG, this.pauseTitle, this.pauseHint);
     this.pauseLayer.visible = false;
-    this.root.addChild(this.world, this.hud, this.cards, this.pauseLayer, this.overlay, this.mute.root);
+    this.root.addChild(this.world, this.hud, this.cards, this.pauseLayer, this.pauseMenu.root, this.overlay, this.mute.root);
   }
 
   private layout(): void {
     const vw = this.game.viewWidth;
+    if (vw !== this.pauseMenuW) {
+      // The menu is sized when built, so a changed view width needs a new one in the same place.
+      const old = this.pauseMenu;
+      const was = old.visible;
+      this.pauseMenu = new PauseMenu(theme, { w: vw, h: H });
+      this.pauseMenuW = vw;
+      this.root.addChildAt(this.pauseMenu.root, this.root.getChildIndex(old.root));
+      this.root.removeChild(old.root);
+      old.root.destroy({ children: true });
+      if (was) this.pauseMenu.show(this.pauseSubtitle);
+    }
     this.overlayDim.clear().rect(0, 0, vw, H).fill(this.mode === "over" ? { color: T.overlay, alpha: 0.85 } : T.bg);
     this.title.position.set(vw / 2, this.mode === "shop" ? 70 : 130);
     this.body.position.set(vw / 2, 316);
