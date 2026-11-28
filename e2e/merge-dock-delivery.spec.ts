@@ -40,13 +40,30 @@ test("merge-dock: day 1 teaches the merge, then delivering to a ship, then stops
     await expect.poll(() => has(/^Skip$/), { timeout: 10_000, message: "first demo (merge) shows a Skip button" }).toBe(true);
 
     // Day 1 starts with two tier-1 crates in slots 5 and 6 (second row); slots 0 and 3 are locked. Merging 5 onto 6 leaves the tier-2 crate in 6.
+    // The game samples the pointer once per frame (packages/core input.ts). Playwright fires press, moves and release
+    // within a millisecond or two, so on a loaded machine the whole drag lands inside one frame: the press is then read
+    // at the drop point, not on the crate, and nothing is picked up (#264). Let a couple of frames pass at each stage,
+    // as a finger would.
+    const frames = (n: number) =>
+      page.evaluate(
+        (count) =>
+          new Promise<void>((resolve) => {
+            const tick = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => tick(left - 1)));
+            tick(count);
+          }),
+        n,
+      );
     const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
       const a = await toPage(from);
       const b = await toPage(to);
       await page.mouse.move(a.x, a.y);
+      await frames(2);
       await page.mouse.down();
-      await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
-      await page.mouse.move(b.x, b.y, { steps: 4 });
+      await frames(3);
+      await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2);
+      await frames(2);
+      await page.mouse.move(b.x, b.y);
+      await frames(3);
       await page.mouse.up();
       await page.waitForTimeout(400);
     };
