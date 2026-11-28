@@ -44,6 +44,9 @@ type Mode = "title" | "tapToStart" | "build" | "wave" | "paused" | "ended" | "bu
 const C = theme.colors;
 const M = theme.materials;
 /** Display font (HUD numbers, titles, buttons) and body font (sentences, hints, captions), in the theme's colours. */
+/** Next-wave preview in the status panel: top of the block and the line height (caption text is 31 design units, #175). */
+const NEXT_TOP = 180;
+const NEXT_LINE = 42;
 const display = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => displayStyle(theme, size, extra);
 const body = (size: number, extra: TextStyleOptions = {}): TextStyleOptions => bodyStyle(theme, size, extra);
 /** Hex "#rrggbb" to the number Particles wants. */
@@ -129,17 +132,17 @@ export class PlayScene extends Scene {
   private pendingTurn = 0;
 
   private readonly hud = new Container();
-  private readonly waveText = new Text({ text: "", style: display(30) });
-  private readonly goldText = new Text({ text: "", style: display(30, { fill: C.accent }) });
-  private readonly keepText = new Text({ text: "", style: body(24, { fill: C.textMuted }) });
+  private readonly waveText = new Text({ text: "", style: display(theme.scale.caption) });
+  private readonly goldText = new Text({ text: "", style: display(theme.scale.caption, { fill: C.accent }) });
+  private readonly keepText = new Text({ text: "", style: body(theme.scale.caption, { fill: C.textMuted }) });
   private readonly statusPlate = new Graphics();
   private readonly keepBar = new Graphics();
-  private readonly nextText = new Text({ text: "", style: body(24, { lineHeight: 34 }) });
+  private readonly nextText = new Text({ text: "", style: body(theme.scale.caption, { lineHeight: NEXT_LINE }) });
   private readonly nextDots = new Graphics();
   /** One level/upgrade-cost label per slot, shown under each standing tower in the build phase. */
-  private readonly levelLabels: Text[] = Array.from({ length: TUNING.slots }, () => new Text({ text: "", style: body(24, { fill: C.accent, stroke: { color: C.ink, width: 5 }, align: "center", lineHeight: 28 }) }));
-  private readonly sideHint = new Text({ text: "", style: body(24, { fill: C.textMuted, align: "center", wordWrap: true, wordWrapWidth: SIDE_W }) });
-  private readonly hint = new Text({ text: "", style: body(30, { stroke: { color: C.ink, width: 6 } }) });
+  private readonly levelLabels: Text[] = Array.from({ length: TUNING.slots }, () => new Text({ text: "", style: body(theme.scale.caption, { fill: C.accent, stroke: { color: C.ink, width: 5 }, align: "center", lineHeight: 36 }) }));
+  private readonly sideHint = new Text({ text: "", style: body(theme.scale.caption, { fill: C.textMuted, align: "center", wordWrap: true, wordWrapWidth: SIDE_W }) });
+  private readonly hint = new Text({ text: "", style: body(theme.scale.caption, { stroke: { color: C.ink, width: 6 } }) });
   private readonly pauseButton = new Graphics();
   private pauseRect = { x: 0, y: 12, w: TAP, h: TAP };
   private readonly muteButton: MuteButton;
@@ -934,7 +937,7 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     this.waveText.position.set(24, 20);
     this.goldText.position.set(24, 62);
     this.keepText.position.set(24, 104);
-    this.nextText.position.set(24, 172);
+    this.nextText.position.set(24, NEXT_TOP);
     // The right panel is 270 wide so two tower buttons (131 each) have room for a 25 px name beside the icon.
     const right = w - 24 - SIDE_W;
     this.sideHint.position.set(right + SIDE_W / 2, 110);
@@ -1004,17 +1007,17 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     setText(this.waveText, total === null ? `Wave ${s.wave + 1}` : `Wave ${Math.min(s.wave + 1, total)}/${total}`);
     setText(this.goldText, `Gold ${s.gold}`);
     setText(this.keepText, `Keep ${s.keep}/${TUNING.keepHp}`);
-    this.keepBar.clear().roundRect(24, 140, 220, 14, 7).fill({ color: C.ink, alpha: 0.6 }).roundRect(24, 140, (220 * s.keep) / TUNING.keepHp, 14, 7).fill(s.keep > 6 ? C.positive : C.danger);
+    this.keepBar.clear().roundRect(24, 148, 220, 14, 7).fill({ color: C.ink, alpha: 0.6 }).roundRect(24, 148, (220 * s.keep) / TUNING.keepHp, 14, 7).fill(s.keep > 6 ? C.positive : C.danger);
 
     // Next wave preview (build phase), one coloured dot per enemy type.
     const next = s.phase === "build" ? waveCounts(this.map, s.wave) : [];
     this.nextDots.clear();
     const lines = next.map(([kind, n]) => `     ${n} ${kind}${n === 1 ? "" : "s"}`);
     setText(this.nextText, lines.length ? ["Next wave", ...lines].join("\n") : "");
-    next.forEach(([kind], i) => this.nextDots.circle(36, 223 + i * 34, 10).fill(ENEMY_COLOR[kind]).stroke({ color: C.ink, width: 2 }));
+    next.forEach(([kind], i) => this.nextDots.circle(36, NEXT_TOP + NEXT_LINE * (i + 1.5), 10).fill(ENEMY_COLOR[kind]).stroke({ color: C.ink, width: 2 }));
     this.nextDots.visible = this.nextText.visible = building;
     // Status plate behind the wave, gold, keep and next-wave text.
-    const plateH = lines.length ? 172 + 34 * (lines.length + 1) + 6 : 168;
+    const plateH = lines.length ? NEXT_TOP + NEXT_LINE * (lines.length + 1) + 6 : 176;
     drawPanel(this.statusPlate.clear(), theme, 10, 10, 252, plateH - 10);
 
     // Tower level and next upgrade cost, under each standing tower (build phase only).

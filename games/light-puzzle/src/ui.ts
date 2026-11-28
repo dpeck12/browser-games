@@ -89,7 +89,7 @@ function drawGlyph(g: Graphics, icon: ButtonIcon, color: string): void {
       // Curved arrow: an arc plus a head; restart is a near-full circle.
       const sweep = icon === "undo" ? Math.PI * 1.1 : Math.PI * 1.7;
       const start = -Math.PI / 2;
-      g.arc(0, 2, 12, start, start + sweep).stroke({ color, width: 5 });
+      g.moveTo(Math.cos(start) * 12, 2 + Math.sin(start) * 12).arc(0, 2, 12, start, start + sweep).stroke({ color, width: 5 });
       const hx = Math.cos(start) * 12;
       const hy = 2 + Math.sin(start) * 12;
       g.poly([hx - 9, hy, hx + 3, hy - 8, hx + 3, hy + 8]).fill(color);

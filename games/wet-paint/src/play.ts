@@ -351,7 +351,7 @@ export class PlayScene extends Scene {
     this.teach.place(1280, 720);
     this.hud.addChild(this.levelText, this.paintText, this.undoButton.root, this.teach.root);
 
-    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: colors.overlay, alpha: 0.75 });
+    this.overlayDim.rect(-640, 0, 2560, 720).fill({ color: colors.overlay, alpha: 0.75 }); // Bleeds past the design width: the stage mask clips it, and on a view wider than 1280 (expand fit) it still covers the edge (#178).
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.overlayPanel, this.title, this.body);

@@ -418,7 +418,7 @@ export class PlayScene extends Scene {
     // Skip sits in the free space left of the mute button, clear of the HUD panel and the shop.
     this.teach.placeSkip(900, 20, 150);
 
-    this.overlayDim.rect(0, 0, 1280, 720).fill({ color: theme.colors.overlay, alpha: 0.75 });
+    this.overlayDim.rect(-640, 0, 2560, 720).fill({ color: theme.colors.overlay, alpha: 0.75 }); // Bleeds past the design width: the stage mask clips it, and on a view wider than 1280 (expand fit) it still covers the edge (#178).
     this.title.anchor.set(0.5);
     this.title.position.set(640, 150);
     this.body.anchor.set(0.5, 0);

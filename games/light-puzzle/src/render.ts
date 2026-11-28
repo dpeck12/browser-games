@@ -194,7 +194,8 @@ export class BoardView {
       if (extra) {
         for (let k = 0; k < 8; k++) {
           const a = (k / 8) * Math.PI * 2 + o.time;
-          g.arc(x, y, r + 7, a, a + 0.4).stroke({ color: colors.text, width: 3 });
+          // moveTo first: an arc drawn after another shape is otherwise joined to the origin by a stray line (#175).
+          g.moveTo(x + Math.cos(a) * (r + 7), y + Math.sin(a) * (r + 7)).arc(x, y, r + 7, a, a + 0.4).stroke({ color: colors.text, width: 3 });
         }
       }
       drawSymbols(g, x, y, l.color, tr.received[i]!, s * 0.5, tr.lit[i]!, tr.lit[i] ? colors.ink : col);

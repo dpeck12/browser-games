@@ -3,6 +3,8 @@
 //     Play, render, audio and analytics files may use it (seeds, cosmetic jitter).
 //  2. No portal SDK globals or script URLs outside packages/portal.
 //  3. No raw hex colours: delegated to scripts/design/check-source.mjs.
+//  4. Every Graphics `.arc(` has a `moveTo(` on the same line or one of the two lines above it. An arc with no current
+//     point is joined to the origin by a stray line (#175; see packages/core/src/arc-origin.test.ts).
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -31,6 +33,7 @@ for (const top of ["games", "packages"]) {
     lines.forEach((line, i) => {
       const code = /^\s*(\*|\/\*)/.test(line) ? "" : line.replace(/\/\/.*$/, "");
       if (isSim && !isTest && /Math\.random\b/.test(code)) problems.push(`${rel}:${i + 1} Math.random in sim code (use Rng from @bg/core)`);
+      if (!isTest && /\.arc\(/.test(code) && !/moveTo\(/.test(`${lines[i - 2] ?? ""}${lines[i - 1] ?? ""}${line}`)) problems.push(`${rel}:${i + 1} arc( with no moveTo( to its start point just before it (stray line from the origin)`);
       if (!inPortal && !isTest && SDK.test(code)) problems.push(`${rel}:${i + 1} portal SDK reference outside @bg/portal`);
     });
   }

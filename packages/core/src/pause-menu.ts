@@ -46,7 +46,7 @@ export class PauseMenu {
   ) {
     const w = opts.w ?? FIELD.w;
     const h = opts.h ?? FIELD.h;
-    const dim = new Graphics().rect(0, 0, w, h).fill({ color: theme.colors.overlay, alpha: 0.75 });
+    const dim = new Graphics().rect(-640, 0, w + 1280, h).fill({ color: theme.colors.overlay, alpha: 0.75 }); // Bleeds past the view: the stage mask clips it, and an expand-fit view can be wider than the design (#178).
     const panel = drawPanel(new Graphics(), theme, (w - PANEL_W) / 2, (h - PANEL_H) / 2, PANEL_W, PANEL_H);
     this.title = new Text({ text: themeCase(theme, "Paused"), style: displayStyle(theme, theme.scale.heading, { fill: theme.colors.accent }) });
     this.title.anchor.set(0.5);

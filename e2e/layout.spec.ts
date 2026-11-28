@@ -15,6 +15,8 @@ import { KNOWN, type Rule } from "./known-issues";
  *   off-screen  every tap target lies fully inside the viewport
  *   safe-area   no tap target sits inside the notch / home-bar insets of a phone
  *   text-size   no canvas text is smaller than MIN_TEXT on-screen px (screens 800 px wide and up)
+ *   edge-strip  the title screen is painted to both side edges of the canvas: with the legal footer (or a wide phone) the
+ *               view is wider than 16:9, and a dim or backdrop drawn only to 1280 design px leaves a light strip (#178)
  *
  * Known failures are listed in known-issues.ts with an issue number. They pass
  * with an annotation. If a known failure stops happening the test fails, so the
@@ -30,7 +32,8 @@ const MIN_TAP_DESIGN = 88;
 const MIN_TEXT = 14;
 /** Insets the phone runs pretend to have (the game is told the same values through CSS, see helpers.ts). */
 const INSETS = PHONE_INSETS;
-const START_LABEL = /^(play|start|tap to (play|start)|new game|begin|go)\b/i;
+// "quick run" is Ring Keep's title button: without it this test never reached its play screen and missed its 24 px text (#175).
+const START_LABEL = /^(play|start|quick run|tap to (play|start)|new game|begin|go)\b/i;
 /** Games without the hook. Empty: Wobble Wheels has its own DOM version (games/wobble-wheels/src/test-hook.ts). */
 const NO_CORE = new Set<string>();
 
@@ -43,6 +46,38 @@ interface Snapshot {
   texts: BgText[];
 }
 
+/**
+ * Compares a 2 px column at the left edge of the canvas with one at the right edge, on three rows clear of the HUD.
+ * A symmetric game matches on at least one row; a strip of page background on one side matches on none (#178).
+ * Returns a description of the mismatch, or null.
+ */
+async function edgeStrip(page: Page): Promise<string | null> {
+  const png = (await page.screenshot({ type: "png" })).toString("base64");
+  return page.evaluate(async (b64) => {
+    const c = document.querySelector("canvas")?.getBoundingClientRect();
+    if (!c) return null;
+    const img = new Image();
+    img.src = "data:image/png;base64," + b64;
+    await img.decode();
+    const scale = img.width / window.innerWidth;
+    const cv = document.createElement("canvas");
+    cv.width = img.width;
+    cv.height = img.height;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
+    const px = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data;
+    const diffs = [0.35, 0.55, 0.85].map((f) => {
+      const y = c.y + c.height * f;
+      const l = px(c.x + 2, y);
+      const r = px(c.x + c.width - 3, y);
+      return Math.abs(l[0]! - r[0]!) + Math.abs(l[1]! - r[1]!) + Math.abs(l[2]! - r[2]!);
+    });
+    const best = Math.min(...diffs);
+    return best > 45 ? "left and right edges of the canvas differ in colour (strip of page background?), smallest difference " + best : null;
+  }, png);
+}
+
 async function snapshot(page: Page, screen: Snapshot["screen"]): Promise<Snapshot> {
   const data = await page.evaluate(() => {
     const bg = window.__bg as BgApi;
@@ -52,7 +87,7 @@ async function snapshot(page: Page, screen: Snapshot["screen"]): Promise<Snapsho
 }
 
 function check(device: Device, snaps: Snapshot[]): Record<Rule, string[]> {
-  const out: Record<Rule, string[]> = { "tap-size": [], "off-screen": [], "safe-area": [], "text-size": [] };
+  const out: Record<Rule, string[]> = { "tap-size": [], "off-screen": [], "safe-area": [], "text-size": [], "edge-strip": [] };
   const name = (b: BgInteractive) => b.label || "(icon)";
   for (const s of snaps) {
     for (const b of s.interactives) {
@@ -85,6 +120,7 @@ for (const game of games) {
           await page.waitForFunction(() => window.__bg?.scene, undefined, { timeout: LOAD_TIMEOUT });
           await page.waitForTimeout(800);
           const snaps: Snapshot[] = [await snapshot(page, "title")];
+          const strip = await edgeStrip(page);
 
           const start = snaps[0]!.texts.find((t) => START_LABEL.test(t.text));
           if (start) {
@@ -103,6 +139,7 @@ for (const game of games) {
             return Math.max(0, Math.min(l.bottom, c.bottom) - Math.max(l.top, c.top));
           });
           const found = check(device, snaps);
+          if (strip) found["edge-strip"].push(`title: ${strip}`);
           if (legalOverlap > 1) found["off-screen"].push(`legal footer covers ${Math.round(legalOverlap)} px of the canvas`);
           const dir = join(ROOT, "test-results", "layout");
           mkdirSync(dir, { recursive: true });

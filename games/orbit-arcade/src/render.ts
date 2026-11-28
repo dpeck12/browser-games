@@ -188,7 +188,11 @@ export class WorldView {
         const rz = TUNING.holePullArc * TUNING.ringRadii[h.ring]!;
         // Gravity well: a faint halo showing where the ship is slowed.
         t.circle(p.x, p.y, rz).stroke({ color: COLORS.holeHalo, width: 2, alpha: 0.3 * alpha });
-        for (let i = 0; i < 3; i++) t.arc(p.x, p.y, 24, spin + (i * Math.PI * 2) / 3, spin + (i * Math.PI * 2) / 3 + 1.2).stroke({ color: COLORS.holeHalo, width: 4, alpha });
+        for (let i = 0; i < 3; i++) {
+          const a0 = spin + (i * Math.PI * 2) / 3;
+          // moveTo first: the circle drawn just before would otherwise be joined to this arc through the origin (#175).
+          t.moveTo(p.x + Math.cos(a0) * 24, p.y + Math.sin(a0) * 24).arc(p.x, p.y, 24, a0, a0 + 1.2).stroke({ color: COLORS.holeHalo, width: 4, alpha });
+        }
         t.circle(p.x, p.y, TUNING.holeRadius).fill({ color: COLORS.holeCore, alpha });
         t.circle(p.x, p.y, TUNING.holeRadius).stroke({ color: COLORS.holeHalo, width: 2, alpha });
       } else if (h.kind === "gate") {
