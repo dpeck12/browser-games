@@ -1,4 +1,4 @@
-import { Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { LEVELS } from "./levels";
@@ -13,7 +13,8 @@ import { theme } from "./theme";
  * fuse      short countdown, charges flash
  * blast     physics runs until everything settles
  * results   stars + Retry / Next (ad break when leaving)
- * paused, busy as in the other games
+ * paused    shared pause menu: Resume / Home (Home abandons the attempt and reloads the level the game opens on)
+ * busy      as in the other games
  */
 type Mode = "plan" | "fuse" | "blast" | "results" | "paused" | "busy";
 
@@ -70,6 +71,8 @@ export class PlayScene extends Scene {
   private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: theme.colors.text }) });
   private readonly detonateText = new Text({ text: themeCase(theme, "Detonate!"), style: displayStyle(theme, theme.scale.button, { fill: theme.colors.onPrimary }) });
   private readonly panel = new Container();
+  /** Rebuilt by showPaused (the view width changes on resize); null when not paused. */
+  private pauseMenu: PauseMenu | null = null;
   private pauseRect: Rect = { x: 0, y: 8, w: 88, h: 88 };
   private muteRect: Rect = { x: 0, y: 8, w: 88, h: 88 };
   private trayRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
@@ -202,9 +205,13 @@ export class PlayScene extends Scene {
         this.updateStars();
         if (pressed) this.buttons.find((b) => hit(b, p))?.onTap();
         break;
-      case "paused":
-        if (pressed || pausePressed) this.resume();
+      case "paused": {
+        // Only the two buttons act; a stray tap does nothing. P, Esc and the pause button still resume.
+        const choice = pressed ? this.pauseMenu?.tapAt(p) : null;
+        if (pausePressed || choice === "resume") this.resume();
+        else if (choice === "home") this.goHome();
         break;
+      }
       default:
         break;
     }
@@ -407,10 +414,22 @@ export class PlayScene extends Scene {
   }
 
   private showPaused(): void {
-    this.openPanel("Paused", LEVELS[this.levelIndex]!.name, "Tap to resume", 340);
+    this.panel.removeChildren();
+    this.buttons = [];
+    this.pauseMenu = new PauseMenu(theme, { w: this.game.viewWidth, h: this.game.designHeight });
+    this.pauseMenu.show(LEVELS[this.levelIndex]!.name);
+    this.panel.addChild(this.pauseMenu.root);
+  }
+
+  /** Pause menu, Home: abandon this attempt and reload the level the game opens on (there is no title screen). */
+  private goHome(): void {
+    this.pauseMenu = null;
+    this.panel.removeChildren();
+    this.loadLevel(clampLevel(this.progress.unlocked));
   }
 
   private resume(): void {
+    this.pauseMenu = null;
     this.panel.removeChildren();
     // No ad on resume: breaks only come between attempts (see leaveResults).
     if (this.started) this.portal.gameplayStart();
