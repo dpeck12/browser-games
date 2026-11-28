@@ -535,6 +535,8 @@ export class PlayScene extends Scene {
     this.lastCoins = s.coins;
     let previewLines = 0;
     if (s.status === "won") {
+      // The player's very first cleared day goes straight to Next day, with no ad offer in the way (#261).
+      const firstClear = !special && Object.keys(this.progress.bestCoins).length === 0;
       let best = false;
       let extra = "";
       if (this.daily) {
@@ -555,7 +557,7 @@ export class PlayScene extends Scene {
         false,
         colors.positive,
       );
-      this.rewardStage = shouldOfferReward({ coins: s.coins, offeredThisSession: this.rewardOffered });
+      this.rewardStage = shouldOfferReward({ coins: s.coins, offeredThisSession: this.rewardOffered, firstClear });
       if (this.rewardStage) {
         // Rewarded offer alone first, once per session; the Next day button only appears afterwards.
         this.rewardOffered = true;
