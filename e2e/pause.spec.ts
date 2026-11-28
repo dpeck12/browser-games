@@ -5,14 +5,25 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
 
 /**
  * PR4 (#231): the pause menu must offer Resume and a way home. GamePix rejected Merge Dock for a pause menu with
- * only Resume. Opens the pause menu in a real run, checks both buttons, that Resume carries on and that Home reaches
- * the title screen. Merge Dock only for now (decision 2026-11-27: one game at a time); widen with GAMES=a,b or GAMES=all.
+ * only Resume. Opens the pause menu in a real run, checks both buttons, that Resume carries on and that Home leaves
+ * the run. Runs on every game; GAMES=a,b narrows it. Default is all games.
+ *
+ * Games with no pause at all (they only freeze when the tab is hidden) are listed in NO_PAUSE and skipped: that is a
+ * known gap (blast-chain, block-spin, tidal-merge) or a DOM game outside the display hook (wobble-wheels), tracked in #231.
  */
-const wanted = process.env.GAMES ?? "merge-dock";
-const games = discoverGames(wanted === "all" ? undefined : wanted).filter((g) => g.folder === "merge-dock" || wanted !== "merge-dock");
+const NO_PAUSE = new Set(["blast-chain", "block-spin", "tidal-merge", "wobble-wheels"]);
+const wanted = process.env.GAMES;
+const games = discoverGames(wanted && wanted !== "all" ? wanted : undefined).filter((g) => !NO_PAUSE.has(g.folder));
 const device = selectDevices().find((d) => d.id === "iphone-15-landscape") ?? selectDevices()[0]!;
 
-type Hook = { __bg: { texts(): { text: string; x: number; y: number; width: number; height: number }[] } };
+/** What a player taps to get from the title into a run. Games that open straight into play have none. */
+const START = /^(play( day \d+)?|start|begin|tap to (begin|fight|start|play)|new run|quick run.*|let.?s go)$/i;
+/** The way-home button: Home everywhere, except games that already had their own wording. */
+const HOME = /^(home|menu|main menu|quit( to title)?|exit|levels)$/i;
+/** Games with no title screen: Home goes back to a ready card, so only "the menu is gone and Resume is gone" can be checked. */
+const NO_TITLE = new Set(["demolition", "one-touch", "stunt-builder"]);
+
+type Hook = { __bg: { texts(): { text: string; x: number; y: number; width: number; height: number }[]; view: { canvas: { x: number; y: number; width: number; height: number } } } };
 
 for (const game of games) {
   test(`${game.folder}: pause menu has Resume and Home`, async ({ playwright, browserName }) => {
@@ -21,37 +32,68 @@ for (const game of games) {
       await page.waitForFunction(() => (window as unknown as Hook).__bg?.texts, undefined, { timeout: LOAD_TIMEOUT });
       await page.waitForTimeout(1200);
       const texts = () => page.evaluate(() => (window as unknown as Hook).__bg.texts().map((t) => ({ text: t.text.replace(/\s+/g, " ").trim(), x: t.x, y: t.y, width: t.width, height: t.height })));
+      const find = async (re: RegExp) => (await texts()).find((x) => re.test(x.text));
       const clickText = async (re: RegExp) => {
-        const t = (await texts()).find((x) => re.test(x.text));
+        const t = await find(re);
         if (!t) throw new Error(`no text matching ${re}: ${JSON.stringify((await texts()).map((x) => x.text))}`);
         await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2);
       };
-      const has = async (re: RegExp) => (await texts()).some((t) => re.test(t.text));
+      const has = async (re: RegExp) => (await find(re)) !== undefined;
+      const tapMiddle = async () => {
+        const v = await page.evaluate(() => (window as unknown as Hook).__bg.view.canvas);
+        await page.mouse.click(v.x + v.width * 0.5, v.y + v.height * 0.5);
+      };
 
-      await clickText(/^play( day|$)/i);
-      await page.waitForTimeout(1500);
-      // Merge Dock waits for one tap before the tide starts ("ready"); tap the middle of the dock.
-      const view = await page.evaluate(() => (window as unknown as { __bg: { view: { canvas: { x: number; y: number; width: number; height: number } } } }).__bg.view.canvas);
-      await page.mouse.click(view.x + view.width * 0.5, view.y + view.height * 0.5);
-      await page.waitForTimeout(1200);
-
-      await page.keyboard.press("KeyP");
-      await page.waitForTimeout(600);
-      expect(await has(/^paused$/i), "pause opens").toBe(true);
+      // Into a run: tap the start button if the game has one, then tap the middle (several games wait for one tap
+      // before the action starts, and some have a ready card), then pause with P.
+      if (await has(START)) {
+        await clickText(START);
+        await page.waitForTimeout(100);
+        // Straight away: a snake game dies within a second of starting.
+        await page.keyboard.press("KeyP");
+        await page.waitForTimeout(300);
+      }
+      // A new save starts with a skippable how-to-play demo, which can swallow keys: skip it.
+      if (!(await has(/^paused$/i)) && (await has(/^skip$/i))) {
+        await clickText(/^skip$/i);
+        await page.waitForTimeout(300);
+      }
+      // P first (a snake game dies within seconds of starting, so do not waste time), then a tap in the middle for
+      // games that wait for one tap before play begins (or restart after a crash), then P again.
+      const openPause = async () => {
+        for (let i = 0; i < 4 && !(await has(/^paused$/i)); i++) {
+          await page.keyboard.press("KeyP");
+          await page.waitForTimeout(500);
+          if (await has(/^paused$/i)) break;
+          // Not paused yet: the game may be waiting for a tap (ready card), or only pause while a press is held
+          // (a driving game). Press and hold on the right side, press P while holding, then let go.
+          const v = await page.evaluate(() => (window as unknown as Hook).__bg.view.canvas);
+          await page.mouse.move(v.x + v.width * 0.75, v.y + v.height * 0.5);
+          await page.mouse.down();
+          await page.waitForTimeout(400);
+          await page.keyboard.press("KeyP");
+          await page.waitForTimeout(300);
+          await page.mouse.up();
+          await page.waitForTimeout(300);
+        }
+      };
+      await openPause();
+      expect(await has(/^paused$/i), `pause opens (texts: ${JSON.stringify((await texts()).map((t) => t.text).slice(0, 12))})`).toBe(true);
       expect(await has(/^resume$/i), "Resume button").toBe(true);
-      expect(await has(/^(home|menu|main menu|quit|exit)$/i), "a way home").toBe(true);
+      expect(await has(HOME), "a way home").toBe(true);
       expect(await has(/tap to resume/i), "no stale 'Tap to resume' text").toBe(false);
 
       await clickText(/^resume$/i);
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(100);
       expect(await has(/^paused$/i), "Resume closes the pause menu").toBe(false);
 
-      await page.keyboard.press("KeyP");
-      await page.waitForTimeout(600);
-      await clickText(/^home$/i);
+      await openPause();
+      expect(await has(/^paused$/i), `pause opens a second time (texts: ${JSON.stringify((await texts()).map((t) => t.text).slice(0, 12))})`).toBe(true);
+      await clickText(HOME);
       await page.waitForTimeout(800);
-      expect(await has(/^play( day|$)/i), "Home reaches the title screen").toBe(true);
-      expect(await has(/^paused$/i), "the pause menu is gone").toBe(false);
+      expect(await has(/^paused$/i), "the pause menu is gone after Home").toBe(false);
+      expect(await has(/^resume$/i), "no Resume button after Home").toBe(false);
+      if (!NO_TITLE.has(game.folder)) expect(await has(START) || await has(/^daily|^upgrades|^levels|^menu|quick run/i), `Home reaches the title screen (texts: ${JSON.stringify((await texts()).map((t) => t.text).slice(0, 12))})`).toBe(true);
       expect(errors, "console and page errors").toEqual([]);
     } finally {
       await close();

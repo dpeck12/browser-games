@@ -222,7 +222,8 @@ export class PlayScene extends Scene {
         break;
 
       case "playing":
-        if (this.game.blocked) this.pauseRun();
+        // P or Esc pauses on purpose (before, only a blur or a hidden tab did, so a desktop player had no pause).
+        if (this.game.blocked || input.wasPressed("Escape") || input.wasPressed("KeyP")) this.pauseRun();
         else this.updatePlaying(dt, p, tap);
         break;
 
