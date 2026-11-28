@@ -171,6 +171,19 @@ Text sizes: distance 32, scrap line 28, hint 32, garage part labels 28 with 31 p
 
 Design brief (`scripts/design/briefs.mjs`): setting workshop, mood playful, mode light, energy high. In `src/theme.ts`: light sand background (`#ffd5b4`), blue primary (`#0465af`), brown accent (`#873d02`), Fredoka and Nunito, ink outlines. The scene is a desert-toned scrapyard: sky, far dunes, sand ground with a scrub-grass crest, a blue truck with an accent-coloured cabin (`src/render.ts`). The junk parts (bin-lid wheels, shopping trolley, old door, leaf blower) carry the joke and are also the upgrade names, so the look and the shop say the same thing.
 
+**Identity among the three physics games (#247, written 28 Nov 2026).** Scrapyard Climb is the upgrade driver. Stays a single vehicle on a long course whose progress is parts bought between runs. It must not get a timer or an opponent (that is Floppy Knights' territory) or a planning phase with stars (Topple Crew's); fuel and terrain are its pressure. Its camera follows the car and no other game's does. The table is the same in the other two docs ([ragdoll-duel.md](ragdoll-duel.md), [stunt-builder.md](stunt-builder.md), [demolition.md](demolition.md)); each row is read from the code or the doc of that game.
+
+| | Floppy Knights | Scrapyard Climb | Topple Crew |
+|---|---|---|---|
+| Role | Comedy fighter | Upgrade driver | Calm puzzle |
+| Input | Tap to swing, hold to brace (two states) | Hold right half for gas, left half for brake | Place 2 or 3 charges, then one tap to blow |
+| Camera | Fixed arena, zoom 1.3 | Follows the car, 58 px per metre | Fixed, the level fits the screen |
+| Tempo and pressure | 30 s rounds, best of three, timed | One long drive per course, soft pressure from fuel and terrain | Untimed planning, then about 3 s of spectacle |
+| Scoring | Rounds won | Scrap per metre, spent on parts | 1 to 3 stars from the share of blocks on the pad and a spared cottage |
+| Music (`music-presets.ts`) | 118 bpm, mixolydian | 108 bpm, minor pentatonic | 80 bpm, major (was 100 on 28 Nov 2026, changed under #247 so the calm game is the slowest) |
+
+What is **not** done: the portfolio check in [feel-profiles.md](../feel-profiles.md) found the three share the "playful" mood (Fredoka) and that Topple Crew and Scrapyard Climb sit at tempos within 12 bpm of four other games. Moving Topple Crew to the calm mood and Scrapyard Climb to the mechanical mood is proposed in the comment on #253 and is not applied, because it restyles live games. Nobody has played the three side by side; the test is a 10-minute session on each and the question "which one was it?" asked of 5 people with the title hidden.
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |

@@ -263,7 +263,7 @@ export const TOPPLE_CREW_MUSIC: MusicConfig = {
   name: "topple-crew",
   root: 57, // A3
   mode: "major",
-  bpm: 100,
+  bpm: 80,
   progression: [0, 3, 4, 0],
   barsPerChord: 1,
   seed: 1414,
