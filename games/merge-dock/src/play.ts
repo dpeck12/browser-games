@@ -8,9 +8,10 @@ import { shouldOfferReward, shouldShowMidgame } from "./ad-flow";
 import { dayKey } from "./date";
 import { DAYS } from "./days";
 import { endGoal } from "./goal";
-import { addBonusCoins, dayCleared, liveDailyStreak, loadProgress, recordDailyWin, recordLoss, recordPlay, recordRush, recordWin, saveProgress, type Progress } from "./progress";
+import { addBonusCoins, dayCleared, liveDailyStreak, loadProgress, recordDailyWin, recordLoss, recordPlay, recordRush, recordWin, saveProgress, type Progress, recordShift, shiftUnlocked } from "./progress";
 import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
 import { nextDayLine } from "./next-day";
+import { shiftDay, shiftOrders } from "./shift";
 import { DockView, SHIP_ZONE, inShipZone, slotAt, slotCenter } from "./render";
 import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
 import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
@@ -146,6 +147,10 @@ export class PlayScene extends Scene {
   private readonly upgradesButton: Btn;
   private readonly rushButton: Btn;
   private readonly dailyButton: Btn;
+  private readonly shiftButton: Btn;
+  /** Harbour shift (#262): an endless run, started from the title. */
+  private shift = false;
+  private shiftSeed = 1;
   /** Where the shop was opened from, so Back returns there. */
   private shopFrom: "title" | "dayEnd" = "title";
 
@@ -177,6 +182,7 @@ export class PlayScene extends Scene {
     this.upgradesButton = new Btn(300);
     this.rushButton = new Btn(300);
     this.dailyButton = new Btn(300);
+    this.shiftButton = new Btn(300);
     this.buyButtons = UPGRADES.map(() => new Btn(320));
     this.shopBack = new Btn(260);
     this.buildHud();
@@ -273,6 +279,7 @@ export class PlayScene extends Scene {
         else if (this.upgradesButton.root.visible && hit(this.upgradesButton.rect, p)) this.openShop("title");
         else if (this.rushButton.root.visible && hit(this.rushButton.rect, p)) this.toggleRush();
         else if (this.dailyButton.root.visible && hit(this.dailyButton.rect, p)) void this.playDaily();
+        else if (this.shiftButton.root.visible && hit(this.shiftButton.rect, p)) void this.playShift();
         break;
 
       case "ready":
@@ -309,7 +316,10 @@ export class PlayScene extends Scene {
           if (hit(this.primary.rect, p)) this.showNextStage();
           else if (this.secondary.root.visible && hit(this.secondary.rect, p)) void this.claimReward();
         } else if (hit(this.primary.rect, p)) void this.continueAfterDay();
-        else if (this.secondary.root.visible && hit(this.secondary.rect, p)) this.openShop("dayEnd");
+        else if (this.secondary.root.visible && hit(this.secondary.rect, p)) {
+          if (this.shift) this.goHome();
+          else this.openShop("dayEnd");
+        }
         break;
       }
 
@@ -394,8 +404,8 @@ export class PlayScene extends Scene {
     const base = DAYS[this.dayIndex]!;
     // Rush only applies to a day that has been cleared; the daily harbour overrides both.
     this.rush = this.rush && dayCleared(this.progress, base.id);
-    this.cfg = this.daily ? dailyConfig(this.daily) : this.rush ? (rushOf(base) ?? base) : base;
-    this.state = initialState(this.cfg, undefined, this.progress.upgrades);
+    this.cfg = this.shift ? shiftDay() : this.daily ? dailyConfig(this.daily) : this.rush ? (rushOf(base) ?? base) : base;
+    this.state = initialState(this.cfg, this.shift ? shiftOrders(this.shiftSeed) : undefined, this.progress.upgrades);
     this.view.setHarbour(this.cfg.harbour ?? 0);
     this.view.reset();
     this.fixed.reset();
@@ -435,6 +445,12 @@ export class PlayScene extends Scene {
     this.setButton(this.upgradesButton, afford ? "Upgrades!" : "Upgrades", cx + 170, 542, false, afford ? "primary" : "secondary");
     if (cleared) this.setButton(this.rushButton, this.rush ? "Rush: ON" : "Rush: off", cx, 644, false, this.rush ? "primary" : "secondary");
     else this.rushButton.root.visible = false;
+    // The harbour shift (#262) opens once day 2 is cleared; it sits beside Rush, or alone in the middle.
+    if (shiftUnlocked(this.progress)) {
+      const best = this.progress.bestShift;
+      this.setButton(this.shiftButton, best > 0 ? `Shift · best ${best}` : "Harbour shift", cleared ? cx + 170 : cx, 644, false, "secondary");
+      if (cleared) this.setButton(this.rushButton, this.rush ? "Rush: ON" : "Rush: off", cx - 170, 644, false, this.rush ? "primary" : "secondary");
+    } else this.shiftButton.root.visible = false;
   }
 
   private toggleRush(): void {
@@ -450,6 +466,16 @@ export class PlayScene extends Scene {
     this.mode = "busy";
     const gated = await this.portal.playBreak();
     this.daily = dayKey(new Date());
+    this.toReady(gated);
+  }
+
+  /** Starts a harbour shift from the title (the same pre-roll as Play and Daily). */
+  private async playShift(): Promise<void> {
+    this.mode = "busy";
+    const gated = await this.portal.playBreak();
+    this.shift = true;
+    this.daily = null;
+    this.shiftSeed = 1 + (Date.now() % 1000003);
     this.toReady(gated);
   }
 
@@ -475,7 +501,7 @@ export class PlayScene extends Scene {
 
   private startDay(): void {
     this.mode = "playing";
-    this.teachMerge = this.dayIndex === 0;
+    this.teachMerge = this.dayIndex === 0 && !this.shift;
     this.hint.text = "Drag a crate onto a matching one to merge it";
     this.hint.visible = this.teachMerge;
     // Players who already cleared day 1 do not need the delivery lesson again.
@@ -485,14 +511,14 @@ export class PlayScene extends Scene {
     this.tipUntil = 0;
     const day = this.cfg;
     const earlier = this.daily || this.rush ? DAYS : DAYS.slice(0, this.dayIndex);
-    const tip = this.rush ? "Rush: shorter tides and faster crates, double coins." : this.daily ? "Daily harbour: the same orders for everyone today. 1.5x coins and a streak bonus." : day.second && !earlier.some((d) => d.second) ? "New cargo: tea chests only match tea. Fish stay with fish." : day.fog && !earlier.some((d) => d.fog) ? "Fog: new crates stay hidden for a moment before you can use them." : "";
+    const tip = this.shift ? "Harbour shift: ships keep coming, a little faster each time. How many can you fill?" : this.rush ? "Rush: shorter tides and faster crates, double coins." : this.daily ? "Daily harbour: the same orders for everyone today. 1.5x coins and a streak bonus." : day.second && !earlier.some((d) => d.second) ? "New cargo: tea chests only match tea. Fish stay with fish." : day.fog && !earlier.some((d) => d.fog) ? "Fog: new crates stay hidden for a moment before you can use them." : "";
     if (tip && !this.teachMerge) {
       this.hint.text = tip;
       this.hint.visible = true;
       this.tipUntil = this.time + 8;
     }
     this.fixed.reset();
-    if (!this.daily && !this.rush) recordPlay(this.progress, DAYS[this.dayIndex]!.id);
+    if (!this.daily && !this.rush && !this.shift) recordPlay(this.progress, DAYS[this.dayIndex]!.id);
     this.portal.gameplayStart();
   }
 
@@ -502,7 +528,7 @@ export class PlayScene extends Scene {
     this.portal.gameplayStop();
     const day = DAYS[this.dayIndex]!;
     const s = this.state;
-    const special = this.daily !== null || this.rush;
+    const special = this.daily !== null || this.rush || this.shift;
     this.rewardUsed = false;
     this.rewardAttempted = false;
     this.breaks.runEnded();
@@ -549,15 +575,33 @@ export class PlayScene extends Scene {
         colors.danger,
       );
       this.rewardStage = false;
-      this.setButton(this.primary, "Try again", W / 2, H * 0.74, false, "primary");
-      this.showSpendButton();
+      if (this.shift) this.endShift(s.shipsDone, s.coins);
+      else {
+        this.setButton(this.primary, "Try again", W / 2, H * 0.74, false, "primary");
+        this.showSpendButton();
+      }
     }
     // The body is centred on its y: one more line moves the top up by half a line (42 px) to keep clear of the goal bar.
     this.overlayBody.y = H * 0.44 - previewLines * 21;
     this.showEnd();
-    this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
+    this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = this.shiftButton.root.visible = false;
     saveProgress(this.game.storage, this.progress);
     this.mode = "dayEnd";
+  }
+
+  /** A harbour shift ended (it always ends by losing): bank its coins, keep the best, offer another shift or the title. */
+  private endShift(ships: number, coins: number): void {
+    const best = recordShift(this.progress, ships, coins);
+    this.showOverlay(
+      "Shift over",
+      `${ships} ship${ships === 1 ? "" : "s"} filled${best ? " · best shift yet" : ""}
++${coins} coins
+Best shift: ${this.progress.bestShift} ships`,
+      false,
+      colors.accent,
+    );
+    this.setButton(this.primary, "Another shift", W / 2, H * 0.74, false, "primary");
+    this.setButton(this.secondary, "Back to title", W / 2, H * 0.885, false, "secondary");
   }
 
   /** Day-end extras under the result text: the upgrade goal, and (itch only) links in a column on the right of the panel. */
@@ -570,7 +614,7 @@ export class PlayScene extends Scene {
   /** Leave the reward offer: show the Next day button alone. */
   private showNextStage(): void {
     this.rewardStage = false;
-    const special = this.daily !== null || this.rush;
+    const special = this.daily !== null || this.rush || this.shift;
     const last = this.dayIndex === DAYS.length - 1;
     this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", W / 2, H * 0.74, false, "primary");
     this.showSpendButton();
@@ -584,7 +628,7 @@ export class PlayScene extends Scene {
   private async continueAfterDay(): Promise<void> {
     this.mode = "busy";
     const won = this.state.status === "won";
-    const special = this.daily !== null || this.rush;
+    const special = this.daily !== null || this.rush || this.shift;
     if (won && !special) this.dayIndex = this.dayIndex + 1 >= DAYS.length ? 0 : this.dayIndex + 1;
     // A won Rush day or daily harbour goes back to the title; the daily is over for today.
     if (won && special) this.daily = null;
@@ -625,10 +669,10 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
-    this.showOverlay("Paused", `${this.daily ? "Daily harbour" : "Day " + (this.dayIndex + 1) + " · " + this.cfg.name}`, true);
+    this.showOverlay("Paused", `${this.shift ? "Harbour shift" : this.daily ? "Daily harbour" : "Day " + (this.dayIndex + 1) + " · " + this.cfg.name}`, true);
     drawPanel(this.overlayPanel.clear(), theme, 340, 70, 600, 500);
     this.overlayBody.y = H * 0.37;
-    this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
+    this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = this.shiftButton.root.visible = false;
     this.setButton(this.primary, "Resume", W / 2, H * 0.55, false, "primary");
     this.setButton(this.secondary, "Home", W / 2, H * 0.72, false, "secondary");
   }
@@ -636,6 +680,7 @@ export class PlayScene extends Scene {
   /** Pause menu, Home: abandon this day's run and go back to the title screen. */
   private goHome(): void {
     this.daily = null;
+    this.shift = false;
     this.loadDay(this.dayIndex);
     this.showTitle();
   }
@@ -735,9 +780,9 @@ export class PlayScene extends Scene {
     this.overlayBody.anchor.set(0.5);
     this.overlayBody.position.set(W / 2, H * 0.44);
     this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.end.root);
-    for (const btn of [this.primary, this.secondary, this.prevDay, this.nextDay, this.upgradesButton, this.rushButton, this.dailyButton]) this.overlay.addChild(btn.root);
+    for (const btn of [this.primary, this.secondary, this.prevDay, this.nextDay, this.upgradesButton, this.rushButton, this.dailyButton, this.shiftButton]) this.overlay.addChild(btn.root);
     this.overlay.visible = false;
-    this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = false;
+    this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = this.shiftButton.root.visible = false;
 
     // Upgrade shop layer.
     const shopDim = new Graphics().rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
@@ -834,9 +879,9 @@ export class PlayScene extends Scene {
   private updateHud(): void {
     const s = this.state;
     this.hud.visible = this.mode !== "title";
-    setText(this.dayText, this.daily ? "Daily harbour" : `Day ${this.dayIndex + 1}/${DAYS.length} · ${this.cfg.name}`);
+    setText(this.dayText, this.shift ? "Harbour shift" : this.daily ? "Daily harbour" : `Day ${this.dayIndex + 1}/${DAYS.length} · ${this.cfg.name}`);
     const shipNo = Math.min(s.orders.length, s.shipsDone + 1);
-    setText(this.shipText, `Ship ${shipNo} of ${s.orders.length}`);
+    setText(this.shipText, this.shift ? `Ship ${s.shipsDone + 1}` : `Ship ${shipNo} of ${s.orders.length}`);
     setText(this.coinText, `${s.coins} coins`);
     if (this.tipUntil > 0 && this.time > this.tipUntil && !this.teachMerge) {
       this.hint.visible = false;
