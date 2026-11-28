@@ -1,4 +1,4 @@
-import { Backdrop, Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawGlow, drawLitCircle, drawPanel, hashSeed, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Backdrop, Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawGlow, drawLitCircle, drawPanel, hashSeed, objectRadius, PauseMenu, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { approach, fangScale, FloatTexts } from "./sim/fx";
@@ -10,7 +10,7 @@ import { theme } from "./theme";
  * ready     the fang waits on a rooftop; the first tap starts the run
  * playing   running; a tap hops to the next roof above, a hold drops to the next roof below
  * over      score screen with Retry and Menu
- * paused    pause overlay; tap to resume
+ * paused    shared pause menu: Resume and Home
  */
 type Mode = "title" | "ready" | "playing" | "over" | "paused";
 
@@ -72,6 +72,7 @@ export class PlayScene extends Scene {
   private readonly playButton = new Button(theme, "Loading…", "primary", 320);
   private readonly retryButton = new Button(theme, "Retry", "primary", 300);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
+  private readonly pauseMenu = new PauseMenu(theme);
   private readonly panel = new Graphics();
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -99,7 +100,7 @@ export class PlayScene extends Scene {
     this.buildHud();
     this.field.addChild(this.world, this.particles.root);
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.backdrop.root, this.field, this.hud, this.overlay, this.teach.root, this.mute.root);
+    this.root.addChild(this.backdrop.root, this.field, this.hud, this.overlay, this.teach.root, this.pauseMenu.root, this.mute.root);
     this.layout();
   }
 
@@ -199,9 +200,15 @@ export class PlayScene extends Scene {
         }
         break;
 
-      case "paused":
-        if (tap || input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+      case "paused": {
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+        else if (tap) {
+          const choice = this.pauseMenu.tapAt(p);
+          if (choice === "resume") this.resume();
+          else if (choice === "home") this.goHome();
+        }
         break;
+      }
     }
 
     // M works on every screen (the play-mode key used to be handled only while playing).
@@ -340,20 +347,25 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
-    this.overlay.visible = true;
-    this.showOverlay("Paused", "Tap to resume", true);
-    this.showButtons([]);
+    this.overlay.visible = false;
+    this.pauseMenu.show(`Score ${this.state.score}`);
   }
 
   private resume(): void {
     this.mode = "playing";
     this.dropped = true; // the tap that resumed must not also hop on release
     this.portal.gameplayStart();
-    this.overlay.visible = false;
+    this.pauseMenu.hide();
+  }
+
+  /** Pause menu, Home: abandon this run and go back to the title screen. */
+  private goHome(): void {
+    this.toTitle();
   }
 
   private toTitle(): void {
     this.mode = "title";
+    this.pauseMenu.hide();
     this.modeTime = 0;
     this.portal.gameplayStop();
     this.hud.visible = false;
