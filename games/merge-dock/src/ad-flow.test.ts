@@ -8,6 +8,13 @@ describe("shouldOfferReward", () => {
     expect(shouldOfferReward({ coins: 30, offeredThisSession: true })).toBe(false);
     expect(shouldOfferReward({ coins: 0, offeredThisSession: false })).toBe(false);
   });
+
+  it("waits past a player's first-ever cleared day, then offers once (#261)", () => {
+    expect(shouldOfferReward({ coins: 100, offeredThisSession: false, firstClear: true })).toBe(false);
+    // The skipped offer is not used up: the next win in the session still gets it.
+    expect(shouldOfferReward({ coins: 100, offeredThisSession: false, firstClear: false })).toBe(true);
+    expect(shouldOfferReward({ coins: 100, offeredThisSession: true, firstClear: false })).toBe(false);
+  });
 });
 
 describe("shouldShowMidgame", () => {
