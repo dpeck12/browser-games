@@ -28,7 +28,7 @@ for (const game of games) {
       };
       const has = async (re: RegExp) => (await texts()).some((t) => re.test(t.text));
 
-      await clickText(/^play$/i);
+      await clickText(/^play( day|$)/i);
       await page.waitForTimeout(1500);
       // Merge Dock waits for one tap before the tide starts ("ready"); tap the middle of the dock.
       const view = await page.evaluate(() => (window as unknown as { __bg: { view: { canvas: { x: number; y: number; width: number; height: number } } } }).__bg.view.canvas);
@@ -50,7 +50,7 @@ for (const game of games) {
       await page.waitForTimeout(600);
       await clickText(/^home$/i);
       await page.waitForTimeout(800);
-      expect(await has(/^play$/i), "Home reaches the title screen").toBe(true);
+      expect(await has(/^play( day|$)/i), "Home reaches the title screen").toBe(true);
       expect(await has(/^paused$/i), "the pause menu is gone").toBe(false);
       expect(errors, "console and page errors").toEqual([]);
     } finally {
