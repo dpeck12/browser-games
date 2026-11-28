@@ -23,6 +23,8 @@ export interface Progress {
   dailyLast: string;
   /** Dock upgrade levels bought. */
   upgrades: Upgrades;
+  /** Most ships filled in one harbour shift (#262); 0 before the first. */
+  bestShift: number;
   /** Best coins in one go, by day id. */
   bestCoins: Record<string, number>;
   /** Times each day was started, by day id. */
@@ -50,6 +52,8 @@ export function loadProgress(storage: SafeStorage): Progress {
     // Added with the dock upgrades: older saves have none.
     spent: typeof p.spent === "number" ? p.spent : 0,
     upgrades: validUpgrades(p.upgrades),
+    // Added with the harbour shift: older saves have none.
+    bestShift: typeof p.bestShift === "number" && Number.isFinite(p.bestShift) ? Math.max(0, Math.floor(p.bestShift)) : 0,
     bestCoins: p.bestCoins ?? {},
     plays: p.plays ?? {},
     losses: p.losses ?? {},
@@ -136,4 +140,21 @@ export function liveDailyStreak(p: Progress, today: string): number {
 export function addBonusCoins(p: Progress, dayId: string, coins: number): void {
   p.coins += coins;
   p.bestCoins[dayId] = Math.max(p.bestCoins[dayId] ?? 0, coins * 2);
+}
+
+/** The harbour shift opens once day 2 is cleared (`unlocked` is the index of the furthest playable day). */
+export const SHIFT_UNLOCK_DAYS = 2;
+export function shiftUnlocked(p: Progress): boolean {
+  return p.unlocked >= SHIFT_UNLOCK_DAYS;
+}
+
+/**
+ * A harbour shift ended (it always ends by losing): banks the coins earned, unlike a lost day, and keeps the
+ * best ship count. Returns true on a new best.
+ */
+export function recordShift(p: Progress, ships: number, coins: number): boolean {
+  p.coins += coins;
+  const best = ships > p.bestShift;
+  if (best) p.bestShift = ships;
+  return best;
 }

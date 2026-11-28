@@ -12,7 +12,7 @@ import { balance, buyUpgrade, nextCost } from "./upgrades";
  */
 const fresh = (): Progress => ({
   unlocked: 0, coins: 0, spent: 0, bestRush: {}, rushOn: false, dailyDone: {}, dailyStreak: 0, dailyLast: "",
-  upgrades: { ...NO_UPGRADES }, bestCoins: {}, plays: {}, losses: {},
+  upgrades: { ...NO_UPGRADES }, bestShift: 0, bestCoins: {}, plays: {}, losses: {},
 });
 
 /** A day with a ship already berthed wanting `lines`, with `tide` seconds left. */
@@ -250,7 +250,7 @@ describe("loading a save", () => {
   });
 
   it("keeps good values", () => {
-    const saved = { unlocked: 3, coins: 500, spent: 120, bestRush: { a: 1 }, rushOn: true, dailyDone: { "2026-01-01": 5 }, dailyStreak: 4, dailyLast: "2026-01-01", upgrades: { slots: 1, tide: 2, crane: 3, lucky: 0 }, bestCoins: { a: 9 }, plays: { a: 2 }, losses: { a: { "dock-full": 1, "ship-missed": 0 } } };
+    const saved = { bestShift: 17, unlocked: 3, coins: 500, spent: 120, bestRush: { a: 1 }, rushOn: true, dailyDone: { "2026-01-01": 5 }, dailyStreak: 4, dailyLast: "2026-01-01", upgrades: { slots: 1, tide: 2, crane: 3, lucky: 0 }, bestCoins: { a: 9 }, plays: { a: 2 }, losses: { a: { "dock-full": 1, "ship-missed": 0 } } };
     expect(load(saved)).toEqual(saved);
   });
 

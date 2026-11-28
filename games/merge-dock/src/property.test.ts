@@ -116,6 +116,7 @@ const emptyProgress = (): Progress => ({
   bestCoins: {},
   plays: {},
   losses: {},
+  bestShift: 0,
 });
 
 describe("coin economy (property)", () => {

@@ -8,7 +8,7 @@ import { levelOf } from "./upgrades";
 /** Small cases the other tests leave out, found with `vitest --coverage` (issue #204). */
 const fresh = (): Progress => ({
   unlocked: 0, coins: 0, spent: 0, bestRush: {}, rushOn: false, dailyDone: {}, dailyStreak: 0, dailyLast: "",
-  upgrades: { ...NO_UPGRADES }, bestCoins: {}, plays: {}, losses: {},
+  upgrades: { ...NO_UPGRADES }, bestShift: 0, bestCoins: {}, plays: {}, losses: {},
 });
 
 describe("daily harbour record", () => {
