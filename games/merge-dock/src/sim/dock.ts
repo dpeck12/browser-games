@@ -349,7 +349,7 @@ function berth(s: DayState): void {
   const order = s.orders[s.shipsDone]!;
   const needs = new Array<number>(CODE_COUNT).fill(0);
   for (const l of order.lines) needs[crateCode(l.line ?? 0, l.tier)]! += l.count;
-  const tide = s.day.tideSeconds * (1 + TUNING.tidePerLevel * s.upgrades.tide);
+  const tide = (order.tide ?? s.day.tideSeconds) * (1 + TUNING.tidePerLevel * s.upgrades.tide);
   s.ship = { index: s.shipsDone, order, needs, tide, tideMax: tide };
   s.events.push({ type: "ship-arrive" });
 }

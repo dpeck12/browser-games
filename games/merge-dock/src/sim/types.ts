@@ -25,6 +25,8 @@ export interface OrderLine {
 /** What one ship wants before the tide takes it out. */
 export interface Order {
   lines: OrderLine[];
+  /** Seconds this ship waits, instead of the day's `tideSeconds` (a harbour shift shortens it as the shift goes on). */
+  tide?: number;
 }
 
 /**
