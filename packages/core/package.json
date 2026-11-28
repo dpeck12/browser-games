@@ -9,7 +9,8 @@
     "./tokens": "./src/tokens.ts",
     "./sim-harness": "./src/sim-harness.ts",
     "./audio": "./src/audio-entry.ts",
-    "./shell": "./src/shell/index.ts"
+    "./shell": "./src/shell/index.ts",
+    "./art-directions": "./src/art-directions.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0"
