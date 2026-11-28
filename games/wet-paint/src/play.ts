@@ -1,4 +1,4 @@
-import { Button, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { CAMPAIGN, generateLevel, type Level } from "./levels";
@@ -12,7 +12,7 @@ import { FIELD_H, FIELD_TOP, boardLayout, firstMoveSteps, shouldTeach, tileCente
  * playing   tap or drag across open tiles to step (one step per tile), or arrow keys; the tile you leave stays wet
  * won       every tile painted: stars, Next and Menu
  * stuck     no way on: Undo, Retry and Menu
- * paused    pause overlay; tap to resume
+ * paused    pause menu: Resume and Home (Home goes to the title screen)
  */
 type Mode = "title" | "playing" | "won" | "stuck" | "paused";
 
@@ -46,6 +46,7 @@ export class PlayScene extends Scene {
   private readonly grid = new Graphics();
   private readonly hud = new Container();
   private readonly overlay = new Container();
+  private readonly pauseMenu = new PauseMenu(theme);
   private readonly overlayDim = new Graphics();
   private readonly title = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: colors.accent }) });
   private readonly body = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { fill: colors.text, align: "center", lineHeight: 42 }) });
@@ -91,7 +92,7 @@ export class PlayScene extends Scene {
     this.buildHud();
     this.world.addChild(this.grid, this.particles.root);
     // Mute is the last child, so it is visible and tappable on the title, level screens and in play.
-    this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
+    this.root.addChild(this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
     this.mute.place(1280 - 88 - 24, 20);
   }
 
@@ -179,7 +180,13 @@ export class PlayScene extends Scene {
         break;
 
       case "paused":
-        if (tap || input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
+        else if (tap) {
+          // Only the two buttons act; a tap anywhere else does nothing.
+          const choice = this.pauseMenu.tapAt(p);
+          if (choice === "resume") this.resume();
+          else if (choice === "home") this.goHome();
+        }
         break;
     }
 
@@ -319,14 +326,20 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
-    this.overlay.visible = true;
-    this.showOverlay("Paused", "Tap to resume", false);
-    this.showButtons([]);
+    this.overlay.visible = false;
+    this.pauseMenu.show(this.levelText.text);
+  }
+
+  /** Pause menu, Home: abandon the level and go to the title screen, as the Menu button does. */
+  private goHome(): void {
+    this.pauseMenu.hide();
+    this.toTitle();
   }
 
   private resume(): void {
     this.mode = "playing";
     this.dragLocked = true;
+    this.pauseMenu.hide();
     this.overlay.visible = false;
     this.portal.gameplayStart();
   }
@@ -350,15 +363,15 @@ export class PlayScene extends Scene {
     this.retryButton.place(640, 470);
   }
 
-  /** Panel sized to its content: `wide` for screens with buttons, compact for the pause card. */
-  private showOverlay(title: string, body: string, wide = true): void {
-    const w = wide ? 960 : 640;
-    const h = wide ? 470 : 300;
-    const top = wide ? 110 : 150;
+  /** Panel sized to its content (the pause menu is the shared core one). */
+  private showOverlay(title: string, body: string): void {
+    const w = 960;
+    const h = 470;
+    const top = 110;
     this.overlayPanel.clear();
     drawPanel(this.overlayPanel, theme, 640 - w / 2, top, w, h);
     this.title.position.set(640, top + 80);
-    this.body.position.set(640, top + (wide ? 225 : 190));
+    this.body.position.set(640, top + 225);
     this.title.text = title;
     this.body.text = body;
     this.overlay.visible = true;
