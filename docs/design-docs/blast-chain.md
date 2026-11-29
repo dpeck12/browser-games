@@ -188,7 +188,9 @@ What the player must read, in priority order: (1) the bombs and their numbers, (
 
 ### 4.1 Identity
 
-Design brief (setting, mood, mode, energy): neon, playful, dark, high, action shift 60 (`scripts/design/briefs.mjs`, applied to `src/theme.ts`). Dark board with a checker of two near colours, bombs as round fused bombs coloured by number from theme materials (glow, fire, crystal), accent-coloured fuse tips and rings. The shapes carry the mechanic: the ring drawn when a bomb goes off has the bomb's blast radius, so the player learns what a 2 and a 3 reach by watching.
+Design brief (setting, mood, mode, energy): neon, playful, dark, high, art direction **Dark neon** (#267), hue shift -180 and action shift 135 (`scripts/design/briefs.mjs`, applied to `src/theme.ts`). Near-black green board (`#001001`) with a thin line grid and scanlines instead of a checker, hot pink primary (`#ff9af6`), lime accent (`#a4ea49`), Chakra Petch and Nunito. Bombs are neon circles coloured by number from theme materials (glow, fire, crystal) with a dim tint, a bright number and an accent fuse tip, and rings are glowing lines (`src/play.ts` through `artCircle`, `artLine`, `artTexture`). The shapes carry the mechanic: the ring drawn when a bomb goes off has the bomb's blast radius, so the player learns what a 2 and a 3 reach by watching. Text stays at 31 units or more and buttons at 88; layout, rules and first-minute flow are unchanged.
+
+Visual critique (`node scripts/design/critique-shots.mjs blast-chain`, 29 Nov 2026, rubric in `docs/visual-quality-rubric.md`): hierarchy 2, depth 2, cohesion 3, thumbnail 2, total 9 of 12. Scored by the agent that drew the art, because no second agent was available. Screenshots and `critique.md` are kept in `test-results/critique/blast-chain/` (not committed). Phone-size check at 852 x 393 and 315 x 250 done; text 31 units or more and 88 unit buttons come from the unchanged type scale and `Button`.
 
 ### 4.2 Juice and audio
 
@@ -336,7 +338,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Two wireframes from the layout code, priority list, text and tap sizes |
 | 3.3 | 2 | 3.3 table of done and not done, including no keyboard play and no reduced motion |
 | 3.4 | 2 | 3.4 table; phone not tested and said so; layout test results cited |
-| 4.1 | 2 | Brief values and how the ring size teaches the blast radius |
+| 4.1 | 2 | Brief values, Dark neon rules, how the ring size teaches the blast radius, and a passing visual critique |
 | 4.2 | 2 | 4.2 table with wave, pitch and volume figures; unlistened audio stated |
 | 4.3 | 2 | Exact share text (now through `Meta.share`), the long-chain clip moment, asset paths and the share fallbacks |
 | 5.1 | 2 | Pure sim, seed by date, why determinism matters, why the chain is resolved at once |

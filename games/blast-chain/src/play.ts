@@ -1,4 +1,4 @@
-import { Button, MusicPlayer, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, gameAudioHost, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, artCircle, artLine, artTexture, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, gameAudioHost, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyPuzzle, dayKey, emptyDaily, puzzleNumber, recordDaily, type DailySave } from "./daily";
@@ -76,6 +76,8 @@ export class PlayScene extends Scene {
   private readonly world = new Container();
   private readonly boardG = new Graphics();
   private readonly bombG = new Graphics();
+  /** Title decoration: blast rings in the corners, the radius lesson as wallpaper (Dark neon). */
+  private readonly titleArt = new Graphics();
   private readonly bombLabels: Text[] = [];
   private readonly hud = new Container();
   private readonly overlay = new Container();
@@ -492,7 +494,7 @@ export class PlayScene extends Scene {
 
   private build(): void {
     for (let i = 0; i < 40; i++) {
-      const t = new Text({ text: "", style: displayStyle(theme, 40, { fill: T.bg }) });
+      const t = new Text({ text: "", style: displayStyle(theme, 40, { fill: T.text }) });
       t.anchor.set(0.5);
       this.bombLabels.push(t);
       this.world.addChild(t);
@@ -508,7 +510,7 @@ export class PlayScene extends Scene {
 
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.title, this.body);
+    this.overlay.addChild(this.overlayDim, this.titleArt, this.title, this.body);
     for (const b of [this.dailyButton, this.practiceButton, this.shareButton, this.againButton, this.menuButton2]) this.overlay.addChild(b.root);
 
     // Mute is the last child of the root, so it is visible and tappable on every screen.
@@ -520,6 +522,16 @@ export class PlayScene extends Scene {
     const vw = this.game.viewWidth;
     const r = this.boardRect();
     this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: T.overlay, alpha: 0.78 });
+    this.titleArt.clear();
+    if (this.mode === "title") {
+      // Rings of radius 1, 2 and 3 squares around two corner bombs, in the bomb colours; kept clear of the text block and the mute button.
+      const spots: [number, number][] = [[vw * 0.05, 700], [vw * 0.92, 120]];
+      spots.forEach(([cx, cy], k) => {
+        RADIUS_COLOURS.forEach((col, i) => artCircle(this.titleArt, theme, cx, cy, 36 + (i + k) * 28, col, { fill: 0, width: 3, glow: 2 }));
+        artCircle(this.titleArt, theme, cx, cy, 22, RADIUS_COLOURS[k % 3]!, { fill: 0.5, width: 4 });
+      });
+      artTexture(this.titleArt, theme, 0, 0, vw, 720);
+    }
     this.title.position.set(vw / 2, 130);
     this.body.position.set(vw / 2, 330);
     const midY = this.mode === "result" ? 520 : 560;
@@ -549,11 +561,12 @@ export class PlayScene extends Scene {
     const r = this.boardRect();
     const g = this.boardG.clear();
     drawPanel(g, theme, r.x - 10, r.y - 10, r.w + 20, r.h + 20);
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        g.rect(r.x + x * CELL, r.y + y * CELL, CELL, CELL).fill((x + y) % 2 === 0 ? T.bg : T.surface);
-      }
-    }
+    // Dark neon: a near-black board with thin grid lines instead of a checkerboard, and scanlines over it.
+    g.rect(r.x, r.y, r.w, r.h).fill(T.bg);
+    for (let x = 1; x < COLS; x++) g.moveTo(r.x + x * CELL, r.y).lineTo(r.x + x * CELL, r.y + r.h);
+    for (let y = 1; y < ROWS; y++) g.moveTo(r.x, r.y + y * CELL).lineTo(r.x + r.w, r.y + y * CELL);
+    g.stroke({ color: T.primary, width: 2, alpha: 0.18 });
+    artTexture(g, theme, r.x, r.y, r.w, r.h);
     // Preview: the 3x3 a spark would touch, under the pointer.
     const playing = this.mode === "playing";
     const over = playing && (!this.coarse || this.armed) ? this.cellAt(pointer) : null;
@@ -592,17 +605,15 @@ export class PlayScene extends Scene {
       if (!this.shown.has(i)) return;
       const c = this.cellCentre(bomb.x, bomb.y);
       const bob = Math.sin(this.time * 3 + i) * 1.5;
-      b.circle(c.x, c.y + bob + 3, 34).fill({ color: T.ink, alpha: 0.5 });
-      b.circle(c.x, c.y + bob, 34).fill(RADIUS_COLOURS[bomb.r - 1]!);
-      b.circle(c.x - 10, c.y + bob - 12, 8).fill({ color: T.text, alpha: 0.35 });
+      artCircle(b, theme, c.x, c.y + bob, 34, RADIUS_COLOURS[bomb.r - 1]!, { fill: 0.3, width: 4 });
       // Fuse tip.
-      b.moveTo(c.x + 14, c.y + bob - 30).lineTo(c.x + 24, c.y + bob - 42).stroke({ color: T.textMuted, width: 4, cap: "round" });
+      artLine(b, theme, [c.x + 14, c.y + bob - 30, c.x + 24, c.y + bob - 42], T.textMuted, 3);
       b.circle(c.x + 25, c.y + bob - 44, 5 + Math.sin(this.time * 14 + i) * 1.2).fill(T.accent);
       const t = this.bombLabels[label++];
       if (t) {
         t.visible = true;
         t.text = String(bomb.r);
-        t.style.fill = T.bg;
+        t.style.fill = T.text;
         t.position.set(c.x, c.y + bob + 3);
       }
     });
