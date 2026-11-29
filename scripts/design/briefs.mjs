@@ -8,6 +8,7 @@ export const BRIEFS = {
   "demolition": { title: "Topple Crew", brief: { setting: "sky", mood: "playful", mode: "light", energy: "medium", materials: ["wood", "brick", "grass", "fire"] } },
   "hold-still": { title: "Hold Still", brief: { setting: "swamp", mood: "tense", mode: "dark", energy: "high", actionShift: 15 } },
   "idle-colony": { title: "Pebble Colony", brief: { setting: "fire", mood: "calm", mode: "dark", energy: "medium", materials: ["stone", "fire", "glow", "gold"] } },
+  "letterfall": { title: "Letterfall", brief: { setting: "abstract", mood: "playful", mode: "light", energy: "high", hueShift: 150, actionShift: -120 } },
   "light-puzzle": { title: "Beam Blend", brief: { setting: "neon", mood: "calm", mode: "dark", energy: "low", actionShift: -60 } },
   "merge-dock": { title: "Merge Dock", brief: { setting: "sea", mood: "cosy", mode: "light", energy: "medium", actionShift: -15 } },
   "moonlit-fang": { title: "Moonlit Fang", brief: { setting: "ruins", mood: "eerie", mode: "dark", energy: "medium", hueShift: 45, actionShift: -15 } },

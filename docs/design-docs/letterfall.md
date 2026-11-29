@@ -1,14 +1,14 @@
 # Letterfall design doc
 
-- **Folder:** `games/letterfall` (does not exist yet; no game code is written until #249 is Done and this doc passes the checker)
-- **Doc type:** intent (written before building, 2026-11-28)
-- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit 25e2bfc, with the shared meta system (#249) in the working tree and not yet committed.
+- **Folder:** `games/letterfall` (first playable build 29 Nov 2026; section 6.4 lists what is built and what is not)
+- **Doc type:** intent, updated against the first build on 2026-11-29 (the sim, meta and play screens exist; numbers marked as measured come from the bots in `src/sim/bot.test.ts`)
+- **Last checked against the code:** 2026-11-29, first build (commit recorded in `docs/games/letterfall.md`). Written against the shared meta system as committed in 87900ca (#249).
 - **Owner:** Dan Peck
-- **Related:** ticket #244 (parent #240). Replaces Moonlit Fang; retiring it is #246 and waits for a playable build. Status log `docs/games/letterfall.md` will be created with the first code commit. Sister docs: [hearthwick.md](hearthwick.md) (#241), [cinderdeck.md](cinderdeck.md) (#242), [last-ferry.md](last-ferry.md) (#243).
+- **Related:** ticket #244 (parent #240). Replaces Moonlit Fang; retiring it is #246 and waits for a playable build. Status log [docs/games/letterfall.md](../games/letterfall.md). Sister docs: [hearthwick.md](hearthwick.md) (#241), [cinderdeck.md](cinderdeck.md) (#242), [last-ferry.md](last-ferry.md) (#243).
 
 > Rules: [design-doc-criteria.md](../design-doc-criteria.md). Numbers over adjectives. Every figure from the code names its file. "Not known yet" is a valid answer if it names the test that would settle it.
 
-"Letterfall" is a working title and has not been checked on itch.io search. No real player has played this game and no code exists. Every number below is a **starting value** set before building, to be settled by the bots and playtests in 6.3, unless it names a source file.
+"Letterfall" is a working title and has not been checked on itch.io search. No real player has played this game; it has been played only by the bots in `src/sim/bot.ts`. Numbers are **starting values** unless 6.3 gives a measured result or the number names a source file.
 
 Three inputs are not final, and this doc says where each is assumed:
 
@@ -19,7 +19,7 @@ Three inputs are not final, and this doc says where each is assumed:
 ## 0. Concept
 
 - **Hook (one sentence, verb-led):** Swipe through touching letters to spell words that vanish so new letters fall in, and race a 90-second clock on a daily board that is the same for every player.
-- **Audience and session:** Word-game players who like a daily puzzle but want to play more than once a day, mostly on phone (landscape), also desktop, in a portal iframe or on itch.io. A round is 90 s plus up to 30 s of time won back; with the title and result screens that is about 2 minutes. A session is 3 to 5 rounds (6 to 10 minutes); the daily is one round. Landscape, 1280 x 720 design size ([design-system.md](../design-system.md) section 3c).
+- **Audience and session:** Word-game players who like a daily puzzle but want to play more than once a day, mostly on phone (landscape), also desktop, in a portal iframe or on itch.io. A round is 90 s plus up to 30 s of time won back (a hard budget of 30 s per round, `RULES.bonusBudget` in `src/sim/board.ts`); with the title and result screens that is about 2 minutes. A session is 3 to 5 rounds (6 to 10 minutes); the daily is one round. Landscape, 1280 x 720 design size ([design-system.md](../design-system.md) section 3c).
 - **Option chosen, and why.** The ticket lists three: a daily 5-letter guess game, a swipe-to-spell game with timed rounds, or an anagram ladder. This doc chooses **swipe-to-spell with timed rounds and a falling refill**:
   - A daily 5-letter guess game has one 3-minute play a day and is the most copied format; a clone has nothing of its own to offer.
   - An anagram ladder has no clear fail state and weak input on a phone (typing).
@@ -67,30 +67,30 @@ Bots cannot say whether it feels good. That is settled by 2 minutes of self-play
 
 | Parameter | Value | Source file |
 |---|---|---|
-| Grid | 5 x 5, cell 104 design units (520 x 520) | `src/layout.ts` (to be written) |
-| Tile hit area | A circle of radius 0.42 of a cell, so diagonal moves between tiles are forgiving. A move to the previous tile removes the last tile (backtrack) | `src/input.ts` (to be written) |
+| Grid | 5 x 5, cell 104 design units (520 x 520) | `src/play.ts` (`GRID_X`, `CELL`) |
+| Tile hit area | A circle of radius 0.42 of a cell, so diagonal moves between tiles are forgiving. A move to the previous tile removes the last tile (backtrack) | `src/play.ts` (`HIT`, `cellAt`) |
 | Swipe | Press a tile, drag through neighbours (8 directions), release to submit; a word needs 3 or more letters, a shorter release is cancelled with no penalty | `src/input.ts` |
 | Tap mode | Tapping tiles one after another also builds a word; tapping the last tile again submits; tapping the word bar clears. For players who cannot swipe | `src/input.ts` |
 | Typing mode | Typing letters selects a valid path for them on a keyboard; Enter submits; Backspace removes the last | `src/input.ts` |
 | Input to response | The tile lights on the same frame the pointer enters its hit area | to be measured with the `?playtest=1` frame log |
 | Tile pop, fall, refill | 0.15 s, 0.12 s per cell, 0.2 s | `src/play.ts` |
 | Note ladder | One note per tile in the path on a 7-note major scale, one octave up for a path longer than 7 | `packages/core/src/audio.ts` (`SOUNDS`, `varyPitch`) |
-| Time | 90 s start; +1 s per letter over 4 for each valid word (cap 120 s on the clock); the last 15 s turn the timer red and score x1.5 | `src/sim/board.ts` (to be written) |
-| End grace | A swipe begun before 0 s may be released up to 1.5 s later and still counts | `src/sim/board.ts` |
+| Time | 90 s start; +1 s per letter over 4 for each valid word, at most 30 s won back in a round and at most 120 s on the clock; the last 15 s turn the timer red and score x1.5. The 30 s budget was added after the first bot run: without it a bot that finds a 9-letter word every 3 s won back more time than it spent and a round lasted 400 s | `src/sim/board.ts` (`RULES`) |
+| End grace | A swipe begun before 0 s may be released up to 1.5 s later and still counts | `src/sim/board.ts` (`submit`, `RULES.grace`) |
 | Shake and hit-stop | Invalid word: `Shake` 0.2 s at 3 units. Word of 7 or more letters: `Shake` 0.2 s at 5 units, hit-stop 40 ms. Valid shorter word: none | `packages/core/src/juice.ts` |
-| Keyboard | Letters, Enter, Backspace, Space (shuffle is not offered, see 6.2), Escape pauses | `src/input.ts` |
+| Keyboard | Letters, Enter, Backspace, Space (shuffle is not offered, see 6.2), Escape pauses. `P` also pauses, but only while the word bar is empty, because `P` is also a letter in typing mode (the shared pause test presses `P`) | `src/input.ts` |
 | Fixed step | None: the board is event-driven. The round clock runs on real time but only the sim decides scoring; animation speed never changes an outcome | `src/sim/board.ts` |
 
 ### 1.5 Challenge and variety
 
 | Stage | What changes | Where defined |
 |---|---|---|
-| 0 to 30 s | Letters from the common stream: each block of 10 letters in a column holds 3 to 5 vowels | `src/sim/stream.ts` (to be written) |
-| 30 to 60 s | High-value letters (Q, Z, X, J) join the stream at about 1 in 25; gold tiles at 1 in 20 | `src/sim/stream.ts` |
-| 60 to 90 s | The last 15 s: score x1.5, timer red, music speeds up 10% | `src/play.ts` |
-| Round 1 | Fixed practice seed with a taught first word | `src/data/tutorial.ts` |
-| Daily | A new seed each local day from `meta.daily().seed` | `src/meta.ts` |
-| Long Words mode | Only words of 5 or more letters count; time starts at 120 s. Unlocked after the first 7-letter word | `src/data/modes.ts` |
+| First 10 letters of each column (the opening grid and its first refill) | Letters from the common stream: each block of 10 letters in a column holds 3 to 5 vowels, no rare letters | `src/sim/stream.ts` |
+| From the 11th letter of a column on (about 30 s in) | High-value letters (Q, Z, X, J) join the stream at about 1 in 25; gold tiles at 1 in 20 from the first letter. The stream is counted in letters, not seconds, so the same seed gives the same letters whatever the player's speed | `src/sim/stream.ts` |
+| Last 15 s | Score x1.5 and the timer turns red with "Last call: x1.5". Music speeding up 10% and the grid tilting are not built (4.2) | `src/play.ts` |
+| Round 1 | Fixed practice seed 2026 with a taught first word (`TUTORIAL_SEED`, `startTeach`) | `src/play.ts` |
+| Daily | A new seed each local day from `meta.daily().seed` | `src/meta.ts` (`seedFor`) |
+| Long Words mode | Only words of 5 or more letters count; time starts at 120 s. Unlocked after the first 7-letter word or 10 rounds | `src/sim/board.ts` (`MODES`) |
 
 Each column draws from its own seeded stream, so the same seed gives the same letters in the same order, whatever the player does. The player's words change which of the stream's letters reach the board and when. **Board quality gate** (a test, run for every daily seed and every practice seed in the tests): the starting grid must hold at least 30 valid words, at least 4 of them with 5 or more letters, and at least 7 vowels. A seed that fails is skipped or shifted, never shown. After every refill the solver checks that at least one valid word exists; if none does, the board is re-dealt from the stream (6.2). The word-list quality gate and the stream rule are why no round can be unwinnable.
 
@@ -141,12 +141,12 @@ Short hits (words) are balanced by a round goal (a score) and a long goal (the W
 
 ### 3.1 Time to fun
 
-- Load to first input: 3 s or less on a mid phone (5 s budget). First word: 12 s or less after load. First reward (a word clears with the note ladder): 12 s or less. The word list loads while the title shows; Play is ready when it is (about 1 s on a simulated 4 Mbit/s link, an estimate).
-- **What teaches the game (no wall of text):** the practice board is fixed and holds a clear 4-letter word. The `TeachOverlay` hand from `packages/core/src/teach.ts` shows one swipe through it. The clock does not start until the first word is spelled. A single line ("Swipe touching letters. Lift to score.") is shown once and saved. The long-word time bonus is shown the first time it triggers (one line).
+- Load to first input: 3 s or less on a mid phone (5 s budget). First word: 12 s or less after load. First reward (a word clears with the note ladder): 12 s or less. The word list loads before the title shows (1.09 MB; about 1 s on a simulated 4 Mbit/s link with gzip, an estimate).
+- **What teaches the game (no wall of text):** the practice board is fixed and holds a clear 4-letter word. The `TeachOverlay` hand from `packages/core/src/teach.ts` shows one swipe through it. The clock does not start until the first word is spelled. A single line ("Swipe letters. Lift to score.") is shown once and saved. The long-word time bonus is shown the first time it triggers (one line).
 
 ### 3.2 Screens and hierarchy
 
-Screen list: title (Today's board with your best and the streak, Play Classic, Long Words if unlocked, Wordbook, skins, settings, mute), play, pause (Resume, Restart, Home), round result, Wordbook, settings (tap mode, typing mode, reduced motion, mute). The title is the daily and session shell: today's board and streak come first, because the return reason is the top item.
+Screen list: title (today's board and the streak, Play, Daily board, Long Words if unlocked, Wordbook, a Skin button that cycles the unlocked skins, mute), play, pause (Resume, Home), round result, Wordbook. There is no settings screen: swipe, tap mode and typing mode are always on, and reduced motion is read from the system setting at launch (shake off). The title is the daily and session shell: today's board and streak come first, because the return reason is the top item.
 
 ```
 Play screen (1280 x 720)
@@ -185,7 +185,7 @@ What the player must read, in priority order: (1) the grid, (2) the word being b
 | Text size | Tile letters 56 units or more; nothing else below 31 | No user text scale |
 | Controls | Swipe, tap mode and typing mode all work; no precision beyond tile size; the 1.5 s end grace | No remapping; no switch-device testing |
 | Audio cues | Every sound has a visual twin (the word flies, the number rises, the clock reddens). Fully playable muted | No captions needed (no speech) |
-| Motion | A setting turns shake, hit-stop and tile flight to instant. The clock cannot be removed because it is the game | The reduced-motion setting is not read from the system setting at launch; there is no untimed mode at launch (it is listed as a next item in 5.3) |
+| Motion | Shake is turned off by the system reduced-motion setting, read once at launch. The clock cannot be removed because it is the game | Hit-stop is not built and tile flight has no reduced-motion switch; there is no untimed mode at launch (it is listed as a next item in 5.3) |
 
 ### 3.4 Input and devices
 
@@ -214,10 +214,10 @@ Feel profile (for #248): frantic, timed (90 s rounds), session-based, bright; mu
 | Enter a tile in the path | Tile lights and lifts 6 units, a line joins it to the last | One note on the scale, rising per tile |
 | Backtrack | Last tile drops back | Soft low tick |
 | Valid word | Tiles pop 0.15 s, 6 paper-scrap particles each, the word flies to the list, score text rises | A bright chord on the last note |
-| Word of 7 or more letters | Larger pop, shake 5 units, hit-stop 40 ms, "+4 s" on the clock | Bell and rising sweep |
+| Word of 7 or more letters | Shake and "+3 s" (one per letter over 4) on the clock. A larger pop and hit-stop are not built | The `win` sound |
 | Invalid or repeated word | Path shakes 0.2 s and clears; a repeat shows "dup" in the list | Low double knock |
 | Gold tile in a word | Gold flash, "x2" | Coin chime |
-| Last 15 s | Timer reddens, grid tilts 1 degree, "x1.5" | Music speeds up 10% |
+| Last 15 s | Timer reddens and "Last call: x1.5" shows. Grid tilt not built | Music speed-up not built (the music bed has no tempo control) |
 | Round end | The remaining tiles fall off the table | Descending three notes |
 | New skin | The tile flips to the new art | Short fanfare |
 
@@ -237,7 +237,7 @@ Audio sources and licences: effects are generated in code through `packages/core
 - **Renderer:** Pixi through `packages/core` (`game.ts`, `scene.ts`, `loop.ts`, `hud.ts`, `theme.ts`, `input.ts`, `juice.ts`). No physics: tiles move by tween (`juice.ts` `Tween`, `ease`). Tiles and skins are drawn once as vector shapes into cached textures with Pixi text for the letters, so there are no image assets to load.
 - **Core parts used:** `Rng` and `hashSeed` (`rng.ts`), `SafeStorage` (`storage.ts`), `Meta` (`meta.ts`, #249), `TeachOverlay` (`teach.ts`), `EndPanel` (`end-panel.ts`), `Analytics` (`analytics.ts`), `simulate` (`sim-harness.ts`), audio and music modules, `Shake` and `HitStop` (`juice.ts`).
 - **Separation:** `src/sim/board.ts` is pure logic with no Pixi and no DOM: the grid, path validation, scoring, time and refill. `src/sim/stream.ts` makes the per-column letter streams. `src/sim/solver.ts` finds every valid word on a board with a trie search (also the hint and the bot). `src/play.ts` plays the events as animation.
-- **Word list:** one file, `src/data/words.txt` at build, packed into a compact trie in `public/` at build time. Candidate source: **ENABLE** (Enhanced North American Benchmark Lexicon), which is generally described as public domain, about 173,000 words; the count and the licence text are **verified from the source's own readme at import time**, not from this doc, and the licence line, source URL and date are recorded in the asset licence manifest (this is the ticket's "word list licence recorded"). Fallback if that cannot be verified: a SCOWL list with its copyright notice kept. Words of 3 to 12 letters only. A hand-reviewed block list of slurs (a `needs-human` file, about 500 entries) is removed from the accepted words, so those words give the same "not a word" result.
+- **Word list:** `games/letterfall/public/words.txt`, loaded with `fetch` before the title and held as a sorted array plus a `Set` (`src/sim/words.ts`; prefix checks are a binary search, which is all the solver needs). Built from **ENABLE** (`enable1.txt`, 172,823 words, fetched 2026-11-29) by `scripts/build-words.mjs`: a-z words of 3 to 10 letters, minus `data/blocklist.txt`, giving 125,396 words (1.09 MB raw, 316 KB gzip). Words of 11 or 12 letters were dropped: a 5 x 5 grid almost never holds one and they cost 75 KB gzip. **The licence is not fully verified.** ENABLE is generally described as public domain, but the original readme could not be fetched and the copy used (dolph/dictionary) has no licence file. `data/WORDLIST-SOURCE.txt` records this and makes it a `needs-human` check before any portal submission, with SCOWL (copyright notice kept) as the fallback. The block list is a starter list of 54 entries; the reviewed list of about 500 is a `needs-human` task.
 - **Determinism:** the board, the streams and the daily use `Rng` seeded from `dailySeed("letterfall", day)` for the daily and from a stored seed otherwise; the stream per column is `hashSeed(seed + ":col" + index)`. Same seed and same words give the same round, which lets bots compare strategies, makes the daily fair, and makes the daily-seed test exact.
 - **Sim adapter:** `SimAdapter<S>` from `sim-harness.ts` with `tick` as one bot word (the sim charges the bot's think time against the clock); `progress` is score, so a stalled bot is caught.
 
@@ -247,12 +247,12 @@ Audio sources and licences: effects are generated in code through `packages/core
 |---|---|---|---|
 | Load time | 5 s (aim: 3 s on a simulated low-end phone) | Not built yet | The display test and `node e2e/perf-report.mjs` |
 | Frame rate | 60 fps on a mid phone; the same sim result at 60, 144 and 240 Hz | Not built yet | `rateAudit` in `sim-harness.ts` and the soak spec (Test T8) |
-| Bundle size | 700 KB gzip total, of which the word trie about 450 KB gzip (an estimate for about 150,000 words of 3 to 12 letters; the trie packer is built and measured first) | Not built yet | `npm run perf:bundle` |
-| Solver time | 8 ms or less per 5 x 5 board on a mid phone (a trie search with an 8-letter cap) | Not built yet | A benchmark in `src/sim/solver.test.ts` |
+| Bundle size | 700 KB gzip total, of which the word list 450 KB gzip | JS 242 KB + word list 310 KB + fonts 34 KB gzip = 588.5 KB (29 Nov, `node scripts/bundle-size.mjs --games letterfall`; the script estimates 3.31 s on slow 4G, within its 918 KB budget) | `npm run perf:bundle` |
+| Solver time | 8 ms or less per 5 x 5 board on a mid phone | The test asserts 24 ms or less on the dev machine (3x headroom for a phone); the actual mean is not recorded yet | A benchmark in `src/sim/solver.test.ts` |
 | Memory | Heap within 10% after a 10-minute soak of repeated rounds | Not built yet | Soak spec (Test T8) |
 | Entities | At most 25 tiles, 40 live particles, 40 words in the list | Not built yet | Count in the soak spec |
 
-All "Measured" cells are empty because nothing exists to measure; they are filled in at the first playable build. The word-list size is the main bundle risk (6.4).
+Cells that still say "Not built yet" have not been measured on a phone or in a soak. Load time, frame rate, memory and entity counts are the next measurements.
 
 ### 5.3 Scope: in, cut, next
 
@@ -265,7 +265,7 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 | Word list, trie, licence record, block list | In | The ticket's done condition |
 | Wordbook (distinct words found), 8 skins, 10 achievements | In | Shared meta: `unlock`, `bump`, `setMax` |
 | Tap mode and typing mode | In | Access without swiping |
-| Tests for validation and the daily seed | In | The ticket's done condition |
+| Tests for validation and the daily seed | In | The ticket's done condition. Built: `words.test.ts`, `stream.test.ts`, `solver.test.ts`, `board.test.ts`, `bot.test.ts`, `meta.test.ts` |
 | Untimed practice mode | Next | Accessibility; only after launch data |
 | Portrait layout | Next | #252 says to test orientation per game; one orientation at launch |
 | Definitions and word explanations | Cut | Needs a second licensed data set |
@@ -319,9 +319,9 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 | Word validation | The accepted list passes a unit test with 200 known words (accepted) and 200 non-words and block-list entries (rejected) | `src/sim/words.test.ts` |
 | Daily seed | The same day gives the same board and stream; different days differ; the next 365 days all pass the board quality gate | `src/sim/stream.test.ts` |
 | Solver | Finds every valid word on 1,000 random boards, checked against a slow reference | `src/sim/solver.test.ts` |
-| Best-word bot vs short-word bot | Best scores at least 25% more over 200 rounds | `simulate` in `sim-harness.ts` |
-| No dominant strategy | Neither bot scores more than 2x the other; the 6+ letter bot is no more than 15% above the best-word bot | Same |
-| Rate audit | Same sim result at 60, 144 and 240 Hz | `rateAudit` |
+| Best-word bot vs short-word bot | Best scores at least 25% more over 200 rounds. **Measured 29 Nov (30 seeds): short 784, best 1,459, ratio 1.86** | `src/sim/bot.test.ts` (200 seeds), `simulate` in `sim-harness.ts` |
+| No dominant strategy | Neither bot scores more than 2x the other; the 6+ letter bot is no more than 15% above the best-word bot. **Measured: best vs short 1.86x; 6+ bot 1,506 vs best 1,459 (1.03x).** The bots model a player: think time is 1.2 s plus 1 s per letter over 3, and the best bot finds words of up to 7 letters (the 6+ bot up to 8). These think times are my assumptions, not measured human speeds; the 2x line only holds with them | Same |
+| Rate audit | Same sim result at 60, 144 and 240 Hz. **Passes** (a round is event-driven, one bot word per tick) | `rateAudit` in `bot.test.ts` |
 | Time to first word | 12 s or less after load | `?playtest=1` log, 5 cold players |
 | First round finished | 5 of 5 cold players | Same |
 | Mis-select rate | 8% or less of tiles entered are removed by backtracking within 0.3 s | Same, on 852 x 393 |
@@ -331,13 +331,13 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 
 ### 6.4 Status, risks and open questions
 
-Status: intent, 2026-11-28. No code. #249 is open, so section 2 may change when it lands.
+Status: first build, 2026-11-29. Built: the pure sim (`src/sim/`: words, stream, solver, board, bot) with 49 tests, the meta layer (`src/meta.ts`: daily seed, streak, 10 achievements, 8 skins, Wordbook), the play scene (swipe, tap and typing input, falling refill, teach hand, hint, pause with Resume and Home, result screen with the end panel, Wordbook screen, mute, music, ads only through `RunBreaks`), the theme and the word list. Not built: music speed-up and grid tilt in the last 15 s, hit-stop, a settings screen, the word flying to the list, tile and note art beyond the first pass, covers and previews. Not done by a person: no hand-play, no phone test, no cold playtest.
 
 | Risk or question | Test that would answer it |
 |---|---|
 | Word games are a crowded genre and swipe-to-spell is common | Hook check on the top 10 word games before the first tile is drawn; the cover test at 315 x 250 |
-| The word list's licence must be verified, and is not yet | Read the source's own licence text at import, record URL, date and licence in the manifest; if it is not clear, use the SCOWL fallback |
-| A 150,000-word trie may exceed the bundle estimate and slow loading | Build the packer first; if it is over 450 KB gzip, restrict to words of 3 to 8 letters or a common-words subset |
+| The word list's licence must be verified, and is not yet | A person reads the original ENABLE readme and confirms (`data/WORDLIST-SOURCE.txt`); if it is not clear, use the SCOWL fallback |
+| The word list may slow loading on a poor link | Measured 316 KB gzip for 125,396 words (under the 450 KB budget). Test: the load-time budget on a throttled link |
 | 5 x 5 tiles of 49 px may cause mis-selects on a phone | Playtest the mis-select rate; if over 8%, the grid becomes 4 x 4 at 128 units |
 | The falling refill may make boards feel random compared with a fixed Boggle grid | Playtest question: did what you removed change what you could spell; the bots show whether strategy matters |
 | An offensive word could be accepted if the block list is incomplete | The block list is a `needs-human` review; the share text holds no words, so nothing offensive can leave the game |
@@ -356,7 +356,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 0.2 | 2 | Audience, phone and desktop, landscape, 90 s rounds, 6 to 10 minute sessions, iframe and itch; the option choice is argued |
 | 0.3 | 1 | Three named alternatives and the difference, but no hook check exists and the portfolio matrix is missing (stated) |
 | 1.1 | 2 | The four-step word table with times from 0.15 s to 6 s and the reward for each step |
-| 1.2 | 1 | The reason and two bot checks are written, but no evidence exists because there is no code |
+| 1.2 | 2 | The reason and the bot checks are written, and the bots have run: best is 1.86x short, the 6+ bot is 1.03x best. The bot think times are assumptions, stated in 6.3 |
 | 1.3 | 2 | Five named choices, a predicted best strategy, why it is not the only one, and the bot test that checks it |
 | 1.4 | 2 | Grid, hit area, input modes, animation times, clock rules, shake and hit-stop are numbers with files |
 | 1.5 | 2 | Table of 6 stages, the stream rules and the board quality gate that keeps every board playable |
@@ -372,7 +372,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 4.2 | 1 | Nine actions with visual and audio feedback, but loudness values are starting values and the music is not chosen |
 | 4.3 | 2 | Two moments, the share text call with no words in it, and where the covers live |
 | 5.1 | 2 | Pixi through core and why, named core parts, the pure sim split, the word list plan and licence step, determinism |
-| 5.2 | 1 | Targets are given, but every "Measured" cell is empty because nothing is built |
+| 5.2 | 1 | Targets are given and bundle size is measured, but load time, frame rate, memory and entities are not |
 | 5.3 | 2 | 14 items in, cut or next, each with a reason, all buildable by one person |
 | 5.4 | 2 | Pause, ads, save keys and contents, storage blocked and age rating each have a stated behaviour |
 | 6.1 | 2 | Glossary with the exact score formula and units; numbers throughout; no unexplained banned words |
@@ -380,4 +380,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 2 | 12 pass lines with how each is measured, including the ticket's validation and daily-seed tests |
 | 6.4 | 2 | Status and date, 10 risks each with the test that answers it, including the word list licence |
 
-**Total:** 49 of 54 (91%). **Result:** pass. **Gaps to close:** 0.3 (run the hook check; recheck against `docs/portfolio-matrix.md`), 1.2 (bot results once `src/sim/board.ts` exists), 2.2 (cold-playtest timings), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build, starting with the word trie).
+**Total:** 50 of 54 (93%). **Result:** pass. **Gaps to close:** 0.3 (run the hook check; recheck against `docs/portfolio-matrix.md`), 2.2 (cold-playtest timings), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build, starting with the word trie).

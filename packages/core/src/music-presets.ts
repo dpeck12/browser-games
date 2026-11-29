@@ -372,6 +372,26 @@ export const WOBBLE_WHEELS_MUSIC: MusicConfig = {
   drums: { minEnergy: 0.25, gain: 0.5, kickSteps: [0, 4, 8, 12], hatSteps: [2, 6, 10, 14], hatChance: 0.75 },
 };
 
+/** Letterfall: bouncy marimba-like word race. Major, 128 bpm, plucky melody and a clap-style hat. */
+export const LETTERFALL_MUSIC: MusicConfig = {
+  name: "letterfall",
+  root: 53, // F3
+  mode: "major",
+  bpm: 128,
+  progression: [0, 5, 3, 4],
+  barsPerChord: 1,
+  seed: 2444,
+  swing: 0.1,
+  energy: 0.5,
+  volume: 0.17,
+  layers: {
+    pad: { wave: "triangle", minEnergy: 0, gain: 0.3, attack: 0.2, release: 0.4, filterHz: 1400 },
+    bass: { wave: "triangle", minEnergy: 0, gain: 0.5, transpose: -12, attack: 0.01, release: 0.2, filterHz: 600, density: 0.75 },
+    melody: { wave: "sine", minEnergy: 0.3, gain: 0.32, transpose: 24, attack: 0.01, release: 0.25, filterHz: 2800, density: 0.55 },
+  },
+  drums: { minEnergy: 0.25, gain: 0.45, kickSteps: [0, 8], hatSteps: [2, 4, 6, 10, 12, 14], hatChance: 0.7 },
+};
+
 /** Sprout Empire: pastoral idle farm. Major, slow and warm, pad with a gentle plucked arp and no drums. */
 export const SPROUT_EMPIRE_MUSIC: MusicConfig = {
   name: "sprout-empire",
@@ -410,6 +430,7 @@ export const MUSIC_PRESETS = {
   isleRivals: ISLE_RIVALS_MUSIC,
   perfectDrop: PERFECT_DROP_MUSIC,
   wobbleWheels: WOBBLE_WHEELS_MUSIC,
+  letterfall: LETTERFALL_MUSIC,
   sproutEmpire: SPROUT_EMPIRE_MUSIC,
 } as const satisfies Record<string, MusicConfig>;
 

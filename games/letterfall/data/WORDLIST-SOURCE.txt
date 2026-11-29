@@ -1,0 +1,17 @@
+Letterfall word list: source and licence record (design doc docs/design-docs/letterfall.md 5.1, ticket #244)
+
+List:        ENABLE (Enhanced North American Benchmark Lexicon), "enable1.txt", 172,823 words
+Fetched:     2026-11-29 from https://raw.githubusercontent.com/dolph/dictionary/master/enable1.txt
+Licence:     Public domain. This is the generally stated licence of ENABLE (compiled by Alan Beale and Mendel Cooper
+             for Words With Friends and many open word games).
+VERIFIED?    NOT FULLY. The original ENABLE readme could not be fetched from the build machine, and the
+             dolph/dictionary repository carries no licence file. The licence above is from general knowledge. This is a
+             needs-human check before a portal submission: read the original ENABLE readme (or the licence of the copy
+             you ship) and confirm. If it is not clear, replace this list with SCOWL (keep its copyright notice) and
+             re-run scripts/build-words.mjs; nothing else in the game changes.
+
+Filtering:   scripts/build-words.mjs keeps a-z words of 3 to 10 letters (the grid is 5 x 5, so longer words are rare),
+             removes entries in data/blocklist.txt, sorts, and writes public/words.txt (the file the game loads).
+Block list:  data/blocklist.txt is a starter list. The reviewed ~500-entry list is a needs-human task.
+Size:        See `node scripts/bundle-size.mjs --games letterfall` for the shipped size; the design budget for the list is
+             450 KB gzip.

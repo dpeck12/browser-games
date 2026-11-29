@@ -1,0 +1,17 @@
+{
+  "name": "@bg/letterfall",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:itch": "vite build --mode itch",
+    "preview": "vite preview",
+    "words": "node scripts/build-words.mjs"
+  },
+  "dependencies": {
+    "@bg/core": "*",
+    "@bg/portal": "*"
+  }
+}
