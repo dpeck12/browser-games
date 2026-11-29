@@ -185,6 +185,8 @@ Text sizes: map title and status 31, troop labels 33 to 37, overlay body 32, pro
 
 Design brief (`scripts/design/briefs.mjs`): setting sea, mood heroic, mode light, energy medium, action hue shift -90. In `src/theme.ts`: pale sea background (`#b1e8fe`) darkening to `#99d5ed`, purple primary for you (`#7d45a2`), olive-gold for the rival, Oswald headings and Nunito body, ink outlines. The map is grass-green islands with wooden bridges on a sea gradient; towns are discs with a ring of small houses (more houses for bigger towns). The look serves the mechanic: ownership colour is the main thing the player scans, so it is the only strong colour on the map, and shapes carry it for colour-blind players.
 
+**Art direction: Paper cut-out (#272, 29 Nov 2026; supersedes the Oswald font, gradient sea and ink outlines above).** Brief gains `art: "paper"`: Baloo 2 700, no ink outlines, radius 24, panel 30, soft offset shadow 6. The sea is a flat ground with three wavy sheets of deeper card and grain instead of a gradient; islands are two sheets (sand under grass) on soft offset shadows; bridges are strips of card; towns are paper discs filled with the ownership colour and a darker cut edge. Ownership still has colour plus shape (triangle marker, round or diamond squads). The pale-blue clash with Merge Dock was a theme-level collision and stays resolved by the check (`check-portfolio.mjs`); sea is still a light blue, now flat. Layout, tap targets, text sizes, AI and maps unchanged. Critique 8 of 12 (`test-results/critique/territory/critique.md`, scored by the drawing agent).
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |

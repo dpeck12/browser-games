@@ -1,4 +1,4 @@
-import { displayStyle } from "@bg/core";
+import { displayStyle, drawGrain, drawPaperDisc, drawPaperRidge, paperEdge, shadowInk } from "@bg/core";
 import { Container, Graphics, Text } from "pixi.js";
 import { RULES, type World } from "./sim/world";
 import { theme } from "./theme";
@@ -54,8 +54,15 @@ export class MapView {
   setViewWidth(w: number): void {
     this.width = w;
     this.board.x = this.offsetX;
+    // Paper sea: a flat ground, then three wavy sheets of deeper card (each with a soft offset shadow), then grain.
     const g = this.sea.clear();
-    for (let i = 0; i < 10; i++) g.rect(0, (this.height / 10) * i, w, this.height / 10 + 1).fill(mix(SEA_TOP, SEA_BOTTOM, i / 9));
+    g.rect(0, 0, w, this.height).fill(SEA_TOP);
+    const h = this.height;
+    const deep = theme.materials.water!;
+    drawPaperRidge(g, theme, 0, w, h * 0.5, h, 18, mix(SEA_TOP, deep, 0.3), 3);
+    drawPaperRidge(g, theme, 0, w, h * 0.7, h, 16, mix(SEA_TOP, deep, 0.5), 8);
+    drawPaperRidge(g, theme, 0, w, h * 0.86, h, 12, mix(SEA_BOTTOM, deep, 0.7), 14);
+    drawGrain(g, theme, 0, 0, w, h, 9, 520);
   }
 
   /** Static land: islands and bridges. Call when a new map loads. */
@@ -64,12 +71,16 @@ export class MapView {
     for (const [a, b] of w.bridges) {
       const p = w.towns[a]!;
       const q = w.towns[b]!;
-      g.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: theme.colors.ink, width: 12 + OUTLINE * 2, cap: "round" });
-      g.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: theme.materials.wood!, width: 12, cap: "round" });
+      // A strip of card laid on the sea: soft offset shadow, then the wood.
+      g.moveTo(p.x + 3, p.y + 7).lineTo(q.x + 3, q.y + 7).stroke({ color: shadowInk(theme), width: 14, cap: "round", alpha: 0.16 });
+      g.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: theme.materials.wood!, width: 14, cap: "round" });
     }
     for (const t of w.towns) {
       const r = townRadius(t.size) + 22;
-      g.ellipse(t.x, t.y + 4, r, r * 0.8).fill(theme.colors.bg).stroke({ color: theme.colors.ink, width: OUTLINE });
+      // An island of two sheets: pale sand under green grass, each lifted off the sea by a soft offset shadow.
+      g.ellipse(t.x + 4, t.y + 14, r, r * 0.8).fill({ color: shadowInk(theme), alpha: 0.1 });
+      g.ellipse(t.x + 3, t.y + 10, r, r * 0.8).fill({ color: shadowInk(theme), alpha: 0.16 });
+      g.ellipse(t.x, t.y + 4, r, r * 0.8).fill(theme.materials.sand!);
       g.ellipse(t.x, t.y, r - 8, r * 0.8 - 8).fill(theme.materials.grass!);
     }
     for (const t of this.labelTexts) t.destroy();
@@ -98,11 +109,11 @@ export class MapView {
     }
     for (const t of w.towns) {
       const r = townRadius(t.size);
-      if (t.id === selected) g.circle(t.x, t.y, r + 12 + Math.sin(this.time * 6) * 2).stroke({ color: ink, width: OUTLINE });
+      if (t.id === selected) g.circle(t.x, t.y, r + 12 + Math.sin(this.time * 6) * 2).stroke({ color: ink, width: Math.max(4, OUTLINE) });
       if (selected !== null && t.id !== selected && w.connected(selected, t.id)) g.circle(t.x, t.y, r + 8).stroke({ color: ink, alpha: 0.6, width: 3 });
       // Light ring keeps the ownership colour apart from the island, then the ink outline.
-      g.circle(t.x, t.y, r + 3).fill(theme.colors.bg);
-      g.circle(t.x, t.y, r).fill(ownerColor(t.owner)).stroke({ color: ink, width: OUTLINE });
+      drawPaperDisc(g, theme, t.x, t.y, r + 3, theme.colors.bg);
+      g.circle(t.x, t.y, r).fill(ownerColor(t.owner)).stroke({ color: paperEdge(ownerColor(t.owner)), width: 4 });
       // Roof shape for size: little houses ring.
       for (let k = 0; k < t.size + 2; k++) {
         const a = (k / (t.size + 2)) * Math.PI * 2 - Math.PI / 2;
