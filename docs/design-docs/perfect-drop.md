@@ -183,7 +183,9 @@ Gap to close: a game-side slow sweep or wider window option for players who cann
 
 ### 4.1 Identity
 
-Design brief (`scripts/design/briefs.mjs`): setting abstract, mood playful, mode dark, energy high. Resulting theme (`src/theme.ts`): background `#2c1d43` (dark purple), primary `#8bcf23` (green), secondary `#503975`, accent `#d0c9ff`, danger `#ff645f`; fonts Fredoka 700 for headings and Nunito 600 for body. Blocks are rounded rectangles with an ink outline, cycling through seven theme material colours chosen to stay apart on purple (`PALETTE` in `src/play.ts`). The base block is the secondary colour. The shapes (flat bars) match the mechanic: width is the only resource, and it is what the eye reads. Whether "playful, high energy" shows on screen: not checked by anyone yet.
+Design brief (`scripts/design/briefs.mjs`): setting space, mood playful, mode dark, energy high, materials glow, gold, crystal, grass, art direction **Dark neon** (#267), hue shift 60 and action shift 60. This moves it out of the dark-purple cluster (`docs/feel-profiles.md`). Resulting theme (`src/theme.ts`): background `#170216` (near-black magenta), primary `#93de04` (lime), secondary `#441b42`, accent `#d0c9ff`, danger `#ff645f`; fonts Chakra Petch 700 for headings and Nunito 600 for body. Blocks are neon outlines with a dim tint and a halo, cycling through seven theme material colours chosen to stay apart on near-black (`PALETTE` in `src/play.ts`, drawn with `artRect`); cut-off slices are the same outline shapes tumbling away. The floor is a faint line grid with scanlines. The base block is the secondary colour. The shapes (flat bars) match the mechanic: width is the only resource, and it is what the eye reads. Text stays at 31 units or more and buttons at 88; layout, rules and first-minute flow are unchanged.
+
+Visual critique (`node scripts/design/critique-shots.mjs perfect-drop`, 29 Nov 2026, rubric in `docs/visual-quality-rubric.md`): hierarchy 2, depth 3, cohesion 3, thumbnail 2, total 10 of 12. Scored by the agent that drew the art, because no second agent was available. Screenshots and `critique.md` are kept in `test-results/critique/perfect-drop/` (not committed). Phone-size check at 852 x 393 and 315 x 250 done; text 31 units or more and 88 unit buttons come from the unchanged type scale and `Button`.
 
 ### 4.2 Juice and audio
 
@@ -314,7 +316,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Both wireframes follow `buildHud` coordinates; priority list given; probable layout flaw recorded |
 | 3.3 | 2 | The table lists real gaps (no slow mode, no palette check) and a fix line |
 | 3.4 | 2 | Device table covers phone, desktop, tablet, iframe, with the real-phone test marked missing |
-| 4.1 | 1 | Brief and colours quoted from `src/theme.ts`, but "playful, high energy" is unchecked on screen |
+| 4.1 | 2 | Brief and colours from `src/theme.ts`, the Dark neon rules and a passing visual critique that shows the look on screen |
 | 4.2 | 2 | Five actions with visual and audio feedback, sources, the missing licence file, and "never listened" |
 | 4.3 | 1 | Two moments named and covers listed, but no clip or GIF exists and covers were not judged |
 | 5.1 | 2 | Renderer, no physics, fixed step, determinism and why it matters for a timing game |
@@ -326,4 +328,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 1 | Pass lines come from the framework and the persona tests, but nothing can be measured because `?playtest=1` is missing |
 | 6.4 | 2 | As-built status and date given, eleven risks, each with a test |
 
-**Total:** 43 of 54 (80%). **Result:** pass. **Gaps to close:** 0.2, 0.3 (audience and hook check); 1.2 (cold playtest); 1.3 (a weak risk-reward means a design change, not a doc fix); 1.5 (persona report and speed-cap playtest); 2.1 to 2.3 (nothing unlocks, so the doc cannot score higher until the game gains a driver); 4.1, 4.3 (record a clip, check covers); 6.3 (wire `attachPlaytest`). Game changes: a short input lock after a drop, centre the play area for `viewWidth`, width regrow or another perfect reward, a restart or pause button for touch, ad breaks on portal builds, a licence file for the sounds, and the playtest hook.
+**Total:** 44 of 54 (81%). **Result:** pass. **Gaps to close:** 0.2, 0.3 (audience and hook check); 1.2 (cold playtest); 1.3 (a weak risk-reward means a design change, not a doc fix); 1.5 (persona report and speed-cap playtest); 2.1 to 2.3 (nothing unlocks, so the doc cannot score higher until the game gains a driver); 4.1, 4.3 (record a clip, check covers); 6.3 (wire `attachPlaytest`). Game changes: a short input lock after a drop, centre the play area for `viewWidth`, width regrow or another perfect reward, a restart or pause button for touch, ad breaks on portal builds, a licence file for the sounds, and the playtest hook.

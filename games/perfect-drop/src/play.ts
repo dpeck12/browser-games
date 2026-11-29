@@ -1,4 +1,4 @@
-import { Button, FixedStep, type Meta, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, FixedStep, artPoly, artRect, artTexture, neonGrid, type Meta, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
@@ -58,6 +58,7 @@ export class PlayScene extends Scene {
   private readonly world = new Container();
   private readonly shake = new Shake(14, 0.01, 1.8, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
   private readonly particles = new Particles(300);
+  private readonly backdrop = new Graphics();
   private readonly slices = new Graphics();
   private slicePieces: Slice[] = [];
   private streakPop = 0;
@@ -108,7 +109,7 @@ export class PlayScene extends Scene {
     this.buildHud();
     this.world.addChild(this.tower, this.moving, this.slices, this.particles.root);
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
+    this.root.addChild(this.backdrop, this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
     this.exposeState();
   }
 
@@ -118,6 +119,11 @@ export class PlayScene extends Scene {
   }
 
   override resize(): void {
+    // Dark neon floor: a faint line grid and scanlines behind the tower.
+    const vw = this.game.viewWidth;
+    this.backdrop.clear();
+    neonGrid(this.backdrop, theme, 0, 0, vw, 720, 90, 0.06);
+    artTexture(this.backdrop, theme, 0, 0, vw, 720);
     this.mute.place(this.game.viewWidth - 104, 12);
     this.placePauseMenu();
   }
@@ -249,8 +255,7 @@ export class PlayScene extends Scene {
       const sin = Math.sin(sl.rot);
       const corners: [number, number][] = [[-sl.w / 2, -h / 2], [sl.w / 2, -h / 2], [sl.w / 2, h / 2], [-sl.w / 2, h / 2]];
       const pts = corners.flatMap(([px, py]) => [cx + px * cos - py * sin, cy + px * sin + py * cos]);
-      g.poly(pts).fill(sl.color);
-      if (theme.shape.outline > 0) g.poly(pts).stroke({ color: T.ink, width: theme.shape.outline });
+      artPoly(g, theme, pts, sl.color, { fill: 0.25, glow: 1 });
     }
     this.slicePieces = this.slicePieces.filter((sl) => sl.y < 800);
     if (this.streakPop > 0) this.streakPop = Math.max(0, this.streakPop - dt * 4);
@@ -485,8 +490,7 @@ export class PlayScene extends Scene {
 
   /** One block: rounded by the theme's object rule, with the ink outline. */
   private block(g: Graphics, x: number, y: number, w: number, h: number, color: string): void {
-    g.roundRect(x, y, w, h, objectRadius(theme, w, h)).fill(color);
-    if (theme.shape.outline > 0) g.roundRect(x, y, w, h, objectRadius(theme, w, h)).stroke({ color: T.ink, width: theme.shape.outline });
+    artRect(g, theme, x, y, w, h, objectRadius(theme, w, h), color, { fill: 0.28 });
   }
 
   private drawTower(): void {
