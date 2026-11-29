@@ -29,6 +29,15 @@ const COLORS = {
   finishB: theme.colors.bg,
 };
 
+/** Kite colours by skin id (see SKINS in meta.ts). Every one is a theme colour, and none is the crash red. */
+export const SKIN_COLORS: Record<string, string> = {
+  orchid: theme.colors.primary,
+  sky: M.water!,
+  lime: theme.colors.accent,
+  glow: M.glow!,
+  crystal: M.crystal!,
+};
+
 interface Cloud {
   x: number;
   y: number;
@@ -46,6 +55,7 @@ export class WorldView {
   private readonly world = new Graphics();
   private readonly kite = new Graphics();
   private cloudList: Cloud[] = [];
+  private kiteColor = COLORS.kite;
   private readonly trail: Array<{ x: number; y: number }> = [];
 
   constructor(
@@ -72,6 +82,11 @@ export class WorldView {
       r: rng.range(26, 60),
     }));
     this.trail.length = 0;
+  }
+
+  /** Kite colour from a skin id; an unknown id keeps the starting kite. */
+  setSkin(id: string): void {
+    this.kiteColor = SKIN_COLORS[id] ?? COLORS.kite;
   }
 
   /** Forget the kite's tail. Call whenever the kite jumps back to the start (a retry), or the tail draws a line across the screen (#134). */
@@ -197,7 +212,7 @@ export class WorldView {
       [-16, 0],
       [0, 15],
     ].flatMap(([px, py]) => rotate(px! * k, py! * k, angle, kx, ky));
-    g.poly(pts, true).fill(crashed ? COLORS.kiteCrashed : COLORS.kite).stroke({ color: COLORS.kiteEdge, width: 2 * k });
+    g.poly(pts, true).fill(crashed ? COLORS.kiteCrashed : this.kiteColor).stroke({ color: COLORS.kiteEdge, width: 2 * k });
     const [ax, ay] = rotate(24 * k, 0, angle, kx, ky);
     const [bx, by] = rotate(-16 * k, 0, angle, kx, ky);
     const [cx, cy] = rotate(0, -15 * k, angle, kx, ky);

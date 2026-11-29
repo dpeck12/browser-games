@@ -89,6 +89,7 @@ Each new mechanic arrives alone first (gaps, up gusts, narrower gaps, down gusts
 | Minute 1 | Level 1, then level 2 (about two clean clears of 15 s plus tap time; estimate) | Default; clearing level N unlocks N + 1 |
 | Minute 5 | Levels up to about 8 if clear on first tries; the full 15 take 256.6 s (4.3 min) of flawless flight, so a minute-5 player is mid-game with attempts counted on top. Estimate | Clearing levels |
 | Minute 15 | The last level, "Eye of the storm", for most players if they keep clearing; then "All clear!" and a restart at level 1. Not measured | Clearing level 14 |
+| After the first clear, any day | A daily flight (a date-picked level from the levels reached, rated 1 to 5 stars by flights taken), a day streak with earned grace days, five achievements, and four extra kite colours chosen from a button on the ready screen | Clearing a level once; counters and `Meta` (`src/meta.ts`, `packages/core/src/meta.ts`) |
 
 The game opens on the furthest unlocked level. There is no level picker and no way to replay an earlier level except by finishing the last one and looping to level 1.
 
@@ -97,7 +98,7 @@ The game opens on the furthest unlocked level. There is no level picker and no w
 - First session: not known yet. Lower bound for everything: 256.6 s of flawless flight (sum of length / speed over the 15 levels, computed from `src/levels.ts`); with crashes it is longer by the attempts.
 - Runs per session: not known yet.
 - Time to see everything: under 15 minutes if levels take about 3 attempts each (estimate, not measured). The game ends: after level 15 a tap restarts at level 1.
-- Replay drivers: none beyond retrying. No stars, best time, collectibles, daily level, skins or second world (the status log lists them as not built). Recorded for later study: attempts per level, the attempt of first clear, and the last 200 crash positions per level (rounded to 50 px) (`src/progress.ts`). In production the analytics sink is empty, so nothing leaves the device.
+- Replay drivers: since 29 Nov (#250, shared meta system) a returning player has a daily flight, a day streak, five achievements (5, 10 and 15 levels cleared, 5 first-try clears, 3 daily flights) and kite colours, each colour unlocked by one achievement (`src/meta.ts`). A new save sees none of it: nothing shows until one level is cleared, so the first minute is still "press to fly". The daily level is `date seed % (levels reached + 1)`, so it is always reachable but players at different points see different levels; its result is 5 stars for a first-flight clear and one fewer per extra flight. Whether any of it brings players back is not known yet; test: cold playtest, count players who open a second day. Still not built: a level picker, collectibles, a second world. Recorded for later study: attempts per level, the attempt of first clear, and the last 200 crash positions per level (rounded to 50 px) (`src/progress.ts`). In production the analytics sink is empty, so nothing leaves the device.
 
 ### 2.3 Reward cadence
 
@@ -106,6 +107,8 @@ The game opens on the furthest unlocked level. There is no level picker and no w
 | Percent bar and number | Continuous | Every frame |
 | "Level clear!" panel, "First try!" line, unlock | Finish | 14.6 to 21.2 s at best |
 | "All clear!" | Finish level 15 | Once per loop of the game |
+| Daily result, achievement and "New kite" lines on the clear panel (at most two) | A daily flight clear; a counter reaching its target | At most a few per session |
+| Streak line on the ready screen | Clears on consecutive days | Once a day |
 | Sound on start and crash | Press, crash | Every attempt (the "jump" cue plays on every restart) |
 
 There is no reward for passing a single gap. The balance is short attempts against no long-term goal.
@@ -227,7 +230,8 @@ Frame time during flight on a real low-end phone is not known yet. Test: phone c
 | Poki submission | In, pending | Ticket #16: check the dashboard and record the outcome |
 | Gust-specific sound effects | Next | Starter cues still in use |
 | Level picker or replay of cleared levels | Not planned yet | Found in this doc: returning players cannot replay |
-| Stars or collectibles, more worlds, daily challenge, skins | Planned, none built | Give a reason to replay |
+| Daily flight, day streak, achievements, kite colours (#250) | In (29 Nov) | Return loop on the shared `Meta`; tests in `src/meta.test.ts`, display test `e2e/return-loop.spec.ts` |
+| Stars on normal levels, collectibles, more worlds | Planned, none built | Give a reason to replay |
 | Real thumbnail art | Next | Status log: after the player fit test |
 | Kite versus another character; upward scroll | Open design question | In the original plan; code is a kite scrolling left to right |
 
@@ -237,7 +241,7 @@ Frame time during flight on a real low-end phone is not known yet. Test: phone c
 |---|---|
 | Pause on blur or ad | Tab hidden pauses only while flying; an upright phone (`game.blocked`) pauses flight; `onAdStart` sets `game.paused` and mutes; after a pause the kite stays frozen until a fresh press; no ad on resume. `gameplayStart` on the first press, `gameplayStop` on crash, clear and pause |
 | Ad calls | `portal.commercialBreak()` via `RunBreaks` only; `rewardedBreak` unused. `onPortalMute` is passed to `createPortal` (`src/main.ts`), so a portal mute request is applied. This contradicts the status log, which says it is not passed |
-| Saved data (keys, contents) | Namespace `gust`: `progress-v2` = `{ unlocked, clearedOnAttempt, attempts, crashes }`, saved on every crash and clear; teach flag `first-flight`; mute setting (shared) |
+| Saved data (keys, contents) | Namespace `gust`: `progress-v2` = `{ unlocked, clearedOnAttempt, attempts, crashes }`, saved on every crash and clear; teach flag `first-flight`; `meta` (shared `Meta` record: streak, daily, achievements, collected kites) and `skin` (chosen kite colour); mute setting (shared) |
 | Storage blocked | `SafeStorage` memory fallback; progress lost on reload; game runs |
 | Age rating | No rating declaration recorded for this game. No violence; crashes are a kite hitting a wall. CrazyGames checklist asks for PEGI-12 (`docs/crazygames-checklist.md`) |
 
@@ -327,4 +331,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 1 | Pass lines are proposed only; `?playtest=1` is not wired into this game |
 | 6.4 | 2 | As-built, date, one contradiction with the status log, each risk paired with a test |
 
-**Total:** 43 of 54 (80%). **Result:** pass. **Gaps to close:** Doc: 0.2, 0.3, 1.2, 1.3, 2.1, 2.2, 3.4, 4.3, 5.2, 5.3, 6.3 are 1 because no player, hook check or in-flight measurement exists (run the cold playtest with `?playtest=1`, hook check, iframe test and a level 15 frame trace, then update). Game: (1) add a reason to replay and a level picker (stars, best attempts or a daily level), since a clean run of all 15 levels is 4.3 minutes; (2) smooth the difficulty (level 4 spike) and give Gust its own sounds, including feedback for passing a gap; (3) add reduced motion, raise the 28 px text to 31, and wire `?playtest=1`.
+**Total:** 43 of 54 (80%). **Result:** pass. **Gaps to close:** Doc: 0.2, 0.3, 1.2, 1.3, 2.1, 2.2, 3.4, 4.3, 5.2, 5.3, 6.3 are 1 because no player, hook check or in-flight measurement exists (run the cold playtest with `?playtest=1`, hook check, iframe test and a level 15 frame trace, then update). Game: (1) the return loop is built (29 Nov, #250: daily flight, streak, achievements, kite colours) but unmeasured, and there is still no level picker, while a clean run of all 15 levels is 4.3 minutes; (2) smooth the difficulty (level 4 spike) and give Gust its own sounds, including feedback for passing a gap; (3) add reduced motion, raise the 28 px text to 31, and wire `?playtest=1`.

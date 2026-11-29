@@ -1,5 +1,6 @@
 import {
   Analytics,
+  Button,
   bodyStyle,
   consoleSink,
   displayStyle,
@@ -17,11 +18,13 @@ import {
   displayFamily,
   themeCase,
   type Game,
+  type Meta,
   type TapTarget,
 } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { LEVELS } from "./levels";
+import { createMeta, dailyLevelIndex, isReturning, nextSkin, recordClear, savedSkin, saveSkin, skinName, streakLine } from "./meta";
 import { loadProgress, recordAttempt, recordCrash, recordFinish, saveProgress, type Progress } from "./progress";
 import { KITE_SCREEN_X, WorldView } from "./render";
 import { initialState, stepFlight, type FlightState } from "./sim/flight";
@@ -86,6 +89,18 @@ export class PlayScene extends Scene {
   private readonly overlayTitle = new Text({ text: "", style: display(theme.scale.heading, { fill: C.accent }) });
   private readonly overlayBody = new Text({ text: "", style: body(theme.scale.body, { align: "center" }) });
   private readonly overlayPrompt = new Text({ text: "", style: display(34, { fill: C.primary }) });
+  /** Return loop (#250): daily flight, streak, achievements and kite colours. Shown only to a player who has cleared a level. */
+  private readonly meta: Meta;
+  private daily = false;
+  /** Flights this visit to the level, including the one flying now (stars on the clear screen). */
+  private runAttempts = 0;
+  private skin: string;
+  private extraLines = 0;
+  private readonly dailyButton = new Button(theme, "Daily flight", "secondary", 340);
+  private readonly skinButton = new Button(theme, "Kite: Orchid", "secondary", 340);
+  private readonly metaText = new Text({ text: "", style: body(theme.scale.caption, { fill: C.textMuted }) });
+  private tappedDaily = false;
+  private tappedSkin = false;
   /** Shared pause menu (#231). Rebuilt in resize() because the view width changes with the window. */
   private pauseMenu = new PauseMenu(theme);
 
@@ -113,6 +128,8 @@ export class PlayScene extends Scene {
     this.music = MusicBed.forAudio(audio, "gust");
     this.breaks = new RunBreaks(portal);
     this.progress = loadProgress(game.storage);
+    this.meta = createMeta(game.storage);
+    this.skin = savedSkin(this.meta, game.storage);
     this.teach = new TeachOverlay(game.storage, "first-flight", {
       color: C.text,
       textColor: C.text,
@@ -121,6 +138,7 @@ export class PlayScene extends Scene {
     });
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
     this.view = new WorldView(game.viewWidth, game.designHeight);
+    this.view.setSkin(this.skin);
     this.buildHud();
     this.hud.addChild(this.teach.root);
     this.root.addChild(this.view.root, this.particles.root, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
@@ -138,6 +156,8 @@ export class PlayScene extends Scene {
   update(dt: number): void {
     this.time += dt;
     const input = this.game.input;
+    this.tappedDaily = false;
+    this.tappedSkin = false;
     this.shake.update(dt);
     this.shake.apply(this.view.root);
     this.particles.update(dt);
@@ -155,7 +175,10 @@ export class PlayScene extends Scene {
       if (onSkip) this.teach.skip();
       const onMute = input.pointerPressed && !onSkip && this.mute.contains(p);
       this.pressOnPause = input.pointerPressed && !onSkip && !onMute && this.pointerOnPauseButton();
-      this.pressOnButton = onSkip || onMute || this.pressOnPause;
+      const ready = input.pointerPressed && !onSkip && !onMute && !this.pressOnPause && this.mode === "ready" && this.sdkReady;
+      this.tappedDaily = ready && this.dailyButton.root.visible && this.dailyButton.contains(p);
+      this.tappedSkin = ready && !this.tappedDaily && this.skinButton.root.visible && this.skinButton.contains(p);
+      this.pressOnButton = onSkip || onMute || this.pressOnPause || this.tappedDaily || this.tappedSkin;
       if (onMute) this.mute.toggle();
     }
     const pausePressed =
@@ -167,7 +190,9 @@ export class PlayScene extends Scene {
       case "ready":
         if (!this.sdkReady) break;
         this.readyTime += dt;
-        if (tap || (this.autopilot && this.readyTime > 0.8)) this.startFlight();
+        if (this.tappedDaily) this.onDailyButton();
+        else if (this.tappedSkin) this.cycleSkin();
+        else if (tap || (this.autopilot && this.readyTime > 0.8)) this.startFlight();
         break;
 
       case "flying":
@@ -246,6 +271,7 @@ export class PlayScene extends Scene {
 
   private loadLevel(index: number): void {
     this.levelIndex = clampLevel(index);
+    this.runAttempts = 0;
     this.level = LEVELS[this.levelIndex]!;
     this.view.setLevel(this.level);
     this.resetToStart();
@@ -268,6 +294,7 @@ export class PlayScene extends Scene {
       this.autoStep = 0;
     }
     this.mode = "flying";
+    this.runAttempts += 1;
     this.hint.visible = false;
     this.teach.complete();
     this.teach.root.visible = false;
@@ -308,6 +335,12 @@ export class PlayScene extends Scene {
     });
     const firstClear = recordFinish(this.progress, this.level.id, this.levelIndex, LEVELS.length);
     saveProgress(this.game.storage, this.progress);
+    const rec = recordClear(this.meta, {
+      firstClear,
+      attempts: this.runAttempts,
+      clearedCount: Object.keys(this.progress.clearedOnAttempt).length,
+      daily: this.daily,
+    });
 
     const onAttempt = this.progress.clearedOnAttempt[this.level.id] ?? 1;
     const detail = firstClear
@@ -316,10 +349,13 @@ export class PlayScene extends Scene {
         : `Cleared on attempt ${onAttempt}`
       : `First cleared on attempt ${onAttempt}`;
     const last = this.levelIndex === LEVELS.length - 1;
+    // Daily result and achievements go under the level name; at most two extra lines, the rest wait for the next clear.
+    const extra = rec.lines.slice(0, 2);
     this.showOverlay(
-      last ? "All clear!" : "Level clear!",
-      `${this.level.name}\n${detail}`,
-      last ? "Tap to play again from level 1" : "Tap for the next level",
+      this.daily ? "Daily clear!" : last ? "All clear!" : "Level clear!",
+      [this.level.name, detail, ...extra].join("\n"),
+      this.daily ? "Tap to go back to the levels" : last ? "Tap to play again from level 1" : "Tap for the next level",
+      extra.length,
     );
     this.mode = "complete";
   }
@@ -328,8 +364,30 @@ export class PlayScene extends Scene {
     this.mode = "busy";
     // Natural break between levels; RunBreaks lets one through at most every second clear.
     await this.breaks.beforeNextRun();
+    if (this.daily) {
+      this.daily = false;
+      this.loadLevel(clampLevel(this.progress.unlocked));
+      return;
+    }
     const next = this.levelIndex + 1 >= LEVELS.length ? 0 : this.levelIndex + 1;
     this.loadLevel(next);
+  }
+
+  /** Ready-screen button: start today's flight, or leave it for the level the game opens on. */
+  private onDailyButton(): void {
+    if (this.daily) {
+      this.daily = false;
+      this.loadLevel(clampLevel(this.progress.unlocked));
+    } else {
+      this.daily = true;
+      this.loadLevel(dailyLevelIndex(this.meta, this.progress.unlocked, LEVELS.length));
+    }
+  }
+
+  private cycleSkin(): void {
+    this.skin = nextSkin(this.meta, this.skin).id;
+    saveSkin(this.game.storage, this.skin);
+    this.view.setSkin(this.skin);
   }
 
   private pause(): void {
@@ -342,6 +400,7 @@ export class PlayScene extends Scene {
   /** Pause menu, Home: leave this attempt and go back to where the game opens (the unlocked level, ready to fly). */
   private goHome(): void {
     this.pauseMenu.hide();
+    this.daily = false;
     this.loadLevel(clampLevel(this.progress.unlocked));
   }
 
@@ -361,7 +420,10 @@ export class PlayScene extends Scene {
     this.attemptText.position.set(24, 54);
     this.percentText.anchor.set(1, 0);
     this.hint.anchor.set(0.5);
-    this.hud.addChild(this.progressBar, this.levelText, this.attemptText, this.percentText, this.pauseButton, this.hint);
+    this.metaText.position.set(24, 84);
+    this.hud.addChild(this.progressBar, this.levelText, this.attemptText, this.percentText, this.pauseButton, this.hint, this.metaText, this.dailyButton.root, this.skinButton.root);
+    this.dailyButton.root.visible = false;
+    this.skinButton.root.visible = false;
     // The mute button is a root child (after the overlay), so it stays visible and tappable on every screen.
 
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
@@ -390,13 +452,7 @@ export class PlayScene extends Scene {
     this.hint.position.set(w / 2, h * 0.82);
 
     this.overlayDim.clear().rect(0, 0, w, h).fill({ color: C.overlay, alpha: 0.75 });
-    const pw = Math.min(800, w - 80);
-    const ph = 380;
-    this.overlayPanel.clear();
-    drawPanel(this.overlayPanel, theme, (w - pw) / 2, (h - ph) / 2, pw, ph);
-    this.overlayTitle.position.set(w / 2, h / 2 - 105);
-    this.overlayBody.position.set(w / 2, h / 2 + 5);
-    this.overlayPrompt.position.set(w / 2, h / 2 + 115);
+    this.layoutOverlay();
 
     const wasOpen = this.pauseMenu.visible;
     const subtitle = this.level?.name ?? "";
@@ -407,7 +463,24 @@ export class PlayScene extends Scene {
     if (wasOpen) this.pauseMenu.show(subtitle);
   }
 
-  private showOverlay(title: string, body: string, prompt: string): void {
+  /** The panel grows by one line height per extra body line (daily result, achievements) so nothing crowds the title or prompt. */
+  private layoutOverlay(): void {
+    const w = this.game.viewWidth;
+    const h = this.game.designHeight;
+    const pw = Math.min(800, w - 80);
+    const ph = 380 + this.extraLines * 44;
+    this.overlayPanel.clear();
+    drawPanel(this.overlayPanel, theme, (w - pw) / 2, (h - ph) / 2, pw, ph);
+    this.overlayTitle.position.set(w / 2, h / 2 - ph / 2 + 85);
+    this.overlayBody.position.set(w / 2, h / 2 + 5);
+    this.overlayPrompt.position.set(w / 2, h / 2 + ph / 2 - 75);
+  }
+
+  private showOverlay(title: string, body: string, prompt: string, extraLines = 0): void {
+    if (extraLines !== this.extraLines) {
+      this.extraLines = extraLines;
+      this.layoutOverlay();
+    }
     this.overlayTitle.text = themeCase(theme, title);
     this.overlayBody.text = body;
     this.overlayPrompt.text = prompt;
@@ -429,14 +502,42 @@ export class PlayScene extends Scene {
       .roundRect(x, 30, Math.max(10, barW * p), 10, 5)
       .fill(C.primary);
 
+    this.updateMetaUi();
+
     if (this.hint.visible) this.hint.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
     if (this.mode === "complete") this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
+  }
+
+  /**
+   * Ready screen of a returning player: streak line, "Daily flight" (or "Back to levels" while in it) and the kite
+   * colour button. A new save, and every other mode, shows none of it.
+   */
+  private updateMetaUi(): void {
+    const show = this.mode === "ready" && this.sdkReady && isReturning(this.progress);
+    const dailyShown = show && (this.daily || !this.meta.daily().done);
+    const skinShown = show && !this.daily && this.meta.collectionProgress().have > 1;
+    setText(this.metaText, show ? streakLine(this.meta) : "");
+    this.dailyButton.root.visible = dailyShown;
+    this.skinButton.root.visible = skinShown;
+    if (!show) return;
+    this.dailyButton.setText(this.daily ? "Back to levels" : "Daily flight");
+    this.skinButton.setText(`Kite: ${skinName(this.skin)}`);
+    // Bottom row, under the hint. Side by side when both show, centred when alone.
+    const w = this.game.viewWidth;
+    const y = this.game.designHeight - 62;
+    const both = dailyShown && skinShown;
+    this.dailyButton.place(both ? w / 2 - 190 : w / 2, y);
+    this.skinButton.place(both ? w / 2 + 190 : w / 2, y);
   }
 
   override tapTargets(): TapTarget[] {
     const mute = { x: this.pauseRect.x - 100, y: this.pauseRect.y, w: 88, h: 88, label: "mute" };
     if (this.mode === "paused") return [mute, { ...this.pauseMenu.resumeButton.bounds, label: "resume" }, { ...this.pauseMenu.homeButton.bounds, label: "home" }];
-    return this.mode === "busy" ? [mute] : [{ ...this.pauseRect, label: "pause" }, mute];
+    if (this.mode === "busy") return [mute];
+    const targets: TapTarget[] = [{ ...this.pauseRect, label: "pause" }, mute];
+    if (this.dailyButton.root.visible) targets.push({ ...this.dailyButton.bounds, label: "daily" });
+    if (this.skinButton.root.visible) targets.push({ ...this.skinButton.bounds, label: "kite" });
+    return targets;
   }
 
   private pointerOnPauseButton(): boolean {
