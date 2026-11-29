@@ -1,4 +1,4 @@
-import { Button, FixedStep, MusicBed, MuteButton, PauseMenu, Rng, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
+import { Button, FixedStep, MusicBed, MuteButton, PauseMenu, Rng, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, drawPixelDiamond, drawPixelDisc, fitFontSize, snapTo, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import type { Opponent } from "@bg/ai";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
@@ -89,8 +89,8 @@ export class PlayScene extends Scene {
   private metaLine = "";
 
   private readonly hud = new Container();
-  private readonly nameLeft = new Text({ text: themeCase(theme, "You"), style: displayStyle(theme, 30, { fill: C.text }) });
-  private readonly nameRight = new Text({ text: "", style: displayStyle(theme, 30, { fill: C.text }) });
+  private readonly nameLeft = new Text({ text: themeCase(theme, "You"), style: displayStyle(theme, theme.scale.caption, { fill: C.text }) });
+  private readonly nameRight = new Text({ text: "", style: displayStyle(theme, theme.scale.caption, { fill: C.text }) });
   private readonly bars = new Graphics();
   private readonly pauseButton = new Graphics();
   private readonly banner = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: C.text, ...outlined(10) }) });
@@ -470,8 +470,8 @@ export class PlayScene extends Scene {
       .fill({ color: C.surface, alpha: 0.9 })
       .roundRect(b.x, b.y, b.w, b.h, theme.shape.radius)
       .stroke({ color: C.ink, width: OUT })
-      .roundRect(b.x + 28, b.y + 22, 12, 44, 3)
-      .roundRect(b.x + 48, b.y + 22, 12, 44, 3)
+      .rect(snapTo(theme, b.x + 28), snapTo(theme, b.y + 24), 12, 40)
+      .rect(snapTo(theme, b.x + 48), snapTo(theme, b.y + 24), 12, 40)
       .fill(C.text);
     this.muteX = b.x - 12 - 88;
     this.mute.place(this.muteX, b.y);
@@ -495,7 +495,9 @@ export class PlayScene extends Scene {
   }
 
   private showOverlay(title: string, body: string, prompt: string): void {
+    this.overlayTitle.style.fontSize = theme.scale.title;
     this.overlayTitle.text = themeCase(theme, title);
+    fitFontSize(this.overlayTitle, 700); // Press Start 2P is one em per glyph: a long title steps down to fit the panel
     this.overlayBody.text = body;
     this.overlayButton.setText(prompt);
     this.overlay.visible = true;
@@ -504,28 +506,30 @@ export class PlayScene extends Scene {
   private updateHud(): void {
     const w = this.game.viewWidth;
     const [you, them] = this.match.fighters;
-    const barW = Math.min(360, w * 0.3);
+    const barW = snapTo(theme, Math.min(360, w * 0.3));
     const g = this.bars.clear();
     // Balance bars: drain on hits, refill over time. You: left, round emblem, teal. Rival: right, diamond emblem, own colour.
-    const drawBar = (x: number, value: number, look: KnightLook, alignRight: boolean) => {
-      const y = 62;
-      const h = 20;
-      g.roundRect(x, y, barW, h, h / 2).fill({ color: C.ink, alpha: 0.55 });
-      const fillW = Math.max(h, barW * value);
-      g.roundRect(alignRight ? x + barW - fillW : x, y, fillW, h, h / 2).fill(value < 0.3 ? C.danger : look.color);
-      g.roundRect(x, y, barW, h, h / 2).stroke({ color: C.ink, width: OUT });
+    // Pixel direction: square bars, every edge on the 4-unit grid.
+    const drawBar = (x0: number, value: number, look: KnightLook, alignRight: boolean) => {
+      const x = snapTo(theme, x0);
+      const y = 60;
+      const h = 24;
+      g.rect(x, y, barW, h).fill({ color: C.ink, alpha: 0.55 });
+      const fillW = Math.max(h, snapTo(theme, barW * value));
+      g.rect(alignRight ? x + barW - fillW : x, y, fillW, h).fill(value < 0.3 ? C.danger : look.color);
+      g.rect(x, y, barW, h).stroke({ color: C.ink, width: OUT, alignment: 1 });
       // Emblem beside the name, matching the one on the knight's tabard.
-      const ex = alignRight ? x + barW - 11 : x + 11;
-      const r = 11;
-      if (look.emblem === "circle") g.circle(ex, 32, r).fill(look.color).stroke({ color: C.ink, width: OUT * 0.6 });
-      else g.poly([ex, 32 - r - 3, ex + r + 3, 32, ex, 32 + r + 3, ex - r - 3, 32], true).fill(look.color).stroke({ color: C.ink, width: OUT * 0.6, join: "round" });
+      const ex = snapTo(theme, alignRight ? x + barW - 12 : x + 12);
+      const r = 12;
+      if (look.emblem === "circle") drawPixelDisc(g, theme, ex, 32, r, look.color);
+      else drawPixelDiamond(g, theme, ex, 32, r + 4, look.color);
     };
     drawBar(24, you.balance, playerLook(this.tabard), false);
     drawBar(this.muteX - 20 - barW, them.balance, this.rivalLook(), true);
     // Round pips.
     for (let i = 0; i < 2; i++) {
-      g.circle(w / 2 - 50 - i * 26, 40, 9).fill(i < this.match.score[0] ? C.accent : C.ink).stroke({ color: C.ink, width: 2 });
-      g.circle(w / 2 + 50 + i * 26, 40, 9).fill(i < this.match.score[1] ? C.accent : C.ink).stroke({ color: C.ink, width: 2 });
+      drawPixelDisc(g, theme, snapTo(theme, w / 2 - 52 - i * 28), 40, 8, i < this.match.score[0] ? C.accent : C.ink, C.ink);
+      drawPixelDisc(g, theme, snapTo(theme, w / 2 + 52 + i * 28), 40, 8, i < this.match.score[1] ? C.accent : C.ink, C.ink);
     }
     // The demo's caption says the same thing, so the text hint waits until it is done.
     if (this.hint.visible && this.teach.active) this.hint.alpha = 0;

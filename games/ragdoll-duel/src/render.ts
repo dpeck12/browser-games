@@ -1,4 +1,4 @@
-import { Rng, darken, displayStyle } from "@bg/core";
+import { Rng, darken, displayStyle, drawPixelDisc, drawPixelLine, drawPixelPoly, fillPixelDisc, snapTo, type GameTheme } from "@bg/core";
 import { toPixels } from "@bg/physics";
 import { Container, Graphics, Text } from "pixi.js";
 import type { Body, CircleShape, PolygonShape } from "planck";
@@ -9,6 +9,11 @@ import { theme } from "./theme";
 /** Width of the arena in design pixels (25.6 m). The view centres it when wider. */
 export const ARENA_WIDTH = 1280;
 const ARENA_ZOOM = 1.3;
+/**
+ * Art direction: Pixel. The arena is drawn at ARENA_ZOOM, so its pixel grid is 4 / ARENA_ZOOM in arena units: one "pixel"
+ * is then exactly 4 design units on screen, the same as the UI around it.
+ */
+const ARENA_THEME: GameTheme = { ...theme, art: { ...theme.art!, pixelGrid: 4 / ARENA_ZOOM } };
 /** Knights are small on screen, so they use a thinner ink outline than the 5-unit UI one. */
 const OUTLINE = theme.shape.outline * 0.6;
 
@@ -139,27 +144,33 @@ export class ArenaView {
   private drawBackdrop(): void {
     const g = this.backdrop.clear();
     const w = this.viewWidth;
+    // The page behind the canvas can be wider than the arena: bleed the bands 640 units past each side.
     const bands = 14;
     for (let i = 0; i < bands; i++) {
-      g.rect(0, (this.height / bands) * i, w, this.height / bands + 1).fill(mix(COLORS.skyTop, COLORS.skyBottom, i / (bands - 1)));
+      const y0 = snapTo(theme, (this.height / bands) * i);
+      const y1 = snapTo(theme, (this.height / bands) * (i + 1));
+      g.rect(-640, y0, w + 1280, Math.max(4, y1 - y0)).fill(mix(COLORS.skyTop, COLORS.skyBottom, i / (bands - 1)));
     }
-    // Sun.
-    g.circle(w * 0.5, this.height * 0.62, 120).fill({ color: COLORS.sun, alpha: 0.6 });
-    // Rolling hills.
+    // Sun: a stepped disc.
+    fillPixelDisc(g, theme, w * 0.5, this.height * 0.62, 120, COLORS.sun, 0.6);
+    // Hills: columns of the rolling height, 40 wide, so the horizon climbs in steps.
     const hillY = toPixels(GROUND_Y) - 40;
-    g.moveTo(0, this.height);
     const hill = (x: number) => hillY - 60 - Math.sin(x * 0.006) * 40 - Math.sin(x * 0.017) * 15;
-    for (let x = 0; x < w; x += 40) g.lineTo(x, hill(x));
-    g.lineTo(w, hill(w)).lineTo(w, this.height).closePath().fill(COLORS.hills);
-    // Two castle silhouettes.
-    for (const cx of [w * 0.18, w * 0.82]) {
-      const base = hillY - 40;
-      g.rect(cx - 70, base - 110, 140, 120).fill(COLORS.castle);
+    for (let x = 0; x < w; x += 40) {
+      const top = snapTo(theme, hill(x + 20));
+      g.rect(x, top, 40, this.height - top);
+    }
+    g.fill(COLORS.hills);
+    // Two castle silhouettes: blocky towers with stepped spires and battlements.
+    for (const cx of [snapTo(theme, w * 0.18), snapTo(theme, w * 0.82)]) {
+      const base = snapTo(theme, hillY - 40);
+      g.rect(cx - 72, base - 108, 144, 120);
       for (const tx of [-80, 60]) {
-        g.rect(cx + tx, base - 170, 30, 180).fill(COLORS.castle);
-        g.poly([cx + tx - 6, base - 170, cx + tx + 15, base - 205, cx + tx + 36, base - 170]).fill(COLORS.castle);
+        g.rect(cx + tx, base - 168, 32, 180);
+        drawPixelPoly(g, theme, [cx + tx - 8, base - 168, cx + tx + 16, base - 204, cx + tx + 40, base - 168], COLORS.castle, COLORS.castle);
       }
-      for (let bx = -70; bx < 70; bx += 20) g.rect(cx + bx, base - 124, 12, 14).fill(COLORS.castle);
+      for (let bx = -72; bx < 72; bx += 24) g.rect(cx + bx, base - 124, 12, 16);
+      g.fill(COLORS.castle);
     }
   }
 
@@ -168,11 +179,16 @@ export class ArenaView {
     const left = toPixels(PLATFORM_LEFT);
     const right = toPixels(PLATFORM_RIGHT);
     const top = toPixels(GROUND_Y);
-    g.rect(left, top, right - left, 50).fill(COLORS.platform);
-    g.rect(left, top, right - left, 8).fill(COLORS.platformTop);
-    for (let x = left + 60; x < right; x += 90) g.rect(x, top + 8, 3, 42).fill(COLORS.platformEdge);
+    const s = (v: number): number => snapTo(ARENA_THEME, v);
+    const grid = ARENA_THEME.art!.pixelGrid;
+    // Everything here is snapped to the arena's pixel grid (4 design units on screen).
+    g.rect(s(left), s(top), s(right - left), s(50)).fill(COLORS.platform);
+    g.rect(s(left), s(top), s(right - left), s(8)).fill(COLORS.platformTop);
+    for (let x = left + 60; x < right; x += 90) g.rect(s(x), s(top) + s(8), grid, s(42));
+    g.fill(COLORS.platformEdge);
     // Supports dropping off-screen, so falling off clearly means "out".
-    for (const x of [left + 30, right - 50]) g.rect(x, top + 50, 20, this.height - top).fill(COLORS.platformEdge);
+    for (const x of [left + 30, right - 50]) g.rect(s(x), s(top) + s(50), s(20), this.height - top);
+    g.fill(COLORS.platformEdge);
   }
 
   // --- knights ---------------------------------------------------------------
@@ -188,14 +204,15 @@ export class ArenaView {
           this.drawHead(g, body, (shape as CircleShape).getRadius(), f.dir, look);
         } else {
           const pts = polygonPoints(body, shape as PolygonShape);
+          // Pixel direction: each part is rasterised on the grid; the torso, pillow and limbs get a one-pixel outline.
           if (data.kind === "weapon") {
-            g.poly(pts, true).fill(COLORS.pillow).stroke({ color: COLORS.pillowStripe, width: 3, join: "round" });
+            drawPixelPoly(g, ARENA_THEME, pts, COLORS.pillow, COLORS.pillowStripe);
           } else if (data.kind === "torso") {
-            g.poly(pts, true).fill(look.color).stroke({ color: COLORS.outline, width: OUTLINE, join: "round" });
+            drawPixelPoly(g, ARENA_THEME, pts, look.color, COLORS.outline);
             this.drawEmblem(g, pts, look);
           } else {
             const back = name === "backArm" || name === "thighB" || name === "shinB";
-            g.poly(pts, true).fill(back ? COLORS.metalDark : COLORS.metal).stroke({ color: COLORS.outline, width: OUTLINE * 0.5, join: "round" });
+            drawPixelPoly(g, ARENA_THEME, pts, back ? COLORS.metalDark : COLORS.metal, COLORS.outline);
           }
         }
       }
@@ -208,7 +225,7 @@ export class ArenaView {
     const cx = toPixels(p.x);
     const cy = toPixels(p.y);
     const R = toPixels(r);
-    g.circle(cx, cy, R).fill(COLORS.metal).stroke({ color: COLORS.outline, width: OUTLINE });
+    drawPixelDisc(g, ARENA_THEME, cx, cy, R, COLORS.metal, COLORS.outline);
     // Visor slit facing forward.
     const vx = Math.cos(a) * dir;
     const vy = Math.sin(a) * dir;
@@ -216,9 +233,7 @@ export class ArenaView {
     const py = vx;
     const fx = cx + vx * R * 0.45;
     const fy = cy + vy * R * 0.45;
-    g.moveTo(fx - px * R * 0.1 - vx * R * 0.35, fy - py * R * 0.1 - vy * R * 0.35)
-      .lineTo(fx - px * R * 0.1 + vx * R * 0.45, fy - py * R * 0.1 + vy * R * 0.45)
-      .stroke({ color: COLORS.visor, width: 5, cap: "round" });
+    drawPixelLine(g, ARENA_THEME, fx - px * R * 0.1 - vx * R * 0.35, fy - py * R * 0.1 - vy * R * 0.35, fx - px * R * 0.1 + vx * R * 0.45, fy - py * R * 0.1 + vy * R * 0.45, COLORS.visor);
     // Plume: a round puff for you, a spike for rivals.
     // Always on top of the helmet: "up" follows the head body, whichever way the knight faces.
     const ux = Math.sin(a);
@@ -226,12 +241,10 @@ export class ArenaView {
     const bx = cx - vx * R * 0.2 + ux * R * 1.0;
     const by = cy - vy * R * 0.2 + uy * R * 1.0;
     if (look.plume === "ball") {
-      g.circle(bx, by, R * 0.4).fill(look.color).stroke({ color: COLORS.outline, width: OUTLINE * 0.6 });
+      drawPixelDisc(g, ARENA_THEME, bx, by, R * 0.4, look.color, COLORS.outline);
     } else {
       const k = R * 0.45;
-      g.poly([bx - vx * k, by - vy * k, bx + vx * k, by + vy * k, bx + ux * k * 1.8, by + uy * k * 1.8], true)
-        .fill(look.color)
-        .stroke({ color: COLORS.outline, width: OUTLINE * 0.6, join: "round" });
+      drawPixelPoly(g, ARENA_THEME, [bx - vx * k, by - vy * k, bx + vx * k, by + vy * k, bx + ux * k * 1.8, by + uy * k * 1.8], look.color, COLORS.outline);
     }
   }
 
@@ -251,10 +264,10 @@ export class ArenaView {
     const dy = pts[3]! - pts[1]!;
     const a = Math.atan2(dy, dx);
     if (look.emblem === "circle") {
-      g.circle(cx, cy, r).fill(COLORS.outline);
+      fillPixelDisc(g, ARENA_THEME, cx, cy, r, COLORS.outline);
     } else {
       const p = (t: number, d: number) => [cx + Math.cos(a + t) * d, cy + Math.sin(a + t) * d];
-      g.poly([...p(0, r * 1.25), ...p(Math.PI / 2, r * 1.25), ...p(Math.PI, r * 1.25), ...p(-Math.PI / 2, r * 1.25)], true).fill(COLORS.outline);
+      drawPixelPoly(g, ARENA_THEME, [...p(0, r * 1.25), ...p(Math.PI / 2, r * 1.25), ...p(Math.PI, r * 1.25), ...p(-Math.PI / 2, r * 1.25)] as number[], COLORS.outline, COLORS.outline);
     }
   }
   // --- effects ---------------------------------------------------------------
@@ -304,7 +317,7 @@ export class ArenaView {
       f.rot += f.spin * dt;
       const c = Math.cos(f.rot) * 7;
       const s = Math.sin(f.rot) * 7;
-      g.moveTo(f.x - c, f.y - s).lineTo(f.x + c, f.y + s).stroke({ color: COLORS.feather, width: 3, alpha: Math.min(1, f.life * 1.5), cap: "round" });
+      drawPixelLine(g, ARENA_THEME, f.x - c, f.y - s, f.x + c, f.y + s, COLORS.feather, 1, Math.min(1, f.life * 1.5));
     }
     this.popups = this.popups.filter((p) => {
       p.life -= dt;
