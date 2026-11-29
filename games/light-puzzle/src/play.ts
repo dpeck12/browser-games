@@ -3,6 +3,7 @@ import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { dailyLevel, dayKey, recordDaily } from "./daily";
 import { createMeta, dailyLine, dailyShare, dailyStreakLine, recordSolveMeta } from "./meta";
+import { drawBackdrop, drawBoardShadow, drawMotes } from "./backdrop";
 import { endGoal } from "./goal";
 import { LEVELS } from "./levels";
 import { hasSeenHint, loadProgress, markHintSeen, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
@@ -39,6 +40,8 @@ const KEY_DIRS: readonly { keys: readonly string[]; dx: number; dy: number }[] =
   { keys: ["ArrowDown", "KeyS"], dx: 0, dy: 1 },
 ];
 const HUD_H = 136;
+/** Top of the level-select grid: clear of the title, the star count and the two caption lines (gate and daily streak). */
+const GRID_TOP = 172;
 /** Win celebration: flash and pulse fade over this many seconds. */
 const WIN_FX_S = 0.5;
 /** Undo/restart captions go away once this many levels are solved, even if never used. */
@@ -96,12 +99,16 @@ export class PlayScene extends Scene {
   private readonly playLayer = new Container();
   private readonly overlay = new Container();
   private readonly bg = new Graphics();
+  /** Drifting light motes, over the backdrop and under every screen. */
+  private readonly motes = new Graphics();
+  /** Shadow and under-glow for the board plate, first child of the play layer. */
+  private readonly boardShadow = new Graphics();
 
   private readonly titleArt = new Graphics();
   private readonly titleText = new Text({ text: "Beam Blend", style: displayStyle(theme, scale.title, { fill: colors.accent }) });
   private readonly titleTag = new Text({
     text: "Turn the mirrors. Mix the light. Light every lantern.",
-    style: bodyStyle(theme, scale.body, { fill: colors.textMuted }),
+    style: bodyStyle(theme, 36, { fill: colors.textMuted, align: "center", wordWrap: true, wordWrapWidth: 900 }),
   });
   private readonly playButton = new Button(theme, "Play", "primary", 300, 96);
 
@@ -124,7 +131,7 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   /** Result-screen extras: stars towards the next world, and (itch only) Rate and More games links. */
   private readonly end: EndPanel;
-  private readonly hintButton = new Button(theme, "Hint", "primary", 230, 88);
+  private readonly hintButton = new Button(theme, "Hint", "secondary", 206, 88);
   private readonly undoCaption = new Text({ text: "Undo", style: bodyStyle(theme, 32, { fill: colors.textMuted }) });
   private readonly restartCaption = new Text({ text: "Restart", style: bodyStyle(theme, 32, { fill: colors.textMuted }) });
   /** Level 1: the goal as a picture (beam in, lantern lit). */
@@ -285,6 +292,7 @@ export class PlayScene extends Scene {
         break;
     }
 
+    drawMotes(this.motes, this.game.viewWidth, this.game.designHeight, this.time, reducedMotion());
     if (this.playLayer.visible) this.drawPlay(dt);
     if (this.titleLayer.visible) this.drawTitleArt();
     const blink = 0.65 + 0.35 * Math.sin(this.time * 4);
@@ -629,7 +637,8 @@ export class PlayScene extends Scene {
     // Goal bar under the result lines; links only where they fit beside the 800 px panel (a column on the right).
     const w = this.game.viewWidth;
     const fits = w - 15 - 270 >= w / 2 + 400 + 8;
-    this.end.show(endGoal(this.progress, LEVELS), import.meta.env.VITE_PORTAL === "itch" && fits ? itchLinks("beam-blend") : []);
+    // A daily gives no world progress, so its result has no goal bar.
+    this.end.show(this.daily ? null : endGoal(this.progress, LEVELS), import.meta.env.VITE_PORTAL === "itch" && fits ? itchLinks("beam-blend") : []);
     this.end.placeGoal(w / 2, 432);
     this.end.placeLinks(w - 15 - 135, 546, "column");
     this.primaryButton.setText(last ? "Levels" : "Next");
@@ -697,6 +706,7 @@ export class PlayScene extends Scene {
   private showTitle(): void {
     this.stopGameplay();
     this.mode = "title";
+    drawBackdrop(this.bg, this.game.viewWidth, this.game.designHeight, this.game.viewWidth / 2, this.game.designHeight * 0.52);
     this.titleLayer.visible = true;
     this.selectLayer.visible = false;
     this.playLayer.visible = false;
@@ -706,6 +716,7 @@ export class PlayScene extends Scene {
   private showSelect(): void {
     this.stopGameplay();
     this.mode = "select";
+    drawBackdrop(this.bg, this.game.viewWidth, this.game.designHeight, this.game.viewWidth / 2, this.game.designHeight * 0.52);
     this.titleLayer.visible = false;
     this.selectLayer.visible = true;
     this.playLayer.visible = false;
@@ -729,7 +740,7 @@ export class PlayScene extends Scene {
 
   private build(): void {
     // Mute is a child of the root, above the overlay, so it is visible and tappable on every screen.
-    this.root.addChild(this.bg, this.titleLayer, this.selectLayer, this.playLayer, this.overlay, this.mute.root);
+    this.root.addChild(this.bg, this.motes, this.titleLayer, this.selectLayer, this.playLayer, this.overlay, this.mute.root);
 
     this.titleText.anchor.set(0.5);
     this.titleTag.anchor.set(0.5);
@@ -754,6 +765,7 @@ export class PlayScene extends Scene {
 
     this.tipText.anchor.set(0.5);
     this.playLayer.addChild(
+      this.boardShadow,
       this.view.root,
       this.cursorGfx,
       this.levelText,
@@ -783,11 +795,16 @@ export class PlayScene extends Scene {
   override resize(): void {
     const w = this.game.viewWidth;
     const h = this.game.designHeight;
-    this.bg.clear().rect(0, 0, w, h).fill(colors.bg);
+    drawBackdrop(this.bg, w, h, w / 2, h * 0.52);
 
-    this.titleText.position.set(w / 2, h * 0.3);
-    this.titleTag.position.set(w / 2, h * 0.3 + 86);
-    this.playButton.place(w / 2, h * 0.62 + 48);
+    this.titleText.position.set(w / 2, h * 0.18);
+    // A narrow view (the 315 x 250 portal thumbnail) gets a shorter, larger line so it is still readable shrunk.
+    const narrow = this.game.stage.scale.x < 0.3;
+    this.titleTag.text = narrow ? "Mix the light. Light every lantern." : "Turn the mirrors. Mix the light. Light every lantern.";
+    this.titleTag.style.fontSize = narrow ? 56 : 36;
+    this.titleTag.style.wordWrapWidth = Math.min(900, w - 120);
+    this.titleTag.position.set(w / 2, h * 0.18 + 112);
+    this.playButton.place(w / 2, h * 0.83);
 
     this.selectTitle.position.set(w / 2, 14);
     this.selectBack.place(24 + 44, 12 + 44);
@@ -800,11 +817,11 @@ export class PlayScene extends Scene {
     const bw = 100;
     const bh = 92;
     const gx = 16;
-    const gy = 24;
+    const gy = 22;
     const x0 = w / 2 - (cols * bw + (cols - 1) * gx) / 2;
     this.levelButtons.forEach((b, i) => {
       const x = x0 + (i % cols) * (bw + gx);
-      const y = 140 + Math.floor(i / cols) * (bh + gy);
+      const y = GRID_TOP + Math.floor(i / cols) * (bh + gy);
       this.levelRects[i] = { x, y, w: bw, h: bh };
       b.place(x + bw / 2, y + bh / 2);
     });
@@ -816,7 +833,7 @@ export class PlayScene extends Scene {
     this.syncMute();
     this.restartButton.place(w - 304 + 44, 12 + 44);
     this.undoButton.place(w - 404 + 44, 12 + 44);
-    this.hintButton.place(w - 444 - 115, 12 + 44);
+    this.hintButton.place(w - 444 - 103, 12 + 44);
     this.hintButton.setVideoIcon(this.portal.hasAds);
     this.undoCaption.position.set(w - 404 + 44, 102);
     this.restartCaption.position.set(w - 304 + 44, 102);
@@ -829,6 +846,8 @@ export class PlayScene extends Scene {
     this.layoutOverlay(this.overlayCompact);
 
     if (this.level) this.layoutBoard();
+    // The ring marking the next level reads levelRects, which this method just rebuilt.
+    if (this.selectLayer.visible) this.refreshSelect();
   }
 
   private layoutBoard(): void {
@@ -836,6 +855,11 @@ export class PlayScene extends Scene {
     const h = this.game.designHeight;
     const bottom = this.looseHintDue() ? 72 : this.level.tip ? 60 : 24;
     this.view.setLevel(this.level, this.board, { x: 40, y: HUD_H, w: w - 80, h: h - HUD_H - bottom });
+    const v = this.view;
+    const bw = v.cell * this.level.width;
+    const bh = v.cell * this.level.height;
+    drawBoardShadow(this.boardShadow, v.ox - 10, v.oy - 10, bw + 20, bh + 20);
+    drawBackdrop(this.bg, w, h, v.ox + bw / 2, v.oy + bh / 2);
   }
 
   /** Result / pause panel, sized to its content: the result has stars and a few lines, pause is compact. */
@@ -931,20 +955,45 @@ export class PlayScene extends Scene {
   }
 
   private drawTitleArt(): void {
-    // Three beams meeting in a white lantern, the thumbnail idea in miniature.
+    // The game in one picture: a red source and a blue source send beams into a mirror, which passes a mixed (magenta)
+    // beam on to a lit lantern. Beam colours stay the meaning colours (see render.ts).
     const g = this.titleArt.clear();
-    const w = this.game.viewWidth;
-    const cx = w / 2;
-    const cy = 640;
-    const ends: Array<[number, number, number]> = [
-      [cx - 420, cy, 1],
-      [cx + 420, cy, 4],
-      [cx, 720, 2],
-    ];
-    // Beam colours stay the meaning colours (see render.ts); the lantern where they meet is the white mix.
-    for (const [x, y, c] of ends) g.moveTo(x, y).lineTo(cx, cy).stroke({ color: COLOR_HEX[c]!, width: 8, alpha: 0.5 });
-    const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
-    g.circle(cx, cy, 34 + pulse * 4).fill({ color: COLOR_HEX[7]!, alpha: 0.25 }).circle(cx, cy, 24).fill(COLOR_HEX[7]!);
+    const cx = this.game.viewWidth / 2;
+    const cy = this.game.designHeight * 0.6;
+    const red = COLOR_HEX[1]!;
+    const blue = COLOR_HEX[4]!;
+    const mix = COLOR_HEX[5]!;
+    const half = 42;
+    const mx = cx - 40;
+    const lx = cx + 300;
+    const sy = cy - 120;
+    const pulse = reducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(this.time * 3);
+    const tile = (x: number, y: number, col: string): void => {
+      g.roundRect(x - half, y - half, half * 2, half * 2, 16).fill(colors.ink).roundRect(x - half, y - half, half * 2, half * 2, 16).stroke({ color: col, width: 4 });
+    };
+    const beam = (x1: number, y1: number, x2: number, y2: number, col: string): void => {
+      g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: col, width: 26, alpha: 0.13, cap: "round" });
+      g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: col, width: 10, cap: "round" });
+      g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: colors.text, width: 3, alpha: 0.55, cap: "round" });
+    };
+    // Beams first, so the tiles sit on top of their ends.
+    beam(cx - 320 + half, cy, mx - 6, cy, red);
+    beam(mx, sy + half, mx, cy - 6, blue);
+    beam(mx + 6, cy, lx - 30, cy, mix);
+    // Red source, pointing right.
+    tile(cx - 320, cy, red);
+    g.poly([cx - 300, cy, cx - 322, cy - 16, cx - 322, cy + 16]).fill(red);
+    // Blue source above the mirror, pointing down.
+    tile(mx, sy, blue);
+    g.poly([mx, sy + 22, mx - 16, sy, mx + 16, sy]).fill(blue);
+    // Mirror.
+    tile(mx, cy, colors.text);
+    g.moveTo(mx - 24, cy + 24).lineTo(mx + 24, cy - 24).stroke({ color: colors.text, width: 8, cap: "round" });
+    g.circle(mx, cy, 7).fill(mix);
+    // Lantern, lit with the mixed colour.
+    for (let i = 4; i >= 1; i--) g.circle(lx, cy, 30 + i * 12 + pulse * 6).fill({ color: mix, alpha: 0.07 });
+    g.circle(lx, cy, 40).fill(colors.ink).circle(lx, cy, 40).stroke({ color: mix, width: 4 });
+    g.circle(lx, cy, 24 + pulse * 3).fill(mix).circle(lx - 7, cy - 8, 8).fill({ color: colors.text, alpha: 0.7 });
   }
 }
 

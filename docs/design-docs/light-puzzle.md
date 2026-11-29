@@ -124,7 +124,7 @@ Screens: title (Play), level select (40 level buttons, stars, Daily), play, paus
 ```
 Play screen
 +------------------------------------------------------------------------------+
-| 7/40 ·Ricochet                  [ Hint 230x88 ] [undo][restart][mute][pause] |
+| 7/40 ·Ricochet                  [ Hint 206x88 ] [undo][restart][mute][pause] |
 | Moves 3                                                                       |
 |          +----+----+----+----+----+                                          |
 |          | R> |    |  / |    |    |   cells up to 104 px, board centred      |
@@ -150,7 +150,9 @@ Level-complete panel (800 x 680 at y 20)
 +---------------------------------------------------------+
 ```
 
-The select screen has the title at y 14, a back button at the left, total stars at y 66, the next gate at y 104, the Daily button on the right (200 by 88) and 40 level buttons in 10 columns by 4 rows (100 by 92, gaps 16 and 24, first row at y 140), each with its stars.
+The select screen has the title at y 14, a back button at the left, total stars at y 66, the next gate at y 104, the Daily button on the right (200 by 88) and 40 level buttons in 10 columns by 4 rows (100 by 92, gaps 16 and 22, first row at y 172 so the gate and Daily streak lines at y 104 do not touch it), each with its stars; the ring on the next level is redrawn after every resize.
+
+The title screen shows the game as a picture (`drawTitleArt` in `src/play.ts`): a red source and a blue source send beams into a mirror, which passes a magenta mixed beam to a lit lantern, with the one-line tagline above it and Play below. On a very small view (stage scale under 0.3, the 315 by 250 thumbnail) the tagline is shortened to "Mix the light. Light every lantern." at 56 px. Behind every screen is a backdrop layer (`src/backdrop.ts`): a soft radial glow centred on the board, the neon mood's vignette from the shared depth helpers, 18 drifting motes (still under reduced motion), and a shadow and under-glow under the board plate. Hint is a secondary button (206 by 88); the result panel of a daily has no goal bar, since a daily gives no world progress.
 
 What the player must read, in priority order:
 
