@@ -1,4 +1,4 @@
-import { type SimAdapter } from "@bg/core";
+import type { SimAdapter } from "@bg/core";
 import { advance, expired, inLastCall, newBoard, scoreOf, submit, type Board, type ModeId } from "./board";
 import { findWords } from "./solver";
 import type { WordList } from "./words";
