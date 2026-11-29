@@ -1,4 +1,4 @@
-import { Button, MusicPlayer, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawHalftone, drawHardShadowCircle, drawHardShadowRect, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import { MoveStopWatch, shouldTeach } from "./teach-watch";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
@@ -59,6 +59,8 @@ export class PlayScene extends Scene {
   private readonly particles = new Particles(300);
   private readonly world = new Container();
   private readonly g = new Graphics();
+  /** Static poster ground (halftone and the arena slab), redrawn only when the view width changes. */
+  private readonly ground = new Graphics();
   private readonly hud = new Container();
   private readonly hudG = new Graphics();
   private readonly timerText = new Text({ text: "", style: displayStyle(theme, 44, { stroke: { color: T.ink, width: 5 } }) });
@@ -85,7 +87,7 @@ export class PlayScene extends Scene {
   private readonly cards = new Container();
   private readonly cardG = new Graphics();
   private readonly cardTexts: Text[] = [];
-  private readonly title = new Text({ text: "", style: displayStyle(theme, S.title, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline + 3 } }) });
+  private readonly title = new Text({ text: "", style: displayStyle(theme, S.title, { fill: T.onPrimary }) });
   private readonly body = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center", lineHeight: 42 }) });
   private readonly playButton = new Button(theme, "Loading…", "primary", 340);
   private readonly shopButton = new Button(theme, "Upgrades", "secondary", 340);
@@ -568,7 +570,7 @@ export class PlayScene extends Scene {
   // --- layout and drawing --------------------------------------------------
 
   private build(): void {
-    this.world.addChild(this.g, this.particles.root);
+    this.world.addChild(this.ground, this.g, this.particles.root);
     this.timerText.anchor.set(0.5, 0);
     this.stillText.anchor.set(0.5, 0);
     this.bannerText.anchor.set(0.5);
@@ -614,7 +616,17 @@ export class PlayScene extends Scene {
       old.root.destroy({ children: true });
       if (was) this.pauseMenu.show(this.pauseSubtitle);
     }
-    this.overlayDim.clear().rect(0, 0, vw, H).fill(this.mode === "over" ? { color: T.overlay, alpha: 0.85 } : T.bg);
+    const od = this.overlayDim.clear().rect(0, 0, vw, H).fill(this.mode === "over" ? { color: T.overlay, alpha: 0.85 } : T.bg);
+    // Poster title screen: halftone ground and a flat slab with a hard shadow behind the title.
+    if (this.mode !== "over") drawHalftone(od, 0, 0, vw, H, T.secondary, { pitch: 20, maxRadius: 10, heavy: "edges", maxDots: 900 });
+    const ty = this.mode === "shop" ? 70 : 130;
+    drawHardShadowRect(od, theme, vw / 2 - 300, ty - 62, 600, 124, theme.shape.panel);
+    od.roundRect(vw / 2 - 300, ty - 62, 600, 124, theme.shape.panel).fill(T.primary).stroke({ color: T.ink, width: theme.shape.outline });
+    this.ground.clear();
+    drawHalftone(this.ground, 0, 0, vw, H, T.secondary, { pitch: 20, maxRadius: 10, heavy: "edges", maxDots: 900 });
+    const gox = (vw - W) / 2;
+    drawHardShadowRect(this.ground, theme, gox + 16, 16, W - 32, H - 32, 14, 12);
+    this.ground.roundRect(gox + 16, 16, W - 32, H - 32, 14).fill(T.surface).stroke({ color: T.primary, width: 6 });
     this.title.position.set(vw / 2, this.mode === "shop" ? 70 : 130);
     this.body.position.set(vw / 2, 316);
     this.coinText.position.set(vw / 2, this.mode === "shop" ? 130 : 462);
@@ -650,8 +662,6 @@ export class PlayScene extends Scene {
     if (this.world.visible) {
       // The arena is the 1280 x 720 design area, centred when the view is wider.
       const ox = (vw - W) / 2;
-      g.rect(0, 0, vw, H).fill(T.bg);
-      g.roundRect(ox + 4, 4, W - 8, H - 8, 20).stroke({ color: T.secondary, width: 4 });
       const p = s.player;
       // Nova ring.
       if (s.stats.nova > 0 && s.novaFlash >= 0) {
@@ -661,6 +671,7 @@ export class PlayScene extends Scene {
       for (const gem of s.gems) g.poly([ox + gem.x, gem.y - 8, ox + gem.x + 6, gem.y, ox + gem.x, gem.y + 8, ox + gem.x - 6, gem.y]).fill(M.slime!);
       for (const e of s.enemies) {
         const c = e.hit > 0 ? T.text : ENEMY[e.kind];
+        drawHardShadowCircle(g, theme, ox + e.x, e.y, e.r, 6);
         if (e.kind === "boss") {
           // A big pulsing body with a ring and a health bar over it.
           g.circle(ox + e.x, e.y, e.r + 8 + Math.sin(this.time * 6) * 3).stroke({ color: T.danger, width: 4, alpha: 0.7 });
@@ -684,6 +695,7 @@ export class PlayScene extends Scene {
       const standing = p.still >= 0.12;
       if (standing) g.circle(ox + p.x, p.y, PLAYER_R + 10 + Math.sin(this.time * 12) * 2).fill({ color: T.primary, alpha: 0.3 });
       const blink = p.invuln > 0 && Math.floor(this.time * 16) % 2 === 0;
+      drawHardShadowCircle(g, theme, ox + p.x, p.y, PLAYER_R, 6);
       g.circle(ox + p.x, p.y, PLAYER_R).fill(blink ? T.danger : standing ? T.text : M.metal!).stroke({ color: T.primary, width: 3 });
       // Virtual stick.
       if (this.anchor) {

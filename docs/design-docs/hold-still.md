@@ -191,6 +191,8 @@ Gap to close: a reduced-motion toggle that disables shake and the hit flash, key
 
 Design brief (`scripts/design/briefs.mjs`): setting swamp, mood tense, mode dark, energy high, action shift 15. Resulting theme (`src/theme.ts`): background `#021200` (near-black green), primary `#d8b501` (yellow, used for shots and the player outline), secondary `#2f5227` (arena border), danger `#ff645f`, accent `#b3d4ff`; fonts Barlow Condensed 700 for headings and Nunito 600 for body. Enemy colours come from theme materials (crystal bat, danger-red brute, water dasher, fire boss; `src/enemies.ts`). Reinforces the mechanic: a dark ground makes the white glowing player disc the brightest thing, so the still-or-moving state is the first thing the eye finds. Whether the brief's "swamp" reads on screen: not checked by anyone yet.
 
+**Art direction: Poster (#271, 29 Nov 2026; supersedes the Barlow Condensed font and mood shapes above).** Brief gains `art: "poster"`: Oswald 700 display (upper case, 28 KB with Nunito), shapes radius 4, panel 6, outline 4, hard shadow 8. The arena is one big slab (surface fill, yellow keyline, hard offset shadow) on a halftone ground of `secondary` dots that thicken toward the edges; the title sits on a yellow slab with a hard shadow, label in `onPrimary`. The player and every enemy carry a hard offset shadow (6 units, `shadowInk`, lifted slab colour because black vanishes on this dark ground). Only yellow (primary) plus ink and the green ground are used as accents. Layout, tap targets, text sizes, sim and first minute are unchanged. Critique 8 of 12 (`test-results/critique/hold-still/critique.md`, scored by the drawing agent).
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |
