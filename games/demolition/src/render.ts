@@ -1,4 +1,4 @@
-import { darken, type GameTheme } from "@bg/core";
+import { darken, drawGrain, drawPaperRidge, mix, type GameTheme } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
 import type { Body, PolygonShape } from "planck";
 import { CHARGE, GROUND_Y, type Demolition, type Material } from "./sim/world";
@@ -75,9 +75,10 @@ export class SiteView {
 
     // Ground: grass over darker earth, ink outline on top.
     const grass = th.materials.grass!;
+    // Paper ground: a soft offset shadow of the grass sheet on the earth sheet below it, no outline.
     g.rect(-2000, gy, 6000, this.height - gy + 50).fill(darken(grass, 0.35));
+    g.rect(-2000, gy + 6, 6000, 30).fill({ color: ink, alpha: 0.18 });
     g.rect(-2000, gy, 6000, 30).fill(grass);
-    g.moveTo(-2000, gy).lineTo(4000, gy).stroke({ color: ink, width: ol });
 
     // Target zone: soft column plus a hatched pad (white and ink stripes) on the ground.
     const tx0 = lv.target.x0 * PPM;
@@ -89,16 +90,17 @@ export class SiteView {
       const xb = Math.min(x + 24, tx1);
       g.poly([x, gy, xa, gy, xb, gy + 22, xa, gy + 22]).fill(ink);
     }
-    g.rect(tx0, gy, tx1 - tx0, 22).stroke({ color: ink, width: ol });
     g.moveTo(tx0, gy - 110).lineTo(tx0, gy).moveTo(tx1, gy - 110).lineTo(tx1, gy).stroke({ color: th.colors.accent, width: 3 });
 
     this.drawCottage(g, d.cottage, lv.cottage.w, lv.cottage.h, d.cottageHit);
 
-    const bol = Math.round(ol * 0.6); // blocks are only about 40 units wide, so a thinner outline
+    const bol = Math.max(2, Math.round(ol * 0.6)); // blocks are only about 40 units wide, so a thin cut edge
     for (const { body, spec } of d.blocks) {
       const pts = poly(body);
       const fill = blockFill(th, spec.m);
-      g.poly(pts, true).fill(fill).stroke({ color: ink, width: bol, join: "round" });
+      // A cut block of card: soft offset shadow, the fill, and a darker cut edge (never an ink outline).
+      g.poly(pts.map((v, i) => v + (i % 2 ? 6 : 3)), true).fill({ color: ink, alpha: 0.14 });
+      g.poly(pts, true).fill(fill).stroke({ color: darken(fill, 0.3), width: bol, join: "round" });
       const at = (x: number, y: number) => {
         const p = body.getWorldPoint({ x, y });
         return [p.x * PPM, p.y * PPM] as const;
@@ -152,11 +154,13 @@ export class SiteView {
       const p = body.getWorldPoint({ x, y });
       return [p.x * PPM, p.y * PPM] as const;
     };
-    g.poly(poly(body), true).fill(hit ? darken(th.colors.onPrimary, 0.3) : th.colors.onPrimary).stroke({ color: ink, width: ol, join: "round" });
+    const wall = hit ? darken(th.colors.onPrimary, 0.3) : th.colors.onPrimary;
+    g.poly(poly(body).map((v, i) => v + (i % 2 ? 7 : 4)), true).fill({ color: ink, alpha: 0.14 });
+    g.poly(poly(body), true).fill(wall).stroke({ color: darken(wall, 0.3), width: 3, join: "round" });
     const tl = P(-w / 2 - 0.15, -h / 2);
     const tr = P(w / 2 + 0.15, -h / 2);
     const apex = P(0, -h / 2 - 0.7);
-    g.poly([tl[0], tl[1], apex[0], apex[1], tr[0], tr[1]]).fill(hit ? darken(th.colors.danger, 0.4) : th.colors.danger).stroke({ color: ink, width: ol, join: "round" });
+    g.poly([tl[0], tl[1], apex[0], apex[1], tr[0], tr[1]]).fill(hit ? darken(th.colors.danger, 0.4) : th.colors.danger).stroke({ color: darken(th.colors.danger, 0.4), width: 3, join: "round" });
     const door = [P(-0.15, h / 2), P(-0.15, h / 2 - 0.55), P(0.15, h / 2 - 0.55), P(0.15, h / 2)].flatMap((p) => [p[0], p[1]]);
     g.poly(door).fill(darken(th.materials.wood!, 0.45)).stroke({ color: ink, width: 3 });
     const win = P(-w / 2 + 0.35, -0.1);
@@ -165,12 +169,19 @@ export class SiteView {
 
   private drawSky(): void {
     const g = this.sky.clear();
-    g.rect(0, 0, this.width, this.height).fill(this.theme.colors.bg);
+    const th = this.theme;
+    g.rect(0, 0, this.width, this.height).fill(th.colors.bg);
+    // Paper sky: two far hills of card behind the ground, cloud sheets with soft offset shadows, fine grain.
+    const gy = GROUND_Y * PPM;
+    drawPaperRidge(g, th, 0, this.width, gy - 150, gy, 24, mix(th.colors.bg, th.materials.grass!, 0.3), 4);
+    drawPaperRidge(g, th, 0, this.width, gy - 80, gy, 18, mix(th.colors.bg, th.materials.grass!, 0.55), 9);
     for (const [cx, cy, r] of [[0.15, 0.2, 40], [0.55, 0.12, 55], [0.85, 0.25, 35]] as const) {
       const x = cx * this.width;
       const y = cy * this.height;
-      g.circle(x, y, r).circle(x + r, y + 8, r * 0.75).circle(x - r, y + 10, r * 0.65).fill({ color: this.theme.colors.onPrimary, alpha: 0.8 });
+      g.circle(x + 4, y + 12, r).circle(x + r + 4, y + 18, r * 0.75).circle(x - r + 4, y + 20, r * 0.65).fill({ color: th.colors.ink, alpha: 0.12 });
+      g.circle(x, y, r).circle(x + r, y + 8, r * 0.75).circle(x - r, y + 10, r * 0.65).fill(th.colors.onPrimary);
     }
+    drawGrain(g, th, 0, 0, this.width, this.height, 7, 520);
   }
 
   private updateFx(dt: number): void {

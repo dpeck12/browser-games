@@ -221,6 +221,8 @@ How it serves the mechanic: the light sky and thick ink outlines keep the one de
 
 What is **not** done: the portfolio check in [feel-profiles.md](../feel-profiles.md) found the three share the "playful" mood (Fredoka) and that Topple Crew and Scrapyard Climb sit at tempos within 12 bpm of four other games. Moving Topple Crew to the calm mood and Scrapyard Climb to the mechanical mood is proposed in the comment on #253 and is not applied, because it restyles live games. Nobody has played the three side by side; the test is a 10-minute session on each and the question "which one was it?" asked of 5 people with the title hidden.
 
+**Art direction: Paper cut-out (#272, 29 Nov 2026; supersedes the Fredoka font and thick ink outlines above).** Brief gains `art: "paper"`: Baloo 2 700, no ink outlines, radius 24, panel 30, soft offset shadow 6. Blocks, cottage and clouds are cut card: a soft offset shadow, the fill and a thin darker cut edge (2 to 3 units, the fill darkened, never ink). The sky has two far hills of card and grain; the ground is a grass sheet casting a shadow on the earth sheet. Pad, cottage and block patterns (mortar, grain, brace) are kept, so material is still told by pattern. Physics, levels, tap targets and text sizes unchanged. Critique 8 of 12 (`test-results/critique/demolition/critique.md`, scored by the drawing agent).
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |
