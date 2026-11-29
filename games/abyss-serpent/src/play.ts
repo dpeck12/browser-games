@@ -1,4 +1,4 @@
-import { bodyStyle, Button, displayStyle, drawPanel, MusicBed, MuteButton, objectRadius, PauseMenu, Scene, TeachOverlay, displayFamily, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { bodyStyle, Button, displayStyle, drawPanel, drawPixelDiamond, drawPixelDisc, drawPixelRect, drawPixelScenery, fitFontSize, MusicBed, MuteButton, PauseMenu, Scene, snapTo, TeachOverlay, displayFamily, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { advance, floorGoal, newRun, relicOnDeath, RELIC_TEXT, turn, type Dir, type Relic, type SerpentState } from "./sim/serpent";
@@ -14,14 +14,14 @@ import { theme } from "./theme";
  */
 type Mode = "title" | "playing" | "paused" | "over";
 
-const BOARD_TOP = 130;
+const BOARD_TOP = 128; // on the 4-unit pixel grid (art direction: Pixel)
 const BOARD_H = 560;
 const { colors, materials } = theme;
-const BODY = materials.glow;
+const BODY = materials.glow!;
 const HEAD = colors.primary;
 const FOOD = colors.accent;
 const SPIKE = colors.danger;
-const RELIC = materials.crystal;
+const RELIC = materials.crystal!;
 const GRID = colors.secondary;
 const PANEL_X = 190;
 const PANEL_W = 900;
@@ -40,9 +40,10 @@ export class PlayScene extends Scene {
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
   private readonly scoreText = new Text({ text: "", style: displayStyle(theme, 48, { fill: colors.accent, stroke: { color: "#000000", width: 6 } }) });
-  private readonly floorText = new Text({ text: "", style: displayStyle(theme, 30, { fill: colors.text }) });
-  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, 30, { fill: colors.textMuted }) });
-  private readonly relicText = new Text({ text: "", style: bodyStyle(theme, 30, { fill: materials.crystal }) });
+  // Pixel direction: Press Start 2P is for the score, title and buttons; the info lines are Nunito at the 31-unit minimum.
+  private readonly floorText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: colors.text }) });
+  private readonly bestText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: colors.textMuted }) });
+  private readonly relicText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: materials.crystal }) });
   private readonly title = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: colors.accent, align: "center" }) });
   private readonly body = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 40, wordWrap: true, wordWrapWidth: PANEL_W - 60 }) });
   private readonly playButton = new Button(theme, themeCase(theme, "Loading…"), "primary", 320);
@@ -80,7 +81,9 @@ export class PlayScene extends Scene {
     this.teach = new TeachOverlay(game.storage, "first-swipe", { color: colors.accent, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
     this.buildHud();
     // Mute is the last child, so it is visible and tappable on every screen, the title included.
-    this.root.addChild(this.board, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
+    // Pixel scenery behind the board: two layers of stepped columns (far, near), drawn once.
+    const scenery = drawPixelScenery(new Graphics(), theme, -640, 1920, 720, 420, 1107);
+    this.root.addChild(scenery, this.board, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
   }
 
   override enter(): void {
@@ -300,7 +303,9 @@ export class PlayScene extends Scene {
   }
 
   private showOverlay(title: string, body: string): void {
+    this.title.style.fontSize = theme.scale.title;
     this.title.text = themeCase(theme, title);
+    fitFontSize(this.title, PANEL_W - 120); // Press Start 2P is one em per glyph: a long title steps down to fit the card
     this.body.text = body;
     this.overlay.visible = true;
   }
@@ -318,9 +323,10 @@ export class PlayScene extends Scene {
   }
 
   private cell(): { size: number; x0: number; y0: number } {
-    const size = Math.min(60, Math.floor(BOARD_H / this.run.size));
-    const x0 = 640 - (size * this.run.size) / 2;
-    const y0 = BOARD_TOP + (BOARD_H - size * this.run.size) / 2;
+    // Cell size is a multiple of 4 (the pixel grid): 60 at 8x8 and 9x9, 56 at 10x10, 48, 44, then 40 from 13x13.
+    const size = Math.min(60, Math.floor(BOARD_H / this.run.size / 4) * 4);
+    const x0 = snapTo(theme, 640 - (size * this.run.size) / 2);
+    const y0 = snapTo(theme, BOARD_TOP + (BOARD_H - size * this.run.size) / 2);
     return { size, x0, y0 };
   }
 
@@ -331,26 +337,15 @@ export class PlayScene extends Scene {
     const { size, x0, y0 } = this.cell();
     const w = size * s.size;
     drawPanel(g, theme, x0 - 8, y0 - 8, w + 16, w + 16);
-    for (let i = 0; i <= s.size; i++) {
-      g.moveTo(x0 + i * size, y0).lineTo(x0 + i * size, y0 + w).stroke({ color: GRID, width: 1 });
-      g.moveTo(x0, y0 + i * size).lineTo(x0 + w, y0 + i * size).stroke({ color: GRID, width: 1 });
-    }
-    for (const p of s.spikes) {
-      const cx = x0 + p.x * size + size / 2;
-      const cy = y0 + p.y * size + size / 2;
-      g.poly([cx, cy - size * 0.36, cx + size * 0.36, cy, cx, cy + size * 0.36, cx - size * 0.36, cy]).fill(SPIKE).stroke({ color: colors.ink, width: theme.shape.outline });
-    }
-    if (s.pickup) {
-      const cx = x0 + s.pickup.x * size + size / 2;
-      const cy = y0 + s.pickup.y * size + size / 2;
-      const r = size * 0.34;
-      g.poly([cx, cy - r, cx + r * 0.9, cy, cx, cy + r, cx - r * 0.9, cy]).fill(RELIC).stroke({ color: colors.ink, width: theme.shape.outline });
-    }
-    g.circle(x0 + s.food.x * size + size / 2, y0 + s.food.y * size + size / 2, size * 0.3).fill(FOOD).stroke({ color: colors.ink, width: theme.shape.outline });
+    // Floor: a checkerboard of two tones (pixel art has no hairlines), one batched fill.
+    for (let cy = 0; cy < s.size; cy++) for (let cx = 0; cx < s.size; cx++) if ((cx + cy) % 2 === 0) g.rect(x0 + cx * size, y0 + cy * size, size, size);
+    g.fill({ color: GRID, alpha: 0.35 });
+    // Pickups are drawn as stepped shapes on the grid: spikes are diamonds, the relic a diamond, food a disc.
+    for (const p of s.spikes) drawPixelDiamond(g, theme, x0 + p.x * size + size / 2, y0 + p.y * size + size / 2, size * 0.4, SPIKE);
+    if (s.pickup) drawPixelDiamond(g, theme, x0 + s.pickup.x * size + size / 2, y0 + s.pickup.y * size + size / 2, size * 0.4, RELIC);
+    drawPixelDisc(g, theme, x0 + s.food.x * size + size / 2, y0 + s.food.y * size + size / 2, size * 0.3, FOOD);
     s.body.forEach((c, i) => {
-      const x = x0 + c.x * size + 3;
-      const y = y0 + c.y * size + 3;
-      g.roundRect(x, y, size - 6, size - 6, objectRadius(theme, size - 6, size - 6)).fill(i === 0 ? HEAD : BODY).stroke({ color: colors.ink, width: theme.shape.outline });
+      drawPixelRect(g, theme, x0 + c.x * size + 4, y0 + c.y * size + 4, size - 8, size - 8, i === 0 ? HEAD : BODY);
     });
   }
 }
