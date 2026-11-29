@@ -2,7 +2,7 @@
 
 - **Folder:** `games/hearthwick` (does not exist yet; no game code is written until #249 is Done and this doc passes the checker)
 - **Doc type:** intent (written before building, 2026-11-28)
-- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit ddf5f13, with the shared meta system (#249) in the working tree and not yet committed.
+- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit ddf5f13, with the shared meta system (#249) in the working tree and not yet committed. Rechecked 2026-11-29: #249 is committed (87900ca) and `meta.ts` is unchanged, so section 2 stands.
 - **Owner:** Dan Peck
 - **Related:** ticket #241 (parent #240). Replaces Tidal Merge; retiring it is #246 and waits for a playable Hearthwick build. Status log `docs/games/hearthwick.md` will be created with the first code commit.
 
@@ -13,7 +13,7 @@
 Three inputs are not final yet, and this doc says where each one is assumed:
 
 1. **Shared meta system (#249).** Method names below (`recordPlay`, `daily`, `submitDaily`, `claimReward`, `rewardTotal`, `unlock`, `bump`, `setMax`, `share`, `streak`) are read from `packages/core/src/meta.ts` as it stands uncommitted on 2026-11-28. If #249 renames anything, section 2 is updated before code starts.
-2. **`docs/portfolio-matrix.md` does not exist yet** (#255 will commit it). The portfolio fit in 0.3 uses the genre list in ticket #240 instead, and is rechecked against the matrix when it lands.
+2. **`docs/portfolio-matrix.md`** did not exist when this doc was written; it does now (#255) and lists this game as the match-3 restoration slot.
 3. **Feel profile, shell variants and art direction (#248, #252, #253) are queued, not built.** 4.1 and 3.2 state the choices this game wants; each is confirmed or changed when its ticket lands.
 
 ## 0. Concept
@@ -24,7 +24,8 @@ Three inputs are not final yet, and this doc says where each one is assumed:
   - *Gardenscapes and Homescapes* (match-3 plus a home to restore): lives, energy timers, an endless level list, and paid boosters. Hearthwick is finite (36 levels, 9 buildings), has no lives or timers, and finishing it is the point.
   - *Royal Match and Candy Crush style browser clones*: a level map with no visible consequence. In Hearthwick the village sits beside the board during play, so each match visibly feeds the repair.
   - *Merge Dock* (our own, kept as the one merge game): drag-merge in a harbour, landscape. Hearthwick is swap-match on a fixed 7 x 7 grid, in a snowed-in alpine village, with a colour-returns look. They share no verb: Merge Dock merges, Hearthwick swaps.
-  - Whether this is enough to stand out in a crowded genre: no evidence yet. Test: a hook check against the top 10 match-3 and restoration browser games on itch and CrazyGames, run before the first level is built (see 6.4).
+  - *Browser restoration match-3 games* (Runefall and Park Town on CrazyGames, VegaMix Match-3 Village and Gem Valley on Playgama, Magic Jewels Castle): the same idea, found by the hook check of 2026-11-29 ([research/hook-check-hearthwick-2026-11-29.md](../research/hook-check-hearthwick-2026-11-29.md), search summaries only, not play-tested). The idea alone is not a hook. What the summaries do not mention is a finite game, the village on screen during play, and no lives or energy. On itch.io the search found no direct match.
+  - Whether that is enough to stand out: no evidence yet. Test: ten minutes in VegaMix Match-3 Village and Runefall before more than the first 12 levels are built (the hook check's task list).
 
 ## 1. Core loop and mechanics
 
@@ -331,7 +332,7 @@ Status: intent, 2026-11-28. No code. #249 is open, so section 2 may change when 
 
 | Risk or question | Test that would answer it |
 |---|---|
-| Match-3 is the most crowded casual genre; the hook may not stand out | Hook check on the top 10 match-3 and restoration games, before level 1 is built. Cover test at 315 x 250 against the others |
+| Match-3 restoration is already on CrazyGames and Playgama (hook check, 29 Nov); the hook may not stand out | Play VegaMix Match-3 Village and Runefall for ten minutes each (energy? village visible during a level? length?). Cover test at 315 x 250 against the others. Release on itch.io first, where no direct competitor was found |
 | 36 levels is the largest content job in the portfolio for one person | Build 12 levels first (3 buildings), measure the time per accepted level, then decide whether 36 is right |
 | Greedy and random bots may not represent humans, so "clears 55 to 95%" could mean a level is too hard for people | 5 cold playtests with the level clear rate logged against the bot rate for levels 1 to 10 |
 | Village panel at 540 x 460 units could be too small to read as a building at phone size | Render the panel at 852 x 393 and at 640 x 360 and check each building is recognisable without its label |
@@ -350,7 +351,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 |---|---|---|
 | 0.1 | 2 | The hook sentence names the verb (swap) and the twist (the grey village turns to colour as you play) |
 | 0.2 | 2 | Audience, phone and desktop, landscape, 90 s per level, 6 to 12 minute session, iframe and itch stated |
-| 0.3 | 1 | Three named competitors and the difference, but no hook check exists and the portfolio matrix is missing (stated) |
+| 0.3 | 2 | Competitors named with links from the 29 Nov hook check, the difference stated, and the verdict (crowded on portals, open on itch); portfolio fit is in `docs/portfolio-matrix.md` |
 | 1.1 | 2 | The loop table gives the five steps with times from 0.12 s to 4 s and the reward for each |
 | 1.2 | 1 | The reason and three bot checks are written, but no evidence exists because there is no code |
 | 1.3 | 2 | Three named choices, a predicted best strategy, why it is not the only one, and the test that checks it |
@@ -376,4 +377,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 2 | 11 pass lines with how each is measured |
 | 6.4 | 2 | Status and date, 10 risks, each with the test that answers it |
 
-**Total:** 48 of 54 (89%). **Result:** pass. **Gaps to close:** 0.3 (run the hook check; recheck against `docs/portfolio-matrix.md`), 1.2 (the bot results once `src/sim/board.ts` exists), 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build).
+**Total:** 49 of 54 (91%). **Result:** pass. **Gaps to close:** 1.2 (the bot results once `src/sim/board.ts` exists), 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build).
