@@ -34,6 +34,18 @@ const TEXT: LevelText[] = [
       .  /  .  .  \  .`,
   },
   {
+    id: "mix",
+    name: "Mix",
+    par: 2,
+    tip: "Red and blue make purple",
+    map: String.raw`
+      R> .  .  /  .  .
+      .  .  .  .  .  .
+      .  .  .  Lm .  .
+      .  .  .  .  .  .
+      .  .  .  /  .  B<`,
+  },
+  {
     id: "pair",
     name: "Pair",
     par: 2,
@@ -104,18 +116,6 @@ const TEXT: LevelText[] = [
       \+ .  .  .  .  .  Lr`,
   },
   {
-    id: "gallery",
-    name: "Gallery",
-    par: 2,
-    map: String.raw`
-      R> .  .  .  .  .  \! .
-      .  .  .  .  .  .  .  .
-      .  .  #  .  .  .  .  .
-      Lr .  .  .  .  .  .  .
-      .  .  .  .  .  .  .  .
-      .  .  \+ .  .  .  #  .`,
-  },
-  {
     id: "split",
     name: "Split",
     par: 1,
@@ -153,7 +153,6 @@ const TEXT: LevelText[] = [
     id: "purple",
     name: "Purple",
     par: 2,
-    tip: "Red and blue make purple",
     map: String.raw`
       R> .  .  .  /  .  .
       .  .  .  .  .  .  .

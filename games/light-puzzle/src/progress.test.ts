@@ -19,6 +19,7 @@ describe("progress", () => {
       hints: { a: 1 },
       seconds: { a: 12 },
       seenHints: [],
+      assisted: {},
       dailyDone: {},
     });
   });
@@ -34,6 +35,28 @@ describe("progress", () => {
     saveProgress(storage, p);
     expect(hasSeenHint(loadProgress(storage), "goal")).toBe(true);
     expect(hasSeenHint(loadProgress(storage), "loose")).toBe(false);
+  });
+
+  it("marks a best made with a hint, and clears it on a clean solve that matches or beats it", () => {
+    const p = loadProgress(new SafeStorage("t-assist", null));
+    expect(recordSolve(p, "a", 3, 0, 20, true)).toBe(true);
+    expect(p.assisted.a).toBe(true);
+    expect(recordSolve(p, "a", 5, 0, 20, false)).toBe(false); // worse and clean: still the hinted best
+    expect(p.assisted.a).toBe(true);
+    expect(recordSolve(p, "a", 3, 0, 20, false)).toBe(false); // same moves without a hint
+    expect(p.assisted.a).toBeUndefined();
+    expect(recordSolve(p, "a", 2, 0, 20, true)).toBe(true); // better but hinted
+    expect(p.assisted.a).toBe(true);
+  });
+
+  it("loads a save from before hints counted: no assisted entries, every best clean", () => {
+    const storage = new SafeStorage("old-save", null);
+    storage.set("progress-v1", { unlocked: 3, best: { a: 2 }, attempts: {}, hints: { a: 4 }, seconds: {}, seenHints: [], dailyDone: {} });
+    const p = loadProgress(storage);
+    expect(p.assisted).toEqual({});
+    expect(p.best).toEqual({ a: 2 });
+    storage.set("progress-v1", { assisted: "bad" });
+    expect(loadProgress(storage).assisted).toEqual({});
   });
 
   it("keeps the fewest moves", () => {

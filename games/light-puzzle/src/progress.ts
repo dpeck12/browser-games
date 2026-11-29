@@ -18,6 +18,8 @@ export interface Progress {
   seconds: Record<string, number>;
   /** On-screen hints the player has dismissed or used ("goal", "undo", "restart", "loose"); never shown again. */
   seenHints: string[];
+  /** Level ids whose best was solved with a hint (stars capped at 2). Absent in older saves: those bests count as clean. */
+  assisted: Record<string, boolean>;
   /** Daily puzzle: fewest moves by date (YYYY-MM-DD), newest 30 days only. */
   dailyDone: Record<string, number>;
 }
@@ -33,6 +35,7 @@ export function loadProgress(storage: SafeStorage): Progress {
     hints: p.hints ?? {},
     seconds: p.seconds ?? {},
     seenHints: Array.isArray(p.seenHints) ? p.seenHints.filter((h) => typeof h === "string") : [],
+    assisted: p.assisted && typeof p.assisted === "object" ? p.assisted : {},
     // Added with the daily puzzle: older saves have none of these.
     dailyDone: p.dailyDone ?? {},
   };
@@ -65,11 +68,20 @@ export function recordTime(p: Progress, levelId: string, seconds: number): void 
   p.seconds[levelId] = Math.round((p.seconds[levelId] ?? 0) + seconds);
 }
 
-/** Records a solve and unlocks the next level. Returns true if this beat the previous best. */
-export function recordSolve(p: Progress, levelId: string, moves: number, levelIndex: number, levelCount: number): boolean {
+/**
+ * Records a solve and unlocks the next level. Returns true if this beat the previous best.
+ * `assisted` is true when a hint was used: that best then earns at most 2 stars until a
+ * hint-free solve matches or beats it.
+ */
+export function recordSolve(p: Progress, levelId: string, moves: number, levelIndex: number, levelCount: number, assisted = false): boolean {
   p.unlocked = Math.max(p.unlocked, Math.min(levelIndex + 1, levelCount - 1));
   const prev = p.best[levelId];
-  if (prev !== undefined && prev <= moves) return false;
+  if (prev !== undefined && prev <= moves) {
+    if (prev === moves && !assisted) delete p.assisted[levelId];
+    return false;
+  }
   p.best[levelId] = moves;
+  if (assisted) p.assisted[levelId] = true;
+  else delete p.assisted[levelId];
   return true;
 }

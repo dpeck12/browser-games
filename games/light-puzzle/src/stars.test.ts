@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { LEVELS } from "./levels";
 import type { Progress } from "./progress";
-import { WORLD_GATES, WORLD_SIZE, gateFor, maxStars, nextGate, starsFor, totalStars, worldOpen } from "./stars";
+import { HINTED_MAX_STARS, WORLD_GATES, WORLD_SIZE, gateFor, levelStars, maxStars, nextGate, starsFor, totalStars, worldOpen } from "./stars";
 
-const prog = (best: Record<string, number>): Progress => ({ unlocked: 0, best, attempts: {}, hints: {}, seconds: {}, seenHints: [], dailyDone: {} });
+const prog = (best: Record<string, number>): Progress => ({ unlocked: 0, best, attempts: {}, hints: {}, seconds: {}, seenHints: [], assisted: {}, dailyDone: {} });
 
 describe("starsFor", () => {
   it("gives 3 at par or better, 2 within half of par, 1 for any solve, 0 for unsolved", () => {
@@ -16,6 +16,26 @@ describe("starsFor", () => {
     expect(starsFor(3, 1)).toBe(1);
     expect(starsFor(9, 6)).toBe(2);
     expect(starsFor(10, 6)).toBe(1);
+  });
+});
+
+describe("starsFor with hints", () => {
+  it("caps a hinted solve at 2 stars and leaves lower results alone", () => {
+    expect(HINTED_MAX_STARS).toBe(2);
+    expect(starsFor(4, 4, true)).toBe(2);
+    expect(starsFor(1, 1, true)).toBe(2);
+    expect(starsFor(6, 4, true)).toBe(2);
+    expect(starsFor(7, 4, true)).toBe(1);
+    expect(starsFor(undefined, 4, true)).toBe(0);
+  });
+
+  it("levelStars reads the assisted flag from the save; older saves without it count as clean", () => {
+    const lv = LEVELS[0]!;
+    const p = prog({ [lv.id]: lv.par });
+    expect(levelStars(p, lv)).toBe(3);
+    p.assisted[lv.id] = true;
+    expect(levelStars(p, lv)).toBe(2);
+    expect(totalStars(p, LEVELS)).toBe(2);
   });
 });
 

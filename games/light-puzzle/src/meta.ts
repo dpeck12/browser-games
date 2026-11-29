@@ -41,6 +41,8 @@ export interface SolveResult {
   par: number;
   /** Fewest moves before this solve (undefined the first time). */
   prevBest: number | undefined;
+  /** A hint was used: the solve does not count as "at the fewest moves". */
+  assisted?: boolean;
 }
 
 /** True when every level of world `world` (0-based) has a saved best. */
@@ -66,7 +68,7 @@ export function recordSolveMeta(meta: Meta, p: Progress, levels: readonly Level[
   } else {
     streak = meta.recordPlay();
     won.push(...meta.bump(STAT.solves, r.prevBest === undefined ? 1 : 0));
-    if (r.moves <= r.par && (r.prevBest === undefined || r.prevBest > r.par)) won.push(...meta.bump(STAT.perfects));
+    if (!r.assisted && r.moves <= r.par && (r.prevBest === undefined || r.prevBest > r.par)) won.push(...meta.bump(STAT.perfects));
     won.push(...meta.setMax(STAT.stars, totalStars(p, levels)));
     for (let w = 0; w * WORLD_SIZE < levels.length; w++) {
       if (worldSolved(p, levels, w) && meta.unlock(`world-${w + 1}`)) badges.push(w);
@@ -99,7 +101,7 @@ export function dailyLine(meta: Meta): string {
 }
 
 /** Spoiler-free text for the player to paste: moves against par, stars, the streak. */
-export function dailyShare(meta: Meta, moves: number, par: number): string {
-  const n = starsFor(moves, par);
+export function dailyShare(meta: Meta, moves: number, par: number, assisted = false): string {
+  const n = starsFor(moves, par, assisted);
   return meta.share({ title: "Beam Blend daily", score: `${moves} ${moves === 1 ? "move" : "moves"} (par ${par})`, extra: [`${"★".repeat(n)}${"☆".repeat(3 - n)}`] });
 }

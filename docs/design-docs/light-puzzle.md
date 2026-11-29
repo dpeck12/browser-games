@@ -2,7 +2,7 @@
 
 - **Folder:** `games/light-puzzle` (in-game name Beam Blend, game id `beam-blend`)
 - **Doc type:** as-built (written from the code on 2026-11-27)
-- **Last checked against the code:** 2026-11-29, meta layer added for #251 (the streak with grace days, world badges, achievements and the daily share text go through the shared `Meta`, `src/meta.ts`; the game's own streak code is removed). The rest of the doc was last checked on 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-11-29, Beam Blend polish: stars count hints and moves made (Undo no longer lowers the counter), a mixing level is level 4, HUD text 32 px, keyboard play and reduced motion. Before that, 2026-11-29, meta layer added for #251 (the streak with grace days, world badges, achievements and the daily share text go through the shared `Meta`, `src/meta.ts`; the game's own streak code is removed). The rest of the doc was last checked on 2026-11-27, commit e9c712f
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/light-puzzle.md](../games/light-puzzle.md)
 
@@ -12,7 +12,7 @@
 
 - **Hook (one sentence, verb-led):** Turn mirrors and drag loose tiles so red, green and blue beams mix into exactly the colour each lantern wants, in the fewest moves.
 - **Audience and session:** Puzzle players on phone or desktop, landscape (`orientation: "landscape"`, GamePix build `"any"`, `src/main.ts`), in a portal iframe or on itch.io. The status log estimates 20 s to 2 min a level; session length is not known yet. The test is a cold playtest of 5 people with `?playtest=1` (wired for itch and local builds only).
-- **Nearest live games and the difference:** From [hook-check-2026-11-25.md](../research/hook-check-2026-11-25.md) (search snippets only): Laser Reflections (turn mirrors so a laser reaches lights; bombs restart the level), Beam (guide one beam to exit points) and Laser Maze - Puzzle on Poki (place mirrors and blocks). Beam Blend mixes red, green and blue beams (a lantern lights only for its exact colour), with splitters, colour filters, loose tiles, par and stars, 40 levels and a daily puzzle. The hook check's verdict: mirror puzzles exist, so colour mixing is the real difference. Its caveat applies here: level 1 is a plain red beam and the first mixing level is level 14, "Purple".
+- **Nearest live games and the difference:** From [hook-check-2026-11-25.md](../research/hook-check-2026-11-25.md) (search snippets only): Laser Reflections (turn mirrors so a laser reaches lights; bombs restart the level), Beam (guide one beam to exit points) and Laser Maze - Puzzle on Poki (place mirrors and blocks). Beam Blend mixes red, green and blue beams (a lantern lights only for its exact colour), with splitters, colour filters, loose tiles, par and stars, 40 levels and a daily puzzle. The hook check's verdict: mirror puzzles exist, so colour mixing is the real difference. Its caveat applies here: level 1 is a plain red beam; since the polish pass the first mixing level is level 4, "Mix" (red and blue make purple, par 2, no loose tile), reached about a minute in. Before it, the first mixing level was level 14.
 
 ## 1. Core loop and mechanics
 
@@ -30,14 +30,14 @@ A level takes 1 move (level 1) up to 10 (par of the hardest). Source: `src/level
 
 ### 1.2 Why one loop is fun on its own
 
-Each level is a small puzzle with an immediate visual answer: every tap redraws the beams, so trial is cheap and undo is free. The reward (a lit lantern, a burst, a chime) comes with no meta around it. The proof that levels are solvable and have the stated par is automatic (a breadth-first solver, `src/sim/solver.ts`, run by `src/levels.test.ts`). Whether the puzzles are fun rather than fiddly is not known yet, especially the generated levels 21 to 40 (status log: "playing the new levels by hand: not checked"). A 2-minute self-play of levels 14 to 24 and 5 cold playtests would settle it.
+Each level is a small puzzle with an immediate visual answer: every tap redraws the beams, so trial is cheap (undo is free but does not refund the move). The reward (a lit lantern, a burst, a chime) comes with no meta around it. The proof that levels are solvable and have the stated par is automatic (a breadth-first solver, `src/sim/solver.ts`, run by `src/levels.test.ts`). Whether the puzzles are fun rather than fiddly is not known yet, especially the generated levels 21 to 40 (status log: "playing the new levels by hand: not checked"). A 2-minute self-play of levels 14 to 24 and 5 cold playtests would settle it.
 
 ### 1.3 Choices and risk versus reward
 
 - **What to turn or move, and in what order.** The only decisions are which piece to turn and where to put the loose tiles. There is no time pressure and no way to fail, so the trade-off is effort against stars: 3 stars need par moves or fewer.
-- **Stars versus ease.** Undo and hints cost nothing (below), so the real cost of experimenting is zero. The risk side is weak: a player can reach 3 stars by trial and undo, because the move counter is the length of the current undo history (`this.history.length`), not the number of actions taken. Pressing Undo lowers it.
+- **Stars versus ease.** Stars now cost something to experiment. The move counter is the number of moves made on this attempt (`moveCount` in `src/play.ts`); Undo steps the board back but does not lower it, so trial and undo cannot reach par. Restart starts a fresh attempt at 0 (a clean second try is legitimate play). A solve that used a hint earns at most 2 stars (`HINTED_MAX_STARS`, `starsFor(moves, par, assisted)` in `src/stars.ts`); hint use is remembered per level for the attempt and Restart does not clear it. The save records it as `assisted[levelId]` next to `best`: a hint-free solve that matches or beats the best clears it, and saves from before this rule have no `assisted` entries, so every old best counts as clean and keeps its stars. Whether the penalty feels fair (an undone misclick costs a move) is not known yet; the playtest log of moves, hints and attempts would show it.
 - **Best strategy.** Trace the beam from each source, decide each lantern's colour needs first, then place loose tiles last. It is not the only one: undo-driven search also works. Whether players prefer thinking or trying is not known yet; hint use and attempts are logged per level (`hints`, `attempts` in the save) and would show it.
-- **Hints.** The Hint button highlights the first move of the solver's best path from the current board for 6 s (`TUNING.hintSeconds`). With ads it needs a rewarded video; on itch (`portal.hasAds` false) it is free and unlimited, and hints never reduce stars.
+- **Hints.** The Hint button highlights the first move of the solver's best path from the current board for 6 s (`TUNING.hintSeconds`). With ads it needs a rewarded video; on itch (`portal.hasAds` false) it is free and unlimited, but a level solved with a hint cannot score 3 stars. The result says "With a hint: 2 stars at most" when a hinted solve was at par.
 
 ### 1.4 Controls and game feel
 
@@ -51,7 +51,8 @@ Each level is a small puzzle with an immediate visual answer: every tap redraws 
 | Beam update | same frame as the move | `src/play.ts` (`doMove`) |
 | Hint highlight | 6 s | `TUNING.hintSeconds` |
 | Win pause | 0.7 s; flash 0.5 s | `WON_PAUSE_S`, `WIN_FX_S` |
-| Undo, restart | Z or button; R or button; both disabled with no moves made | `src/play.ts` |
+| Undo, restart | Z or button; R or button; Undo is off with nothing to undo, Restart with 0 moves made | `src/play.ts` |
+| Keyboard | Arrows or WASD move a cursor over the board; Enter or Space turns the piece under it (and presses Play, Next, Resume); E picks up a loose piece and E, Enter or Space drops it on an empty cell; H hint | `updateKeyboard` in `src/play.ts` |
 | Timer, hit-stop, input buffer, coyote time | none: turn-based, no timer | not applicable |
 | Input to response | Tap is read in the frame it happens; milliseconds not measured: not known yet | `src/play.ts` |
 
@@ -61,8 +62,8 @@ Rules of light: red 1, green 2, blue 4 as a bitmask (`src/sim/types.ts`); mixes 
 
 | Stage | What changes | Where defined |
 |---|---|---|
-| World 1 (levels 1 to 10) | Mirrors, bolted mirrors, loose tiles; the first five levels need at most 3 moves and have no loose tiles | `src/levels.ts`, `src/levels.test.ts` |
-| World 2 (11 to 20) | Splitters (level 11), purple (14), yellow (16), white (17) | `src/levels.ts` tips |
+| World 1 (levels 1 to 10) | Mirrors, a first colour mix at level 4, bolted mirrors, loose tiles; the first five levels need at most 3 moves and have no loose tiles | `src/levels.ts`, `src/levels.test.ts` |
+| World 2 (11 to 20) | Splitters (level 11), purple with a loose mirror (14), yellow (16), white (17) | `src/levels.ts` tips |
 | World 3 (21 to 30) | Colour filters (first filter tip at level 27 "Hall of Mirrors") and longer solutions | `src/levels.ts` |
 | World 4 (31 to 40) | Par up to 9, at most 3 loose tiles | `src/levels.test.ts` |
 | Whole game | Par runs 2, 2, 2, 3, 5, 6, 7, 8 in windows of 5; biggest step x1.5; levels 21 to 40 never get easier by par | [difficulty-curves-2026-11-26.md](../difficulty-curves-2026-11-26.md), `src/levels.test.ts` |
@@ -76,7 +77,7 @@ These are solver minimum-move counts, not measures of how hard a person finds a 
 
 | Time | What is available | What unlocked it |
 |---|---|---|
-| Minute 1 | Level 1 (par 1) opens straight after the Play tap on a fresh save; the goal picture and tip show | nothing |
+| Minute 1 | Level 1 (par 1) opens straight after the Play tap on a fresh save; the goal picture and tip show. Level 4 (Mix, "Red and blue make purple") is the first colour mix; at 10 to 20 s a level it comes inside the first minute (not timed with a real player) | nothing |
 | Minute 5 | Not known yet. Levels open one at a time (each clear opens the next) up to the world gate. | clears |
 | Minute 15 | Not known yet. World 2 opens at 10 total stars (levels 11 to 20, including colour mixing), world 3 at 25, world 4 at 45 (`WORLD_GATES` in `src/stars.ts`). The Daily button is on the select screen at any time. | stars |
 
@@ -114,7 +115,7 @@ No purchases. Ads: `playBreak` on the Play button; `commercialBreak` after every
 
 - Load to first input: 1.8 s on the throttled profile (4x CPU, 4 Mbit/s, 70 ms; `docs/display-test-perf.md`, 2026-11-25). The Play button reads "Loading…" and is disabled until the portal SDK is ready. First input is the Play tap; on a fresh save it opens level 1 directly.
 - First reward: level 1 ("First Light") is a red source, one mirror and one lantern, par 1: one tap on the mirror lights the lantern. Seconds from page load: not measured; the minimum is load plus two taps.
-- What teaches the game: level 1 shows a picture card ("Light the lantern": beam in, lantern lit) and the tip "Tap the mirror to turn it". Each new piece has a one-line tip on the first level that uses it (for example "Drag a loose tile onto an empty square", "Red and blue make purple"). Undo and Restart carry text captions until three levels are solved. Tips and cards can be dismissed and are remembered in the save (`seenHints`). No wall of text.
+- What teaches the game: level 1 shows a picture card ("Light the lantern": beam in, lantern lit) and the tip "Tap the mirror to turn it". Each new piece has a one-line tip on the first level that uses it (for example "Red and blue make purple" on level 4, "Drag a loose tile onto an empty square"). Undo and Restart carry text captions until three levels are solved. Tips and cards can be dismissed and are remembered in the save (`seenHints`). No wall of text.
 
 ### 3.2 Screens and hierarchy
 
@@ -155,21 +156,21 @@ What the player must read, in priority order:
 
 1. The board: beams, mirrors, lanterns and which lanterns are lit (world, no text).
 2. The level tip or goal card when one is showing.
-3. The move count (`Moves N`, 30 px, top left).
+3. The move count (`Moves N`, 32 px, top left).
 4. Hint, undo and restart buttons.
 5. Level number and name.
 
-Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`). The move counter is 30 px, one pixel under the minimum (`movesText` in `src/play.ts`). The layout check in `docs/display-test-findings.md` (2026-11-26) reports tap size, safe area, text size and off-screen as ok on the title and first gameplay screen; the select and level-complete screens are not covered.
+Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`). The move counter is 32 px (`HUD_TEXT` in `src/play.ts`), above the minimum. The layout check in `docs/display-test-findings.md` (2026-11-26) reports tap size, safe area, text size and off-screen as ok on the title and first gameplay screen; the select and level-complete screens are not covered.
 
 ### 3.3 Accessibility
 
 | Area | What is done | What is not done |
 |---|---|---|
 | Colour-blind | Beams differ by pattern: red solid, green dashed, blue dotted (side by side when they share a path). Sources, filters and lanterns show a symbol: red triangle, green square, blue circle, and lit lanterns are filled (`src/render.ts`, `drawSymbols`). | No simulator check. Mixed colours (yellow, purple, cyan, white) are shown as the stacked patterns of their parts. |
-| Text size | Smallest canvas text 31 design px except the 30 px move counter. | No text-scale setting. |
-| Controls | Mouse or touch for pieces; Z undo, R restart, Esc or P pause, M mute. | No keyboard way to select, turn or move a piece, so the game cannot be played without a pointer. No remapping. |
+| Text size | Smallest canvas text 31 design px; the move counter is 32. | No text-scale setting. |
+| Controls | Mouse or touch for pieces; or keyboard only: arrows or WASD move a cursor, Enter or Space turns, E picks up and drops a loose tile, H hint, Z undo, R restart, Esc or P pause, M mute. Enter or Space also presses Play, Next and Resume. | The level select screen is pointer only (a keyboard player reaches the next level through Next, and Esc then Levels). No remapping. Not tried with a screen reader or by a real keyboard-only player. |
 | Audio cues | Move, lantern and win sounds each have a visual twin (piece turn, sparks, burst and stars). Mute button and M key; portal mute respected. | No captions. |
-| Motion | None. | No reduced-motion setting and the game does not read `prefers-reduced-motion`; win shake 0.7, a 4% board pop and a flash always play. |
+| Motion | The game reads `prefers-reduced-motion: reduce`: the win shake, the 4% board pop, the blinking prompt and tip, and the cursor pulse are switched off. | The piece-turn easing and beam pattern animation live in `src/render.ts` and still play; the win flash (0.5 s) and sparks remain; no in-game setting. |
 
 ### 3.4 Input and devices
 
@@ -177,7 +178,7 @@ Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`). The move counte
 |---|---|---|
 | Touch phone or tablet | Tap to turn, drag loose tiles (18 px threshold), buttons 88 px | Landscape; upright shows the rotate notice and pauses a level. GamePix build allows any orientation. Safe-area insets handled by `Game`. |
 | Mouse | Same as touch | `fit: "expand"`: wider windows get more margin; the board is fitted to the area. |
-| Keyboard | Z, R, Esc, P, M only | See 3.3. |
+| Keyboard | Full play: arrows or WASD, Enter or Space, E, H, Z, R, Esc, P, M | See 3.3. Level select is pointer only. |
 | Portal iframe sizes | CrazyGames 800x450, 907x510, 1280x720, 1920x1080 in `e2e/iframe.spec.ts` | Cell size at 800x450 (stage scale about 0.575) is not recorded here; the 88 px tap rule is checked on the first gameplay screen only. |
 
 ## 4. Aesthetics, audio and presentation
@@ -237,12 +238,12 @@ PixiJS drawing, no physics, no fixed step: the game is turn-based and `update(dt
 | Daily reward currency | Not built | Nothing to spend it on |
 | Music, sounds, ghost-free picture tutorial on level 1 | In | |
 | Portals, timed shutters, moving blockers, hex grid | Cut | in the original plan, not built; "prisms" became splitters |
-| Move a mixing level into the first minute | Next | hook-check task |
+| Move a mixing level into the first minute | In | level 4 "Mix" (replaced the old "Gallery"); not timed with a real player |
 | Hand-play levels 21 to 40 and the daily pool | Next | generated, never hand-played |
-| Keyboard play, reduced motion, 31 px move counter | Next (proposed) | accessibility gaps in 3.3 |
-| Count hints against stars or cap free hints | Next (proposed) | stars currently measure path length only |
+| Keyboard play, reduced motion, 32 px move counter | In (level select by keyboard: Next) | accessibility gaps in 3.3 |
+| Count hints and undo against stars | In | hinted solves cap at 2 stars, Undo does not refund a move |
 
-Proposed items are not yet on the project board.
+Items marked Next are not yet on the project board.
 
 ### 5.4 Portal and platform constraints
 
@@ -250,7 +251,7 @@ Proposed items are not yet on the project board.
 |---|---|
 | Pause on blur or ad | Hidden tab pauses a level; Esc, P and the button pause; upright touch pauses. An ad sets `game.paused` and mutes audio; after an ad a "Tap to start" gate waits for a tap. |
 | Ad calls | `playBreak` on Play, `commercialBreak` after the complete panel and from pause to Levels, `rewardedBreak` for hints when `portal.hasAds`, `gameplayStart` on the first input, `gameplayStop` on solve, pause and menus. |
-| Saved data (keys, contents) | `progress-v1`: `unlocked`, best moves by level id, attempts, hints, seconds per level, dismissed tips, daily results (newest 30 dates). `meta` (a second key, the shared versioned `Meta` record): streak, grace days, daily best, world badges, counters, achievements, a 30-entry history. Saves use the portal save module when there is one (`useSaveBackend` then `markReady` re-reads). |
+| Saved data (keys, contents) | `progress-v1`: `unlocked`, best moves by level id, `assisted` (level ids whose best used a hint; absent in older saves), attempts, hints, seconds per level, dismissed tips, daily results (newest 30 dates). `meta` (a second key, the shared versioned `Meta` record): streak, grace days, daily best, world badges, counters, achievements, a 30-entry history. Saves use the portal save module when there is one (`useSaveBackend` then `markReady` re-reads). |
 | Storage blocked | `SafeStorage` keeps memory only; progress is lost on reload; no warning. |
 | Age rating | Not known yet; no portal form filled. No violence, text input or personal data. |
 
@@ -260,8 +261,8 @@ Proposed items are not yet on the project board.
 
 - **Source:** where a beam starts (colour and direction). **Lantern:** a target that lights only for its exact colour. **Filter:** tinted glass that passes only its own colour.
 - **Mirror:** turns a beam; **splitter:** sends light two ways. **Bolted (fixed):** cannot turn or move; **rotate:** turns in place; **loose:** turns and can be dragged.
-- **Move:** one turn or one drag; the counter equals the undo history length. **Par:** the solver's proved minimum number of moves.
-- **Stars:** 3 for at most par; 2 for at most par plus half of par (rounded up, at least 1 extra); 1 for any solve.
+- **Move:** one turn or one drag; the counter is moves made on this attempt and Undo does not lower it. **Par:** the solver's proved minimum number of moves.
+- **Stars:** 3 for at most par; 2 for at most par plus half of par (rounded up, at least 1 extra); 1 for any solve; a solve that used a hint is capped at 2.
 - **World:** a block of 10 levels; **gate:** total stars needed to open it (0, 10, 25, 45). **Daily:** the date-chosen puzzle from `DAILY_POOL`. **Design px:** units of the 1280 by 720 stage.
 
 ### 6.2 Edge cases and failure states
@@ -269,7 +270,7 @@ Proposed items are not yet on the project board.
 | Situation | What happens |
 |---|---|
 | Player loses | There is no failing. A level ends only when solved. |
-| Restart mid-run | Restart or R returns the board to its start and resets moves to 0; it does nothing with 0 moves. The attempt count is incremented when a level opens, not on restart. |
+| Restart mid-run | Restart or R returns the board to its start and resets moves to 0; it does nothing with 0 moves. The attempt count is incremented when a level opens, not on restart. A hint used earlier still caps the solve at 2 stars. |
 | Tab hidden or ad playing | Hidden: level pauses and the level timer stops; tap to resume. Ad: game frozen; a "Tap to start" gate follows. |
 | Ad fails to load | A failed commercial break continues to the next screen. A failed rewarded hint returns to play with no hint. |
 | Storage blocked or save corrupt | Blocked: memory only. Corrupt: an invalid or wrong-type top-level save gives a fresh one; nested maps such as `best` are only defaulted when missing and are not type-checked field by field (Ringhop's loader is stricter). A locked level button is disabled unless it is at most `unlocked` and its world is open. |
@@ -295,14 +296,13 @@ This is an as-built doc written on 2026-11-27 from commit e9c712f.
 
 | Risk or question | Test that would answer it |
 |---|---|
-| Stars measure path length, not skill: undo is free and lowers the counter, and free unlimited hints never cost a star, so 3 stars can be reached by hint-chaining or undo search | Playtest watching for hint chains; compare stars with hints used |
-| The colour-mixing hook first appears at level 14, after 10 levels solved | Count how many testers reach level 14; move a mixing level earlier and compare |
+| Stars now count moves made (Undo does not refund) and cap hinted solves at 2; whether a misclick plus undo feels too harsh is not known | Playtest: compare moves, undos and hints per level; ask testers if stars felt fair |
+| The colour-mixing hook now appears at level 4, but a level of 10 to 20 s is an estimate | Time the first-time player from Play to the "Mix" level; count testers who reach it |
 | Levels 21 to 40 and the daily pool are generated and never hand-played; par 6 to 9 with a loose tile may be fiddly | Hand-play 10 of them; log attempts and seconds |
 | The Daily button is open to a brand-new player and every daily is par 6 to 8 | Watch a first-day tester open Daily |
 | World gates force replays (world 3 needs 5 levels replayed) and may read as grind | Playtest quit points at the gates |
 | Hint runs the solver on the main thread; time on late levels unknown | Time `solve()` on levels 21 to 40 on the throttled profile |
-| Move counter text is 30 px, below the 31 px minimum | Raise to 31 and recheck layout |
-| Keyboard-only play is impossible; no reduced motion | Add keyboard selection; add the setting |
+| Keyboard play has only been checked by code and a typecheck, not by a keyboard-only tester; level select is pointer only | Hand-play levels 1 to 6 with the keyboard; add a cursor to the select grid |
 | Every Next requests an ad break with no game-side cadence | Check each portal's limits; add `RunBreaks` if needed |
 | Nested save fields are not type-checked | Unit test a save with `best` as a string |
 
@@ -325,8 +325,8 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 2.3 | 2 | Reward table with triggers and intervals, short versus long term. |
 | 2.4 | 2 | Exact ad calls, the no-cadence weakness and the free-hint note. |
 | 3.1 | 1 | Load 1.8 s measured; first-solve time not measured. |
-| 3.2 | 2 | Two wireframes with coordinates, select screen layout, priority list, 30 px gap noted. |
-| 3.3 | 2 | Table states patterns and symbols done, and no keyboard play or reduced motion. |
+| 3.2 | 2 | Two wireframes with coordinates, select screen layout, priority list, 32 px move counter. |
+| 3.3 | 2 | Table states patterns, symbols, keyboard play and reduced motion done, and what is not (select screen by keyboard, piece easing, no screen-reader test). |
 | 3.4 | 2 | Device table with orientation, keys, iframe sizes and unchecked cell size at 800x450. |
 | 4.1 | 2 | Brief, hex palette, beam colours, fonts, shapes and the reason they serve the mechanic. |
 | 4.2 | 1 | Per-action table and licences, but loudness unknown and the mix never heard. |
@@ -340,4 +340,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 1 | Pass lines given but nothing has been measured with players. |
 | 6.4 | 2 | As-built status and ten risks each with a test. |
 
-**Total:** 44 of 54 (81%). **Result:** pass. **Gaps to close:** Doc: 0.2, 1.2, 1.3, 2.1, 2.2, 3.1, 4.2, 4.3, 5.2, 6.3 need real players, a by-ear audio pass, a thumbnail test or timing of the hint solver. Game: stars should count hints or undo (they now measure path length only), a mixing level should come inside the first minute, and the 30 px move counter and keyboard-only play should be fixed.
+**Total:** 44 of 54 (81%). **Result:** pass. **Gaps to close:** Doc: 0.2, 1.2, 1.3, 2.1, 2.2, 3.1, 4.2, 4.3, 5.2, 6.3 need real players, a by-ear audio pass, a thumbnail test or timing of the hint solver. Game: the four known gaps (stars counting hints and undo, a mixing level in the first minute, the 30 px move counter, keyboard-only play with reduced motion) are closed in code; what is left is a keyboard-controlled level select and checking all of it with real players.

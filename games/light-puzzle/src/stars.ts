@@ -6,15 +6,24 @@ export const WORLD_SIZE = 10;
 /** Stars needed to open world 2, 3, 4 (index 0 = world 1, always 0). Max is 3 per level. */
 export const WORLD_GATES = [0, 10, 25, 45] as const;
 
+/** Most stars a solve can earn when a hint was used for it. */
+export const HINTED_MAX_STARS = 2;
+
 /**
  * 3 stars for the fewest possible moves, 2 for at most par + half of par (at least
- * one extra move), 1 for any solve, 0 if not solved.
+ * one extra move), 1 for any solve, 0 if not solved. `moves` counts every move made (Undo does
+ * not take one back, see play.ts). A solve that used a hint (`assisted`) earns at most
+ * {@link HINTED_MAX_STARS}, so hint-chaining cannot reach 3 stars.
  */
-export function starsFor(moves: number | undefined, par: number): 0 | 1 | 2 | 3 {
+export function starsFor(moves: number | undefined, par: number, assisted = false): 0 | 1 | 2 | 3 {
   if (moves === undefined) return 0;
-  if (moves <= par) return 3;
-  if (moves <= par + Math.max(1, Math.ceil(par / 2))) return 2;
-  return 1;
+  const raw = moves <= par ? 3 : moves <= par + Math.max(1, Math.ceil(par / 2)) ? 2 : 1;
+  return assisted ? (Math.min(raw, HINTED_MAX_STARS) as 1 | 2) : raw;
+}
+
+/** Stars a level has earned in a save: its best moves, capped when that best used a hint. */
+export function levelStars(p: Progress, lv: Level): 0 | 1 | 2 | 3 {
+  return starsFor(p.best[lv.id], lv.par, p.assisted[lv.id] === true);
 }
 
 export function worldOf(levelIndex: number): number {
@@ -22,7 +31,7 @@ export function worldOf(levelIndex: number): number {
 }
 
 export function totalStars(p: Progress, levels: readonly Level[]): number {
-  return levels.reduce((sum, lv) => sum + starsFor(p.best[lv.id], lv.par), 0);
+  return levels.reduce((sum, lv) => sum + levelStars(p, lv), 0);
 }
 
 export function maxStars(levels: readonly Level[]): number {

@@ -7,7 +7,7 @@ import { endGoal } from "./goal";
 import { LEVELS } from "./levels";
 import { hasSeenHint, loadProgress, markHintSeen, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
 import { BoardView, COLOR_HEX } from "./render";
-import { maxStars, nextGate, starsFor, totalStars, worldOpen } from "./stars";
+import { levelStars, maxStars, nextGate, starsFor, totalStars, worldOpen } from "./stars";
 import { TUNING, applyMove, initialBoard, isLegal, pieceAt, trace } from "./sim/board";
 import { solve } from "./sim/solver";
 import type { Board, Level, Move, TraceResult } from "./sim/types";
@@ -27,6 +27,17 @@ import { HintCard, IconButton } from "./ui";
 type Mode = "title" | "select" | "ready" | "playing" | "won" | "complete" | "paused" | "busy";
 
 const WON_PAUSE_S = 0.7;
+/** HUD text floor in design px (the shared minimum is 31). */
+const HUD_TEXT = 32;
+/** True when the player asked their system for less motion: no win shake or board pop, no blinking prompts. */
+const reducedMotion = (): boolean => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const CONFIRM_KEYS = ["Enter", "NumpadEnter", "Space"] as const;
+const KEY_DIRS: readonly { keys: readonly string[]; dx: number; dy: number }[] = [
+  { keys: ["ArrowLeft", "KeyA"], dx: -1, dy: 0 },
+  { keys: ["ArrowRight", "KeyD"], dx: 1, dy: 0 },
+  { keys: ["ArrowUp", "KeyW"], dx: 0, dy: -1 },
+  { keys: ["ArrowDown", "KeyS"], dx: 0, dy: 1 },
+];
 const HUD_H = 136;
 /** Win celebration: flash and pulse fade over this many seconds. */
 const WIN_FX_S = 0.5;
@@ -46,6 +57,18 @@ export class PlayScene extends Scene {
   private daily: string | null = null;
   private board: Board = [];
   private history: Board[] = [];
+  /**
+   * Moves made on this attempt. Undo does not take one back (so undo-and-retry cannot reach 3 stars); Restart starts a
+   * fresh attempt at 0. The counter shown and the stars use this, not the undo history length.
+   */
+  private moveCount = 0;
+  /** A hint was used on this level since it opened (Restart does not clear it): the solve then earns at most 2 stars. */
+  private hinted = false;
+  /** Keyboard cursor (cell) and whether it is shown; a loose piece picked up with E travels with it. */
+  private cursor = { x: 0, y: 0 };
+  private cursorOn = false;
+  private carry = -1;
+  private readonly cursorGfx = new Graphics();
   private tr!: TraceResult;
   private time = 0;
   private levelTime = 0;
@@ -93,7 +116,7 @@ export class PlayScene extends Scene {
   private readonly gateText = new Text({ text: "", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
 
   private readonly levelText = new Text({ text: "", style: displayStyle(theme, scale.body) });
-  private readonly movesText = new Text({ text: "", style: bodyStyle(theme, 30, { fill: colors.textMuted }) });
+  private readonly movesText = new Text({ text: "", style: bodyStyle(theme, HUD_TEXT, { fill: colors.textMuted }) });
   private readonly tipText = new Text({ text: "", style: bodyStyle(theme, 34, { fill: colors.accent }) });
   private readonly pauseButton = new IconButton(theme, "pause");
   private readonly undoButton = new IconButton(theme, "undo");
@@ -207,7 +230,7 @@ export class PlayScene extends Scene {
 
     switch (this.mode) {
       case "title":
-        if (tap && this.playButton.contains(p)) void this.onPlay();
+        if ((tap && this.playButton.contains(p)) || this.confirmKey()) void this.onPlay();
         break;
 
       case "select":
@@ -240,6 +263,10 @@ export class PlayScene extends Scene {
         break;
 
       case "complete": {
+        if (this.confirmKey()) {
+          void this.afterComplete(true);
+          break;
+        }
         if (!tap) break;
         const link = this.end.linkAt(p);
         if (link) openLink(link);
@@ -250,7 +277,7 @@ export class PlayScene extends Scene {
       }
 
       case "paused":
-        if (input.wasPressed("Escape") || input.wasPressed("KeyP") || (tap && this.primaryButton.contains(p))) this.resume();
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP") || (tap && this.primaryButton.contains(p)) || this.confirmKey()) this.resume();
         else if (tap && this.secondaryButton.contains(p)) this.toMenuFromPause();
         break;
 
@@ -261,8 +288,9 @@ export class PlayScene extends Scene {
     if (this.playLayer.visible) this.drawPlay(dt);
     if (this.titleLayer.visible) this.drawTitleArt();
     const blink = 0.65 + 0.35 * Math.sin(this.time * 4);
-    if (this.overlay.visible) this.overlayPrompt.alpha = blink;
-    if (this.tipText.visible) this.tipText.alpha = 0.8 + 0.2 * Math.sin(this.time * 3);
+    const calm = reducedMotion();
+    if (this.overlay.visible) this.overlayPrompt.alpha = calm ? 1 : blink;
+    if (this.tipText.visible) this.tipText.alpha = calm ? 1 : 0.8 + 0.2 * Math.sin(this.time * 3);
   }
 
   // --- playing input ----------------------------------------------------
@@ -275,11 +303,15 @@ export class PlayScene extends Scene {
     if (input.wasPressed("Escape") || input.wasPressed("KeyP")) return this.pause();
     if (input.wasPressed("KeyZ")) return this.undo();
     if (input.wasPressed("KeyR")) return this.restart();
+    if (input.wasPressed("KeyH")) return void this.useHint();
+    if (this.updateKeyboard()) return;
 
     if (input.pressed) {
       this.startGameplay();
     }
     if (input.pointerPressed && !this.tapConsumed) {
+      this.cursorOn = false;
+      this.carry = -1;
       if (this.pauseButton.contains(p)) return this.pause();
       if (this.goalCard.hit(p)) return this.dismissHint("goal");
       if (this.looseCard.hit(p)) return this.dismissHint("loose");
@@ -310,9 +342,66 @@ export class PlayScene extends Scene {
     }
   }
 
+  /** True on the frame Enter or Space was pressed (not the mouse). */
+  private confirmKey(): boolean {
+    return CONFIRM_KEYS.some((k) => this.game.input.wasPressed(k));
+  }
+
+  /**
+   * Keyboard play: arrows or WASD move a cursor over the board, Enter or Space turns the piece under it, E picks a
+   * loose piece up (it then travels with the cursor) and E, Enter or Space drops it on an empty cell. H is a hint,
+   * Z undo, R restart, P or Esc pause. Returns true when a key was used this frame.
+   */
+  private updateKeyboard(): boolean {
+    const input = this.game.input;
+    let used = false;
+    for (const d of KEY_DIRS) {
+      if (!d.keys.some((k) => input.wasPressed(k))) continue;
+      used = true;
+      if (!this.cursorOn) this.cursorOn = true;
+      else {
+        this.cursor.x = Math.max(0, Math.min(this.level.width - 1, this.cursor.x + d.dx));
+        this.cursor.y = Math.max(0, Math.min(this.level.height - 1, this.cursor.y + d.dy));
+      }
+    }
+    const act = this.confirmKey();
+    const grab = input.wasPressed("KeyE");
+    if (!act && !grab) return used;
+    this.cursorOn = true;
+    this.startGameplay();
+    const { x, y } = this.cursor;
+    const i = pieceAt(this.board, x, y);
+    if (this.carry >= 0) {
+      // Dropping: on its own cell it just puts it down; on an empty cell it moves.
+      const from = this.board[this.carry]!;
+      const move: Move = { kind: "move", piece: this.carry, x, y };
+      if (from.x === x && from.y === y) this.carry = -1;
+      else if (isLegal(this.level, this.board, move)) {
+        this.carry = -1;
+        this.doMove(move);
+      }
+    } else if (grab) {
+      if (i >= 0 && this.level.pieces[i]!.mobility === "loose") this.carry = i;
+    } else if (i >= 0 && this.level.pieces[i]!.mobility !== "fixed") {
+      this.doMove({ kind: "rotate", piece: i });
+    }
+    return true;
+  }
+
+  private drawCursor(): void {
+    const g = this.cursorGfx.clear();
+    if (!this.cursorOn || this.mode !== "playing") return;
+    const s = this.view.cell;
+    const c = this.view.centre(this.cursor.x, this.cursor.y);
+    const pulse = reducedMotion() ? 1 : 0.7 + 0.3 * Math.sin(this.time * 6);
+    g.roundRect(c.x - s / 2 + 3, c.y - s / 2 + 3, s - 6, s - 6, 10).stroke({ color: colors.accent, width: 5, alpha: pulse });
+    if (this.carry >= 0) g.roundRect(c.x - s / 4, c.y - s / 4, s / 2, s / 2, 8).fill({ color: colors.accent, alpha: 0.35 });
+  }
+
   private doMove(move: Move): void {
     if (!isLegal(this.level, this.board, move)) return;
     this.history.push(this.board);
+    this.moveCount++;
     this.board = applyMove(this.board, move);
     this.hint = undefined;
     this.tipText.visible = false;
@@ -346,16 +435,19 @@ export class PlayScene extends Scene {
     if (!prev) return;
     this.markSeen("undo");
     this.board = prev;
+    this.carry = -1;
     this.view.snap(this.board);
     this.tr = trace(this.level, this.board);
     this.hint = undefined;
   }
 
   private restart(): void {
-    if (this.history.length === 0) return;
+    if (this.moveCount === 0) return;
     this.markSeen("restart");
     this.board = initialBoard(this.level);
     this.history = [];
+    this.moveCount = 0;
+    this.carry = -1;
     this.view.snap(this.board);
     this.tr = trace(this.level, this.board);
     this.hint = undefined;
@@ -372,6 +464,7 @@ export class PlayScene extends Scene {
     }
     if (granted) {
       this.hint = solve(this.level, this.board).path[0];
+      this.hinted = true;
       this.hintTimer = TUNING.hintSeconds;
       if (!this.daily) recordHint(this.progress, this.level.id);
       saveProgress(this.game.storage, this.progress);
@@ -401,6 +494,11 @@ export class PlayScene extends Scene {
     this.level = LEVELS[this.levelIndex]!;
     this.board = initialBoard(this.level);
     this.history = [];
+    this.moveCount = 0;
+    this.hinted = false;
+    this.carry = -1;
+    this.cursorOn = false;
+    this.cursor = { x: 0, y: 0 };
     this.hint = undefined;
     this.press = null;
     this.levelTime = 0;
@@ -457,7 +555,7 @@ export class PlayScene extends Scene {
     // Win juice: every lantern bursts, the beams flash white, the board pops and shakes a little.
     this.level.lanterns.forEach((_, i) => this.lanternBurst(i, 28, 100, 380));
     this.winFx = 1;
-    this.shake.add(0.7);
+    if (!reducedMotion()) this.shake.add(0.7);
     this.goalCard.visible = false;
     this.looseCard.visible = false;
   }
@@ -490,11 +588,13 @@ export class PlayScene extends Scene {
   }
 
   private showComplete(): void {
-    const moves = this.history.length;
+    const moves = this.moveCount;
+    const assisted = this.hinted;
     const prevBest = this.daily ? this.progress.dailyDone[this.daily] : this.progress.best[this.level.id];
+    const prevStars = this.daily ? 0 : levelStars(this.progress, this.level);
     if (this.daily) recordDaily(this.progress, this.daily, moves);
-    else recordSolve(this.progress, this.level.id, moves, this.levelIndex, LEVELS.length);
-    const rec = recordSolveMeta(this.meta, this.progress, LEVELS, { daily: this.daily !== null, moves, par: this.level.par, prevBest });
+    else recordSolve(this.progress, this.level.id, moves, this.levelIndex, LEVELS.length, assisted);
+    const rec = recordSolveMeta(this.meta, this.progress, LEVELS, { daily: this.daily !== null, moves, par: this.level.par, prevBest, assisted });
     if (!this.daily) recordTime(this.progress, this.level.id, this.levelTime);
     this.levelTime = 0;
     if (this.levelIndex === 0) markHintSeen(this.progress, "goal");
@@ -503,21 +603,22 @@ export class PlayScene extends Scene {
     if (!this.audio.playSample("win", 0.7)) this.audio.play("win");
 
     const par = this.level.par;
-    const perfect = moves <= par;
+    const perfect = moves <= par && !assisted;
     let body = `Solved in ${moves} move${moves === 1 ? "" : "s"}`;
-    body += perfect ? "\nThe fewest possible!" : `\nCan you do it in ${par}?`;
+    if (assisted && moves <= par) body += "\nWith a hint: 2 stars at most";
+    else body += perfect ? "\nThe fewest possible!" : `\nCan you do it in ${par}?`;
     if (prevBest !== undefined && moves < prevBest) body += "\nNew best";
     const last = this.daily !== null || this.levelIndex === LEVELS.length - 1;
-    const stars = starsFor(moves, par);
+    const stars = starsFor(moves, par, assisted);
     if (this.daily) {
       body += `\n${dailyStreakLine(this.meta, rec.streak)}`;
     } else {
-      const gained = stars - starsFor(prevBest, par);
+      const gained = Math.max(0, levelStars(this.progress, this.level) - prevStars);
       if (gained > 0) body += `\n+${gained} star${gained === 1 ? "" : "s"}`;
     }
     // One line for the first badge or achievement won, so the goal bar below keeps its room.
     if (rec.lines[0]) body += `\n${rec.lines[0]}`;
-    this.shareText = this.daily ? dailyShare(this.meta, moves, par) : "";
+    this.shareText = this.daily ? dailyShare(this.meta, moves, par, assisted) : "";
     this.showOverlay(this.daily ? "Daily done!" : last ? "All lit!" : "Lit!", body, "", true);
     if (this.daily) {
       this.shareButton.setText("Share");
@@ -654,6 +755,7 @@ export class PlayScene extends Scene {
     this.tipText.anchor.set(0.5);
     this.playLayer.addChild(
       this.view.root,
+      this.cursorGfx,
       this.levelText,
       this.movesText,
       this.tipText,
@@ -786,7 +888,7 @@ export class PlayScene extends Scene {
       const best = this.progress.best[id];
       if (best !== undefined) {
         // Three small stars along the bottom of the button.
-        const earned = starsFor(best, LEVELS[i]!.par);
+        const earned = levelStars(this.progress, LEVELS[i]!);
         for (let k = 0; k < 3; k++) drawStar(g, r.x + r.w / 2 + (k - 1) * 24, r.y + r.h - 16, 9, k < earned ? STAR_ON : darken(colors.secondary, 0.45));
       }
       if (i === this.progress.unlocked && open) g.roundRect(r.x - 5, r.y - 5, r.w + 10, r.h + 10, 51).stroke({ color: colors.accent, width: 4 });
@@ -800,10 +902,10 @@ export class PlayScene extends Scene {
   private drawPlay(dt: number): void {
     const name = this.daily ? `Daily puzzle · ${this.daily}` : `${this.levelIndex + 1}/${LEVELS.length} ·${this.level.name}`;
     if (this.levelText.text !== name) this.levelText.text = name;
-    const moves = `Moves ${this.history.length}`;
+    const moves = `Moves ${this.moveCount}`;
     if (this.movesText.text !== moves) this.movesText.text = moves;
     this.undoButton.setEnabled(this.history.length > 0);
-    this.restartButton.setEnabled(this.history.length > 0);
+    this.restartButton.setEnabled(this.moveCount > 0);
     const captions = Object.keys(this.progress.best).length < CAPTION_LEVELS;
     this.undoCaption.visible = captions && !hasSeenHint(this.progress, "undo");
     this.restartCaption.visible = captions && !hasSeenHint(this.progress, "restart");
@@ -814,13 +916,14 @@ export class PlayScene extends Scene {
     const c = this.view.boardCentre();
     this.view.root.pivot.set(c.x, c.y);
     this.shake.apply(this.view.root, c.x, c.y);
-    this.view.root.scale.set(1 + 0.04 * this.winFx * this.winFx);
+    this.view.root.scale.set(reducedMotion() ? 1 : 1 + 0.04 * this.winFx * this.winFx);
+    this.drawCursor();
     this.particles.update(dt);
 
     const drag = this.press?.drag ? { piece: this.press.piece, x: this.pointer.x, y: this.pointer.y } : undefined;
     // First level: a hand taps the piece to turn until the player's first move.
     let hand: { x: number; y: number } | undefined;
-    if (this.levelIndex === 0 && this.history.length === 0 && (this.mode === "playing" || this.mode === "ready")) {
+    if (this.levelIndex === 0 && this.moveCount === 0 && (this.mode === "playing" || this.mode === "ready")) {
       const first = this.board[0];
       if (first) hand = { x: first.x, y: first.y };
     }
