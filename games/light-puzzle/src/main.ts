@@ -15,15 +15,11 @@ const params = new URLSearchParams(location.search);
 
 const game = new Game({ id: "beam-blend", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape" });
 
-// Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
-// GamePix names itself; every other portal gets a neutral line.
+// Footer wording: index.html has a neutral line with no portal names. CrazyGames saves to the player's account, so say so there only.
 {
-  const portalId = import.meta.env.VITE_PORTAL;
   const legal = document.getElementById("legal");
-  if (legal && portalId && portalId !== "crazygames") {
-    legal.textContent = portalId === "gamepix"
-      ? "Terms & Privacy: Beam Blend saves your progress in this browser through GamePix. No personal information is collected."
-      : "Terms & Privacy: Beam Blend saves your progress in this browser. No personal information is collected.";
+  if (legal && import.meta.env.VITE_PORTAL === "crazygames") {
+    legal.textContent = "Terms & Privacy: Beam Blend saves your level progress, best moves and hints to your CrazyGames account. No personal information is collected.";
   }
 }
 const audio = new GameAudio(game.storage);

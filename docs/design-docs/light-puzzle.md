@@ -2,7 +2,7 @@
 
 - **Folder:** `games/light-puzzle` (in-game name Beam Blend, game id `beam-blend`)
 - **Doc type:** as-built (written from the code on 2026-11-27)
-- **Last checked against the code:** 2026-11-29, Beam Blend polish: stars count hints and moves made (Undo no longer lowers the counter), a mixing level is level 4, HUD text 32 px, keyboard play and reduced motion. Before that, 2026-11-29, meta layer added for #251 (the streak with grace days, world badges, achievements and the daily share text go through the shared `Meta`, `src/meta.ts`; the game's own streak code is removed). The rest of the doc was last checked on 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-11-29, render depth (cast shadow, lit edge and hit glow on pieces, walls and sources), white beam as a clean core, neutral one-line footer hidden under 420 px height (CrazyGames wording only when `VITE_PORTAL` is crazygames), Undo and Restart captions spaced. Before that, 2026-11-29, Beam Blend polish: stars count hints and moves made (Undo no longer lowers the counter), a mixing level is level 4, HUD text 32 px, keyboard play and reduced motion. Before that, 2026-11-29, meta layer added for #251 (the streak with grace days, world badges, achievements and the daily share text go through the shared `Meta`, `src/meta.ts`; the game's own streak code is removed). The rest of the doc was last checked on 2026-11-27, commit e9c712f
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/light-puzzle.md](../games/light-puzzle.md)
 
@@ -168,11 +168,11 @@ Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`). The move counte
 
 | Area | What is done | What is not done |
 |---|---|---|
-| Colour-blind | Beams differ by pattern: red solid, green dashed, blue dotted (side by side when they share a path). Sources, filters and lanterns show a symbol: red triangle, green square, blue circle, and lit lanterns are filled (`src/render.ts`, `drawSymbols`). | No simulator check. Mixed colours (yellow, purple, cyan, white) are shown as the stacked patterns of their parts. |
+| Colour-blind | Beams differ by pattern: red solid, green dashed, blue dotted (side by side when they share a path). Sources, filters and lanterns show a symbol: red triangle, green square, blue circle, and lit lanterns are filled (`src/render.ts`, `drawSymbols`). | No simulator check. Mixed colours (yellow, purple, cyan) are shown as the stacked patterns of their parts; white is one white core with the three thin patterns inside it, darkened to show on white (2026-11-29, still no simulator check). |
 | Text size | Smallest canvas text 31 design px; the move counter is 32. | No text-scale setting. |
 | Controls | Mouse or touch for pieces; or keyboard only: arrows or WASD move a cursor, Enter or Space turns, E picks up and drops a loose tile, H hint, Z undo, R restart, Esc or P pause, M mute. Enter or Space also presses Play, Next and Resume. | The level select screen is pointer only (a keyboard player reaches the next level through Next, and Esc then Levels). No remapping. Not tried with a screen reader or by a real keyboard-only player. |
 | Audio cues | Move, lantern and win sounds each have a visual twin (piece turn, sparks, burst and stars). Mute button and M key; portal mute respected. | No captions. |
-| Motion | The game reads `prefers-reduced-motion: reduce`: the win shake, the 4% board pop, the blinking prompt and tip, and the cursor pulse are switched off. | The piece-turn easing and beam pattern animation live in `src/render.ts` and still play; the win flash (0.5 s) and sparks remain; no in-game setting. |
+| Motion | The game reads `prefers-reduced-motion: reduce`: the win shake, the 4% board pop, the blinking prompt and tip, and the cursor pulse are switched off. | The piece-turn easing is skipped under reduced motion (`reducedMotion` in `src/render.ts`); the beam pattern animation still plays; the win flash (0.5 s) and sparks remain; no in-game setting. |
 
 ### 3.4 Input and devices
 

@@ -132,8 +132,8 @@ export class PlayScene extends Scene {
   /** Result-screen extras: stars towards the next world, and (itch only) Rate and More games links. */
   private readonly end: EndPanel;
   private readonly hintButton = new Button(theme, "Hint", "secondary", 206, 88);
-  private readonly undoCaption = new Text({ text: "Undo", style: bodyStyle(theme, 32, { fill: colors.textMuted }) });
-  private readonly restartCaption = new Text({ text: "Restart", style: bodyStyle(theme, 32, { fill: colors.textMuted }) });
+  private readonly undoCaption = new Text({ text: "Undo", style: bodyStyle(theme, 26, { fill: colors.textMuted }) });
+  private readonly restartCaption = new Text({ text: "Restart", style: bodyStyle(theme, 26, { fill: colors.textMuted }) });
   /** Level 1: the goal as a picture (beam in, lantern lit). */
   private readonly goalCard = new HintCard(theme, 360, 88, "Light the\nlantern", 180, (g, _w, h) => {
     const red = COLOR_HEX[1]!;
@@ -835,8 +835,8 @@ export class PlayScene extends Scene {
     this.undoButton.place(w - 404 + 44, 12 + 44);
     this.hintButton.place(w - 444 - 103, 12 + 44);
     this.hintButton.setVideoIcon(this.portal.hasAds);
-    this.undoCaption.position.set(w - 404 + 44, 102);
-    this.restartCaption.position.set(w - 304 + 44, 102);
+    this.undoCaption.position.set(w - 404 + 44 - 10, 102);
+    this.restartCaption.position.set(w - 304 + 44 + 10, 102);
     this.goalCard.place(Math.max(236, (w - 674 + 256) / 2 - 180), 14);
     this.looseCard.place(w / 2 - 390, h - 68);
     this.tipText.position.set(w / 2, h - 30);

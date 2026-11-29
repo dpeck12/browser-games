@@ -12,11 +12,13 @@
       #app { flex: 1 1 auto; min-height: 0; width: 100%; }
       canvas { display: block; }
       #legal { flex: none; text-align: center; font: 600 11px/1.3 Nunito, system-ui, -apple-system, "Segoe UI", sans-serif; color: #c2b1c2; padding: 3px 12px 4px; pointer-events: none; }
+      /* Short frames (a 315 x 250 thumbnail, a phone in landscape): hide the line so the game gets the height. */
+      @media (max-height: 420px) { #legal { display: none; } }
     </style>
   </head>
   <body>
     <div id="app"></div>
-    <div id="legal">Terms &amp; Privacy: Beam Blend saves your level progress, best moves and hints. On CrazyGames these save to your account; elsewhere they stay in your browser. No personal information is collected.</div>
+    <div id="legal">Terms &amp; Privacy: Beam Blend saves your progress in this browser. No personal information is collected.</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

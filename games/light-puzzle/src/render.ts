@@ -20,6 +20,8 @@ export const COLOR_HEX: Record<number, string> = {
   7: "#ffffff",
 };
 
+const reducedMotion = (): boolean => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const { colors, materials } = theme;
 const C = {
   plate: colors.ink,
@@ -120,7 +122,14 @@ export class BoardView {
     const wallR = objectRadius(theme, s - 4, s - 4);
     for (let y = 0; y < level.height; y++)
       for (let x = 0; x < level.width; x++) {
-        if (level.walls[y * level.width + x]) artRect(g, theme, this.ox + x * s + 4, this.oy + y * s + 4, s - 8, s - 8, wallR, C.tileLoose, { fill: 0.1, glow: 0, width: 2 });
+        if (level.walls[y * level.width + x]) {
+          const wx = this.ox + x * s + 4;
+          const wy = this.oy + y * s + 4;
+          // Cast shadow, then the outlined block, then a bright top edge so the wall reads as a raised slab.
+          g.roundRect(wx + 2, wy + 4, s - 8, s - 8, wallR).fill({ color: colors.ink, alpha: 0.55 });
+          artRect(g, theme, wx, wy, s - 8, s - 8, wallR, C.tileLoose, { fill: 0.1, glow: 0, width: 2 });
+          g.moveTo(wx + wallR + 2, wy + 3).lineTo(wx + s - 8 - wallR - 2, wy + 3).stroke({ color: colors.text, width: 2, alpha: 0.45, cap: "round" });
+        }
       }
   }
 
@@ -145,14 +154,30 @@ export class BoardView {
       // red solid, green dashed, blue dotted. Side by side when they share a path.
       const parts = PRIMARIES.filter((p) => s.color & p);
       const horizontal = y1 === y2;
-      parts.forEach((p, i) => {
-        const off = (i - (parts.length - 1) / 2) * Math.max(5, this.cell * 0.075);
-        const ax = horizontal ? x1 : x1 + off;
-        const ay = horizontal ? y1 + off : y1;
-        const bx = horizontal ? x2 : x2 + off;
-        const by = horizontal ? y2 : y2 + off;
-        drawPatternLine(g, ax, ay, bx, by, p, time, this.cell);
-      });
+      if (parts.length === 3) {
+        // White (all three primaries): a clean white core with the three patterns as thin lines inside it, so it
+        // reads as one white beam, not rainbow noise. Red solid, green dashed, blue dotted still tell the primaries apart.
+        const pw = Math.max(2, this.cell * 0.03);
+        const gap = pw * 1.35;
+        g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: COLOR_HEX[7]!, width: gap * 2 + pw + Math.max(3, this.cell * 0.04), alpha: 0.95, cap: "round" });
+        parts.forEach((p, i) => {
+          const off = (i - 1) * gap;
+          const ax = horizontal ? x1 : x1 + off;
+          const ay = horizontal ? y1 + off : y1;
+          const bx = horizontal ? x2 : x2 + off;
+          const by = horizontal ? y2 : y2 + off;
+          drawPatternLine(g, ax, ay, bx, by, p, time, this.cell, pw, true);
+        });
+      } else {
+        parts.forEach((p, i) => {
+          const off = (i - (parts.length - 1) / 2) * Math.max(5, this.cell * 0.075);
+          const ax = horizontal ? x1 : x1 + off;
+          const ay = horizontal ? y1 + off : y1;
+          const bx = horizontal ? x2 : x2 + off;
+          const by = horizontal ? y2 : y2 + off;
+          drawPatternLine(g, ax, ay, bx, by, p, time, this.cell);
+        });
+      }
       if (flash > 0) g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: colors.text, width: this.cell * (0.12 + 0.2 * flash), alpha: 0.7 * flash, cap: "round" });
     }
   }
@@ -162,6 +187,11 @@ export class BoardView {
   private drawThings(board: Board, tr: TraceResult, o: DrawOptions): void {
     const g = this.things.clear();
     const s = this.cell;
+    const calm = reducedMotion();
+    // Which primaries reach each piece's centre (segment ends are in half-cell units, centres on odd values).
+    const hit = new Map<number, Color>();
+    for (const sg of tr.segments)
+      for (const [vx, vy] of [[sg.x1, sg.y1], [sg.x2, sg.y2]] as const) hit.set(vx * 1000 + vy, (hit.get(vx * 1000 + vy) ?? 0) | sg.color);
 
     for (const f of this.level.filters) {
       const { x, y } = this.centre(f.x, f.y);
@@ -177,8 +207,11 @@ export class BoardView {
     for (const src of this.level.sources) {
       const { x, y } = this.centre(src.x, src.y);
       const sr = objectRadius(theme, s * 0.72, s * 0.72);
+      g.roundRect(x - s * 0.36 + 2, y - s * 0.36 + s * 0.06, s * 0.72, s * 0.72, sr).fill({ color: colors.ink, alpha: 0.6 });
       g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, sr).fill(C.fixed);
+      g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, sr).fill({ color: COLOR_HEX[src.color]!, alpha: 0.12 });
       artRect(g, theme, x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, sr, COLOR_HEX[src.color]!, { fill: 0, width: 3 });
+      g.moveTo(x - s * 0.36 + sr + 2, y - s * 0.36 + 4).lineTo(x + s * 0.36 - sr - 2, y - s * 0.36 + 4).stroke({ color: colors.text, width: 2, alpha: 0.4, cap: "round" });
       drawArrow(g, x, y, src.dir, s * 0.26, COLOR_HEX[src.color]!);
       drawSymbols(g, x, y, src.color, src.color, s * 0.5, true, COLOR_HEX[src.color]!);
     }
@@ -214,7 +247,7 @@ export class BoardView {
       let diff = (((target - this.angles[i]!) % Math.PI) + Math.PI) % Math.PI;
       if (diff > Math.PI - 1e-3) diff = 0;
       const step = Math.min(diff, Math.max(diff * Math.min(1, o.dt * 22), o.dt * 4));
-      this.angles[i] = diff < 0.01 ? target : this.angles[i]! + step;
+      this.angles[i] = diff < 0.01 || calm ? target : this.angles[i]! + step;
 
       const dragging = o.drag?.piece === i;
       const c = dragging ? { x: o.drag!.x, y: o.drag!.y } : this.centre(p.x, p.y);
@@ -222,7 +255,8 @@ export class BoardView {
         const home = this.centre(p.x, p.y);
         g.roundRect(home.x - s * 0.4, home.y - s * 0.4, s * 0.8, s * 0.8, objectRadius(theme, s * 0.8, s * 0.8)).stroke({ color: colors.text, alpha: 0.25, width: 2 });
       }
-      drawPiece(g, c.x, c.y, s * (dragging ? 1.1 : 1), def.kind, def.mobility, this.angles[i]!);
+      const lit = dragging ? 0 : (hit.get((2 * p.x + 1) * 1000 + (2 * p.y + 1)) ?? 0);
+      drawPiece(g, c.x, c.y, s * (dragging ? 1.1 : 1), def.kind, def.mobility, this.angles[i]!, lit);
     });
   }
 
@@ -271,9 +305,10 @@ function isEmpty(level: Level, board: Board, x: number, y: number): boolean {
   return !board.some((p) => p.x === x && p.y === y);
 }
 
-function drawPatternLine(g: Graphics, x1: number, y1: number, x2: number, y2: number, p: Color, time: number, cell: number): void {
-  const col = COLOR_HEX[p]!;
-  const w = Math.max(3, cell * 0.055);
+function drawPatternLine(g: Graphics, x1: number, y1: number, x2: number, y2: number, p: Color, time: number, cell: number, width?: number, onWhite = false): void {
+  const w = width ?? Math.max(3, cell * 0.055);
+  // On the white core the colours are darkened so they stay visible against white.
+  const col = onWhite ? darken(COLOR_HEX[p]!, 0.25) : COLOR_HEX[p]!;
   if (p === RED) {
     g.moveTo(x1, y1).lineTo(x2, y2).stroke({ color: col, width: w, cap: "round" });
     return;
@@ -297,7 +332,7 @@ function drawPatternLine(g: Graphics, x1: number, y1: number, x2: number, y2: nu
   } else if (p === BLUE) {
     const period = Math.max(10, cell * 0.14);
     const phase = (along0 + time * 20) % period;
-    for (let t = period - phase; t < len; t += period) g.circle(x1 + ux * t, y1 + uy * t, w * 0.75);
+    for (let t = period - phase; t < len; t += period) g.circle(x1 + ux * t, y1 + uy * t, w * (onWhite ? 0.62 : 0.75));
     g.fill(col);
   }
 }
@@ -328,14 +363,21 @@ function drawArrow(g: Graphics, x: number, y: number, dir: Dir, len: number, col
   g.poly([tipX, tipY, bx - dy * len * 0.45, by + dx * len * 0.45, bx + dy * len * 0.45, by - dx * len * 0.45]).fill(color);
 }
 
-function drawPiece(g: Graphics, x: number, y: number, s: number, kind: "mirror" | "splitter", mobility: string, angle: number): void {
+function drawPiece(g: Graphics, x: number, y: number, s: number, kind: "mirror" | "splitter", mobility: string, angle: number, lit: Color = 0): void {
   const t = s * 0.42;
+  const litCol = lit ? COLOR_HEX[lit]! : undefined;
+  // Cast shadow first, so every piece sits above the floor.
+  if (mobility === "rotate") g.circle(x + 2, y + s * 0.07, t).fill({ color: colors.ink, alpha: 0.6 });
+  else g.roundRect(x - t + 2, y - t + s * 0.07, t * 2, t * 2, objectRadius(theme, t * 2, t * 2)).fill({ color: colors.ink, alpha: 0.6 });
   if (mobility === "loose") {
-    g.roundRect(x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2)).fill(C.plate);
-    artRect(g, theme, x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2), C.tileLoose, { fill: 0.12, glow: 1, width: 3 });
+    const r = objectRadius(theme, t * 2, t * 2);
+    g.roundRect(x - t, y - t, t * 2, t * 2, r).fill(C.plate);
+    artRect(g, theme, x - t, y - t, t * 2, t * 2, r, C.tileLoose, { fill: 0.12, glow: 1, width: 3 });
+    g.moveTo(x - t + r + 2, y - t + 5).lineTo(x + t - r - 2, y - t + 5).stroke({ color: colors.text, width: 2, alpha: 0.5, cap: "round" });
   } else if (mobility === "rotate") {
     g.circle(x, y, t).fill(C.plate);
     artCircle(g, theme, x, y, t, C.tileRotate, { fill: 0.12, glow: 1, width: 3 });
+    g.moveTo(x + Math.cos(Math.PI * 1.15) * (t - 4), y + Math.sin(Math.PI * 1.15) * (t - 4)).arc(x, y, t - 4, Math.PI * 1.15, Math.PI * 1.55).stroke({ color: colors.text, width: 2, alpha: 0.5, cap: "round" });
   } else {
     g.roundRect(x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2) / 2).fill(C.fixed);
     artRect(g, theme, x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2) / 2, C.fixedLine, { fill: 0, glow: 0, width: 2 });
@@ -347,16 +389,26 @@ function drawPiece(g: Graphics, x: number, y: number, s: number, kind: "mirror" 
     ])
       g.circle(x + bx! * t * 0.72, y + by! * t * 0.72, s * 0.04).fill(C.bolt);
   }
+  // Hit glow: a soft pool of the beam's colour under the mirror while light reaches it.
+  if (litCol) {
+    g.circle(x, y, t * 0.95).fill({ color: litCol, alpha: 0.2 });
+    g.circle(x, y, t * 0.6).fill({ color: litCol, alpha: 0.2 });
+  }
   const h = s * 0.4;
   const ex = Math.cos(angle) * h;
   const ey = Math.sin(angle) * h;
+  // Normal of the bar, for a shadow edge on one side and a bright highlight on the other.
+  const nx = -Math.sin(angle) * s * 0.05;
+  const ny = Math.cos(angle) * s * 0.05;
   if (kind === "mirror") {
-    g.moveTo(x - ex, y - ey).lineTo(x + ex, y + ey).stroke({ color: C.piece, width: s * 0.1, cap: "round" });
+    g.moveTo(x - ex + nx * 1.4, y - ey + ny * 1.4).lineTo(x + ex + nx * 1.4, y + ey + ny * 1.4).stroke({ color: colors.ink, width: s * 0.09, cap: "round", alpha: 0.5 });
+    g.moveTo(x - ex, y - ey).lineTo(x + ex, y + ey).stroke({ color: litCol ? mix(C.piece, litCol, 0.35) : C.piece, width: s * 0.1, cap: "round" });
+    g.moveTo(x - ex - nx * 0.5, y - ey - ny * 0.5).lineTo(x + ex - nx * 0.5, y + ey - ny * 0.5).stroke({ color: "#ffffff", width: Math.max(1.5, s * 0.025), cap: "round", alpha: 0.8 });
   } else {
     // Splitter: a thinner, glassy line with a diamond core.
     g.moveTo(x - ex, y - ey).lineTo(x + ex, y + ey).stroke({ color: C.splitter, width: s * 0.06, cap: "round", alpha: 0.85 });
     const d = s * 0.09;
-    g.poly([x, y - d, x + d, y, x, y + d, x - d, y]).fill(C.splitter);
+    g.poly([x, y - d, x + d, y, x, y + d, x - d, y]).fill(litCol ? mix(C.splitter, litCol, 0.4) : C.splitter);
   }
 }
 
