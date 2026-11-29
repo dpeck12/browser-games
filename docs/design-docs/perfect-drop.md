@@ -79,13 +79,14 @@ There is no difficulty-curve test for this game ([difficulty-curves-2026-11-26.m
 | Minute 1 | The whole game: one endless mode | Nothing; there are no unlocks |
 | Minute 5 | The same game, a saved best score | Nothing |
 | Minute 15 | The same game; speed has plateaued at block 51 | Nothing |
+| Day 2 onwards | A daily tower (same start for everyone that date), a day streak with earned grace days, five achievements | Playing on consecutive days; counters (`src/meta.ts`, `Meta` in `packages/core/src/meta.ts`) |
 
-New things a player meets over time: faster sweeps up to block 51, narrower blocks, and the camera scroll at 14 blocks. No modes, no shop, no levels.
+New things a player meets over time: faster sweeps up to block 51, narrower blocks, and the camera scroll at 14 blocks. One extra mode (the daily tower), no shop, no levels.
 
 ### 2.2 Playtime and replay
 
 - First session: not known yet. A novice bot run is 2 to 10 blocks; at about 2 s a block that is 4 to 20 s of play (arithmetic), so a ten-minute session needs dozens of retries. The status log notes the replay pull rests only on the best score.
-- Replay drivers: one best score (`best`) and the "New best!" line. No daily seed (each run is seeded from `Math.random`, `nextSeed` in `src/play.ts`), no modes, no unlocks.
+- Replay drivers: one best score (`best`) and the "New best!" line. Since 27 Nov (#249, reference integration of the shared meta system): a daily tower seeded by date (`seedFor` in `src/meta.ts`; the seed sets the start position and sweep direction, so it is a shared starting point, not a different tower), a day streak (grace day earned every 7 days, max 2), five achievements (5 and 10 perfect in a row, a 25-block tower, 200 blocks, 7 dailies), and a plain-text share string copied from the daily end screen. Normal runs stay random-seeded. Nothing is lost on a missed day except the streak count; no timers, no notifications. Whether any of it brings players back is not known yet; test: cold playtest, count players who open a second day.
 - Hours to see everything: a flawless 133-block run takes about 133 drops; one can see the full speed range in about 100 s. How many players get past block 15 is not known yet (expert persona only).
 
 ### 2.3 Reward cadence
@@ -96,7 +97,9 @@ New things a player meets over time: faster sweeps up to block 51, narrower bloc
 | Perfect burst, shake, "perfect" sample, +1 extra | Perfect drop | Every perfect |
 | "N perfect in a row" text | 2 or more perfects in a row | Per streak step |
 | "New best!" | Score above the saved best at run end | Once per run at most |
-| Long-term | The best score only | Per run |
+| Achievement line on the end screen | A counter reaches its target | At most a few per session |
+| Daily best, streak line | Finishing a daily tower; first run of a new day | Once a day |
+| Long-term | Best score, streak, achievements | Per run, per day |
 
 ### 2.4 Monetisation
 

@@ -50,5 +50,19 @@ export { Backdrop, BACKDROP_SETTINGS, backdropLayers, backdropShapeCount, type B
 export { easeNamed, squashScale, pressTween, scorePop, enterTween, materialBurst, ScreenTransition, type TransitionKind } from "./motion";
 export { drawIcon, ICON_NAMES, HUD_HEIGHT, ScorePill, Lives, ProgressBar, Toast, type IconName } from "./hud";
 export { simulate, simulateOne, runAtRate, rateAudit, STANDARD_RATES, type SimAdapter, type SimOptions, type SimReport, type RunResult, type RateOptions, type RateAuditOptions, type Summary as SimSummary } from "./sim-harness";
+export {
+  Meta,
+  dayKey,
+  isDayKey,
+  daysBetween,
+  dailySeed,
+  type AchievementDef,
+  type DailyState,
+  type DayKey,
+  type HistoryEntry,
+  type MetaOptions,
+  type StreakChange,
+  type StreakStatus,
+} from "./meta";
 export { PauseMenu, type PauseChoice, type PauseMenuOptions } from "./pause-menu";
 export { PauseButton } from "./pause-button";

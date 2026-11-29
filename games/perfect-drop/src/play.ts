@@ -1,8 +1,9 @@
-﻿import { Button, FixedStep, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, FixedStep, type Meta, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
 import { teachShowing } from "./teach-gate";
+import { createMeta, recordRun, seedFor, titleLine } from "./meta";
 import { TUNING, canDrop, drop, height, initialStack, movingWidth, step, type DropResult, type StackState } from "./sim/stack";
 
 /**
@@ -45,6 +46,11 @@ export class PlayScene extends Scene {
   private state: StackState;
   private best: number;
   private newBest = false;
+  private readonly meta: Meta;
+  /** True while the run is the daily tower (date seed, result goes on the daily and the share text). */
+  private daily = false;
+  private runBestStreak = 0;
+  private shareText = "";
   private readonly fixed = new FixedStep();
   private readonly music: MusicBed;
   private readonly mute: MuteButton;
@@ -69,6 +75,9 @@ export class PlayScene extends Scene {
   private readonly playButton = new Button(theme, "Loading…", "primary", 320);
   private readonly retryButton = new Button(theme, "Retry", "primary", 300);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
+  private readonly dailyButton = new Button(theme, "Loading…", "secondary", 320);
+  private readonly shareButton = new Button(theme, "Copy result", "secondary", 300);
+  private readonly metaText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, align: "center", lineHeight: 34 }) });
   private readonly panel = new Graphics();
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -91,6 +100,7 @@ export class PlayScene extends Scene {
     this.music = MusicBed.forAudio(audio, "perfectDrop");
     this.teach = new TeachOverlay(game.storage, "first-drop", { color: T.text, textColor: T.text, panelColor: T.overlay });
     this.best = game.storage.get<number>("best", 0);
+    this.meta = createMeta(game.storage);
     this.state = initialStack(this.nextSeed());
     this.buildHud();
     this.world.addChild(this.tower, this.moving, this.slices, this.particles.root);
@@ -116,6 +126,7 @@ export class PlayScene extends Scene {
   markReady(): void {
     this.sdkReady = true;
     this.playButton.setText("Play");
+    this.dailyButton.setText("Daily tower");
   }
 
   update(dt: number): void {
@@ -144,7 +155,8 @@ export class PlayScene extends Scene {
 
     switch (this.mode) {
       case "title":
-        if (this.sdkReady && ((tap && this.playButton.contains(p)) || confirm || auto)) this.play();
+        if (this.sdkReady && tap && this.dailyButton.contains(p)) this.play(true);
+        else if (this.sdkReady && ((tap && this.playButton.contains(p)) || confirm || auto)) this.play(false);
         break;
 
       case "playing":
@@ -169,6 +181,7 @@ export class PlayScene extends Scene {
         if (this.modeTime > 0.6 && tap) {
           if (this.retryButton.contains(p)) this.retry();
           else if (this.menuButton.contains(p)) this.toTitle();
+          else if (this.daily && this.shareButton.contains(p)) this.copyShare();
         }
         break;
 
@@ -222,23 +235,27 @@ export class PlayScene extends Scene {
   }
 
   private nextSeed(): number {
-    return Math.floor(Math.random() * 1_000_000);
+    return seedFor(this.meta, this.daily);
   }
 
   private toTitle(): void {
     this.mode = "title";
     this.modeTime = 0;
+    this.daily = false;
     this.state = initialStack(this.nextSeed());
     this.portal.gameplayStop();
     this.overlay.visible = true;
     this.showOverlay("Perfect Drop", "Drop each block onto the one below.\nA perfect drop scores a bonus and cuts nothing. Every block shrinks a little.");
-    this.showButtons([this.playButton]);
+    this.metaText.text = titleLine(this.meta);
+    this.showButtons([this.playButton, this.dailyButton]);
     this.drawTower();
     this.moving.clear();
     this.hud.visible = false;
   }
 
-  private play(): void {
+  private play(daily = false): void {
+    this.daily = daily;
+    this.runBestStreak = 0;
     // The tap on Play starts the sweep at once; there is no second "tap to drop" gate.
     this.mode = "playing";
     this.modeTime = 0;
@@ -266,6 +283,7 @@ export class PlayScene extends Scene {
     if (result === null) return;
     this.hint.visible = false;
     this.teach.complete();
+    this.runBestStreak = Math.max(this.runBestStreak, this.state.streak);
     this.onDrop(result);
     this.drawTower();
     this.updateHud();
@@ -325,19 +343,47 @@ export class PlayScene extends Scene {
     this.mode = "over";
     this.modeTime = 0;
     this.moving.clear();
+    const rec = recordRun(this.meta, { score, height: height(this.state), perfects: this.state.perfects, bestStreak: this.runBestStreak }, this.daily);
+    this.metaText.text = rec.lines.join("\n");
+    this.shareText = this.daily
+      ? this.meta.share({ title: "Perfect Drop daily", score, extra: [`${height(this.state)} blocks, ${this.state.perfects} perfect`] })
+      : "";
     const head = this.state.last === "miss" ? "Missed!" : "Tower done";
     this.showOverlay(head, `Score ${score}   ·   Best ${this.best}\n${height(this.state)} ${height(this.state) === 1 ? "block" : "blocks"} · ${this.state.perfects} perfect${this.newBest ? "\nNew best!" : ""}`);
-    this.showButtons([this.retryButton, this.menuButton]);
+    // Daily: Retry, Menu and Copy result share one row; otherwise Retry and Menu are centred as a pair.
+    if (this.daily) {
+      this.retryButton.place(310, 500);
+      this.menuButton.place(640, 500);
+      this.shareButton.place(970, 500);
+    } else {
+      this.retryButton.place(470, 500);
+      this.menuButton.place(810, 500);
+    }
+    this.showButtons(this.daily ? [this.retryButton, this.menuButton, this.shareButton] : [this.retryButton, this.menuButton]);
   }
 
   private retry(): void {
-    this.play();
+    this.play(this.daily);
+  }
+
+  /** Copy the daily result. Clipboard access can be blocked in a portal iframe, so failure is quiet. */
+  private copyShare(): void {
+    const text = this.shareText;
+    const ok = (): void => {
+      this.metaText.text = `${this.metaText.text}\nResult copied`;
+    };
+    try {
+      void navigator.clipboard?.writeText(text).then(ok, () => undefined);
+    } catch {
+      // No clipboard: nothing to do.
+    }
   }
 
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
     this.overlay.visible = true;
+    this.metaText.text = "";
     this.showOverlay("Paused", "Tap to resume");
     this.showButtons([]);
   }
@@ -367,13 +413,17 @@ export class PlayScene extends Scene {
     this.body.position.set(640, 290);
     // Legal lives in the overlay so it shows on the title screen (the HUD is hidden there).
     drawPanel(this.panel, theme, 50, 60, 1180, 540);
-    this.overlay.addChild(this.overlayDim, this.panel, this.title, this.body);
-    for (const b of [this.playButton, this.retryButton, this.menuButton]) {
+    this.metaText.anchor.set(0.5, 0);
+    this.metaText.position.set(640, 372);
+    this.overlay.addChild(this.overlayDim, this.panel, this.title, this.body, this.metaText);
+    for (const b of [this.playButton, this.dailyButton, this.retryButton, this.menuButton, this.shareButton]) {
       this.overlay.addChild(b.root);
     }
-    this.playButton.place(640, 470);
-    this.retryButton.place(470, 470);
-    this.menuButton.place(810, 470);
+    this.playButton.place(470, 500);
+    this.dailyButton.place(810, 500);
+    this.shareButton.place(640, 575);
+    this.retryButton.place(470, 500);
+    this.menuButton.place(810, 500);
   }
 
   private showOverlay(title: string, body: string): void {
@@ -383,7 +433,7 @@ export class PlayScene extends Scene {
   }
 
   private showButtons(list: Button[]): void {
-    for (const b of [this.playButton, this.retryButton, this.menuButton]) b.root.visible = list.includes(b);
+    for (const b of [this.playButton, this.dailyButton, this.retryButton, this.menuButton, this.shareButton]) b.root.visible = list.includes(b);
   }
 
   private updateHud(): void {

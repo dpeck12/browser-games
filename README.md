@@ -122,6 +122,22 @@ Run from PowerShell.
 - `npm run coverage`: line coverage per game and package, with a to-do list of files under 70%, in `test-results/coverage/coverage.md`.
 - Pre-push hook (simple-git-hooks, installed by `npm install`): runs tier 0 and `npm audit --audit-level=high`. Skip once with `SKIP_SIMPLE_GIT_HOOKS=1 git push` or `git push --no-verify`.
 
+### Meta layer (reasons to come back)
+
+`packages/core/src/meta.ts` gives any game a daily challenge (date seed), a day streak with earned grace days, a daily reward, a collection, achievements driven by counters, a short result history and a share-result string. It is pure logic (no Pixi), saves through `SafeStorage` in one versioned record, survives blocked or garbage storage, and takes an injectable clock. Games opt in per feature.
+
+```ts
+import { Meta } from "@bg/core";
+const meta = new Meta({ gameId: "my-game", storage: game.storage, achievements: [{ id: "ten", title: "Ten wins", stat: "wins", target: 10 }] });
+const { seed, done } = meta.daily();           // same seed for everyone today
+meta.submitDaily(score);                       // counts as playing today, goes in the history
+meta.bump("wins");                             // returns achievements it unlocked
+meta.streak();                                 // { count, best, grace, status: "at-risk" | "protected" | ... }
+meta.share({ title: "My Game", score });       // plain text to copy
+```
+
+Rules: no fake timers, no expiry on anything earned, only the streak count resets, and a streak is protected by grace days earned by playing (one per 7 days, max 2). Reference integration: `games/perfect-drop/src/meta.ts`. Tests: `packages/core/src/meta.test.ts`.
+
 ### Windows notes
 
 - Run tests from PowerShell or a `C:/...` path. Git Bash's `/c/...` path makes Vitest load twice and every suite fails with "Cannot read properties of undefined (reading 'config')". This, not a broken toolchain, was the cause of the earlier "tests can't run" note.
