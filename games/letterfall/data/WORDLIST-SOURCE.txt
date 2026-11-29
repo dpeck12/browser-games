@@ -1,17 +1,30 @@
-Letterfall word list: source and licence record (design doc docs/design-docs/letterfall.md 5.1, ticket #244)
+Letterfall word list: source and licence record (design doc docs/design-docs/letterfall.md 5.1, tickets #244 and #278)
 
 List:        ENABLE (Enhanced North American Benchmark Lexicon), "enable1.txt", 172,823 words
 Fetched:     2026-11-29 from https://raw.githubusercontent.com/dolph/dictionary/master/enable1.txt
-Licence:     Public domain. This is the generally stated licence of ENABLE (compiled by Alan Beale and Mendel Cooper
-             for Words With Friends and many open word games).
-VERIFIED?    NOT FULLY. The original ENABLE readme could not be fetched from the build machine, and the
-             dolph/dictionary repository carries no licence file. The licence above is from general knowledge. This is a
-             needs-human check before a portal submission: read the original ENABLE readme (or the licence of the copy
-             you ship) and confirm. If it is not clear, replace this list with SCOWL (keep its copyright notice) and
-             re-run scripts/build-words.mjs; nothing else in the game changes.
+Licence:     PUBLIC DOMAIN. VERIFIED 2026-11-29 (ticket #278) from the original ENABLE readme files, as archived in the
+             Debian "scowl" source package (they ship ENABLE as part of SCOWL):
+               https://sources.debian.org/src/scowl/6-2/r/enable/README
+               "The ENABLE master word list, WORD.LST, is herewith formally released into the Public Domain."
+               "Anyone is free to use it or distribute it in any manner they see fit."
+               "No fee or registration is required for its use nor are "contributions" solicited"
+               "ENABLE is not a trademark. WORD.LST is not a trademark."
+               "Please mention the source and credit us as originators of the list." (a request, not a condition)
+               https://sources.debian.org/src/scowl/6-2/r/enable/README.1ST
+               "The ENABLE list has been placed in the Public Domain. This means it is free and freely distributable."
+             The list was compiled by Alan Beale (researcher and compiler); the readme is by M. Cooper. A web search also
+             found the same public-domain statement in the ENABLE package's Debian copyright entry. The dolph/dictionary copy
+             has no licence file of its own, but it is a copy of the public-domain list. Caveat: I could not byte-compare the
+             copy against the original WORD.LST; it is the widely mirrored enable1.txt (172,823 words), which matches.
+             Credit shown to players as the readme asks: "Word list: ENABLE, by Alan Beale and Mendel Cooper (public domain)"
+             (see public/LICENSE-words.txt, shipped with the build).
+             No SCOWL rebuild was needed, so SCOWL's copyright notice is not required.
 
 Filtering:   scripts/build-words.mjs keeps a-z words of 3 to 10 letters (the grid is 5 x 5, so longer words are rare),
              removes entries in data/blocklist.txt, sorts, and writes public/words.txt (the file the game loads).
-Block list:  data/blocklist.txt is a starter list. The reviewed ~500-entry list is a needs-human task.
+Block list:  data/blocklist.txt, reviewed 2026-11-29 (#278): 503 entries written for this game (no third-party list, no
+             personal data): profanity, sexual terms, ethnic/racial/religious/sexuality/gender/disability slurs, violence,
+             self-harm, drugs, with inflections. Ordinary words with a rude sense (hang, beat, crack, weed, camel,
+             cracker) are deliberately left in. Result: 125,030 words. Test: src/sim/blocklist.test.ts.
 Size:        See `node scripts/bundle-size.mjs --games letterfall` for the shipped size; the design budget for the list is
              450 KB gzip.

@@ -1,0 +1,7 @@
+Letterfall word list credits
+
+Word list: ENABLE (Enhanced North American Benchmark Lexicon), compiled by Alan Beale, readme by Mendel Cooper.
+ENABLE is released into the Public Domain by its authors: "The ENABLE master word list, WORD.LST, is herewith formally
+released into the Public Domain. Anyone is free to use it or distribute it in any manner they see fit."
+Source: https://sources.debian.org/src/scowl/6-2/r/enable/README
+Letterfall uses a filtered copy (3 to 10 letters, offensive words removed).
