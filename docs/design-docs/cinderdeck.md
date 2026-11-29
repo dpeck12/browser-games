@@ -166,7 +166,7 @@ Fight screen (1280 x 720)
 ```
 End-of-run screen (loss)
 +--------------------------------------------------------------+
-|        The tower wins. Fight 8 / 12 reached                  |
+|   Run over. The tower wins. Fight 8 of 12                    |
 |   Ash earned: 8 fights x 3 = 24   (+0 win bonus)             |
 |   Vault: next card at 20 / 20  -> UNLOCKED: Cinder Wave      |
 |   Streak 3 days   Daily: not played                          |

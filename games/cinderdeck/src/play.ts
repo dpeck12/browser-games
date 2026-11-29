@@ -572,9 +572,9 @@ export class PlayScene extends Scene {
     this.overlay.visible = true;
     this.clearPick();
     this.audio.play(run.won ? SFX.win : SFX.lose);
-    this.title.text = themeCase(theme, run.won ? "The tower falls" : "The tower wins");
+    this.title.text = themeCase(theme, run.won ? "Victory" : "Run over");
     const reached = run.won ? FIGHT_COUNT : Math.min(FIGHT_COUNT, run.fightNo);
-    const lines = [`Fight ${reached} of ${FIGHT_COUNT} reached${run.daily ? `  ·  Daily score ${res.score}` : ""}`, `Ash +${res.ash}  ·  Ash now ${ashBalance(this.meta)}`];
+    const lines = [`${run.won ? "The tower falls." : "The tower wins."} Fight ${reached} of ${FIGHT_COUNT}${run.daily ? `  ·  Daily score ${res.score}` : ""}`, `Ash +${res.ash}  ·  Ash now ${ashBalance(this.meta)}`];
     if (res.unlockedCards.length > 0) lines.push(`Vault unlocked: ${res.unlockedCards.map((c) => cardDef(c).name).join(", ")}`);
     lines.push(...res.lines);
     this.body.text = lines.slice(0, 5).join("\n");
