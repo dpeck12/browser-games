@@ -165,6 +165,8 @@ export class TeachOverlay {
   private readonly color: string;
   private readonly panelColor: string;
   private readonly quiet: boolean;
+  /** Quiet Skip size multiplier (1 = normal), see `setSkipBoost`. */
+  private boost = 1;
 
   constructor(storage: SafeStorage, id: string, opts: TeachOptions = {}) {
     this.progress = new TeachProgress(storage, id);
@@ -228,6 +230,18 @@ export class TeachOverlay {
     this.drawSkip();
   }
 
+  /**
+   * Scale a quiet Skip's drawn pill and its text by `k` (at least 1), for a tiny stage such as a 315 px thumbnail where the
+   * normal size is unreadable. The tap target does not change and the pill never grows past it. No effect on a loud Skip.
+   */
+  setSkipBoost(k: number): void {
+    const boost = Math.max(1, k);
+    if (!this.quiet || boost === this.boost) return;
+    this.boost = boost;
+    this.skipText.style.fontSize = SKIP_FONT * boost;
+    this.drawSkip();
+  }
+
   /** True when the point is on the Skip button and the overlay is showing. */
   skipContains(p: { x: number; y: number }): boolean {
     const r = this.skipRect;
@@ -270,8 +284,8 @@ export class TeachOverlay {
   get skipDrawn(): { x: number; y: number; w: number; h: number } {
     const r = this.skipRect;
     if (!this.quiet) return { ...r };
-    const w = Math.min(r.w, QUIET_SKIP.w);
-    const h = Math.min(r.h, QUIET_SKIP.h);
+    const w = Math.min(r.w, QUIET_SKIP.w * this.boost);
+    const h = Math.min(r.h, QUIET_SKIP.h * this.boost);
     return { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h };
   }
 

@@ -150,6 +150,19 @@ describe("TeachOverlay", () => {
     // Centred in the tap target.
     expect(quiet.skipDrawn.x + quiet.skipDrawn.w / 2).toBeCloseTo(640, 5);
     expect(quiet.skipDrawn.y + quiet.skipDrawn.h / 2).toBeCloseTo(64, 5);
+    // A boost (for a tiny stage) grows the pill but never past the tap target, and the target does not move.
+    const before = quiet.skipDrawn;
+    quiet.setSkipBoost(1.4);
+    expect(quiet.skipDrawn.w).toBeGreaterThan(before.w);
+    expect(quiet.skipDrawn.h).toBeGreaterThan(before.h);
+    expect(quiet.skipDrawn.h).toBeLessThanOrEqual(88);
+    quiet.setSkipBoost(5);
+    expect(quiet.skipDrawn.w).toBeLessThanOrEqual(150);
+    expect(quiet.skipDrawn.h).toBeLessThanOrEqual(88);
+    quiet.setSkipBoost(1);
+    expect(quiet.skipDrawn.w).toBe(before.w);
+    loud.setSkipBoost(1.4);
+    expect(loud.skipDrawn.h).toBe(88);
     quiet.start([tap]);
     // The edge of the tap target outside the drawn pill still counts.
     expect(quiet.skipContains({ x: 640, y: 24 })).toBe(true);

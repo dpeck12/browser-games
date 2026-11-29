@@ -816,6 +816,23 @@ Best shift: ${this.progress.bestShift} ships`,
 
   // --- HUD --------------------------------------------------------------
 
+  /**
+   * On a tiny stage (a 315 px itch thumbnail is 0.25 of the design size) the header is about 9 px and Skip about 8 px, which
+   * is unreadable. Below a stage scale of 0.34 they grow by up to 1.4x, so a thumbnail is closer to 12 px. Phones (0.5 and
+   * up), desktop and portal iframes are unchanged. The 1.4 cap keeps the two header lines clear of the order sign.
+   */
+  override resize(): void {
+    const scale = this.game.stage.scale.x || 1;
+    const k = Math.min(1.4, Math.max(1, 0.34 / scale));
+    this.dayText.style.fontSize = 36 * k;
+    this.shipText.style.fontSize = 40 * k;
+    this.coinText.style.fontSize = 36 * k;
+    this.dayText.position.set(24, 12);
+    this.shipText.position.set(24, 12 + Math.round(36 * k * 1.2));
+    this.teach.setSkipBoost(k);
+    this.teachShip.setSkipBoost(k);
+  }
+
   private buildHud(): void {
     this.dayText.position.set(24, 12);
     this.shipText.position.set(24, 56);
