@@ -34,3 +34,4 @@ itch-stats-log.csv
 
 # Local coordination file, see CLAUDE.md
 docs/active-sessions.md
+docs/claims.json

@@ -3,11 +3,14 @@
 //   T1 commit   T0 with the full Vitest suite, plus design checks (portfolio, source, design docs) and the script tests; T0 also checks asset licences
 //   T2 release  T1 plus portal bundle check and the layout spec (needs Playwright browsers)
 //   T3 extra    T2 plus frame-rate tests and the bundle size report
+//   --committed  check a clean checkout of HEAD instead of the working tree, so other sessions' uncommitted edits cannot fail
+//                your push (the pre-push hook uses this; it checks exactly what is being pushed)
 // Writes test-results/summary.md (step, result, time, first error line). Run from PowerShell.
 // The last tier run is also what the pre-push hook uses (tier 1 by default).
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createWorktree, removeWorktree } from "./lib/clean-checkout.mjs";
 
 // Git Bash starts Node with a lower-case drive letter (c:\...). Vitest then sees "c:\" and "C:\" as two different
 // paths, loads itself twice and every suite fails with "Cannot read properties of undefined (reading 'config')".
@@ -16,10 +19,18 @@ const root = fileURLToPath(new URL("..", import.meta.url)).replace(/^[a-z]:/, (d
 const args = process.argv.slice(2);
 const tier = Number((args.find((a) => a.startsWith("--tier=")) ?? "--tier=1").split("=")[1]);
 const keepGoing = args.includes("--keep-going");
+const committed = args.includes("--committed");
 if (![0, 1, 2, 3].includes(tier)) {
   console.error("--tier must be 0, 1, 2 or 3");
   process.exit(2);
 }
+
+function makeCleanCheckout() {
+  return createWorktree(root, `C:/tmp/bg-verify-${process.pid}`);
+}
+const workRoot = committed ? makeCleanCheckout() : root;
+if (committed) console.log(`(checking a clean checkout of HEAD at ${workRoot})`);
+process.on("exit", () => { if (committed) removeWorktree(root, workRoot); });
 
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -43,7 +54,7 @@ function run(step) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     let out = "";
-    const p = spawn(step.cmd, step.args, { cwd: root, shell: process.platform === "win32", env: { ...process.env, FORCE_COLOR: "0", TEST_TIMEOUT_SCALE: process.env.TEST_TIMEOUT_SCALE ?? "3", PWD: root, INIT_CWD: root } });
+    const p = spawn(step.cmd, step.args, { cwd: workRoot, shell: process.platform === "win32", env: { ...process.env, FORCE_COLOR: "0", TEST_TIMEOUT_SCALE: process.env.TEST_TIMEOUT_SCALE ?? "3", PWD: workRoot, INIT_CWD: workRoot } });
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (out += d));
     p.on("close", (code) => resolve({ ...step, code, out, secs: (Date.now() - t0) / 1000 }));
@@ -69,7 +80,7 @@ for (const step of steps) {
 }
 
 const failed = results.filter((r) => r.code !== 0);
-let md = `# verify, tier ${tier}: ${failed.length ? "FAILED" : "passed"}\n\n| Step | Result | Time | First error |\n|---|---|---:|---|\n`;
+let md = `# verify, tier ${tier}${committed ? " (clean checkout of HEAD)" : ""}: ${failed.length ? "FAILED" : "passed"}\n\n| Step | Result | Time | First error |\n|---|---|---:|---|\n`;
 for (const r of results) md += `| ${r.name} | ${r.code === 0 ? "ok" : "FAILED"} | ${r.secs.toFixed(1)}s | ${r.code === 0 ? "" : firstError(r.out).replaceAll("|", "\\|")} |\n`;
 if (results.length < steps.length) md += `\nStopped at the first failure; ${steps.length - results.length} step(s) not run (use --keep-going).\n`;
 mkdirSync(`${root}test-results`, { recursive: true });

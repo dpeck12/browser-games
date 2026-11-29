@@ -403,7 +403,7 @@ function drawPiece(g: Graphics, x: number, y: number, s: number, kind: "mirror" 
   if (kind === "mirror") {
     g.moveTo(x - ex + nx * 1.4, y - ey + ny * 1.4).lineTo(x + ex + nx * 1.4, y + ey + ny * 1.4).stroke({ color: colors.ink, width: s * 0.09, cap: "round", alpha: 0.5 });
     g.moveTo(x - ex, y - ey).lineTo(x + ex, y + ey).stroke({ color: litCol ? mix(C.piece, litCol, 0.35) : C.piece, width: s * 0.1, cap: "round" });
-    g.moveTo(x - ex - nx * 0.5, y - ey - ny * 0.5).lineTo(x + ex - nx * 0.5, y + ey - ny * 0.5).stroke({ color: "#ffffff", width: Math.max(1.5, s * 0.025), cap: "round", alpha: 0.8 });
+    g.moveTo(x - ex - nx * 0.5, y - ey - ny * 0.5).lineTo(x + ex - nx * 0.5, y + ey - ny * 0.5).stroke({ color: COLOR_HEX[7], width: Math.max(1.5, s * 0.025), cap: "round", alpha: 0.8 });
   } else {
     // Splitter: a thinner, glassy line with a diamond core.
     g.moveTo(x - ex, y - ey).lineTo(x + ex, y + ey).stroke({ color: C.splitter, width: s * 0.06, cap: "round", alpha: 0.85 });

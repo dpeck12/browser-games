@@ -50,6 +50,7 @@
     "coverage": "vitest run --coverage && node scripts/coverage-report.mjs",
     "mutation": "node scripts/run-stryker.mjs",
     "verify": "node scripts/verify.mjs",
+    "session": "node scripts/session.mjs",
     "test:scripts": "node --test scripts/*.test.mjs scripts/portal-checks/*.test.mjs",
     "new-game": "node scripts/new-game.mjs",
     "package": "node scripts/package.mjs",
@@ -71,6 +72,6 @@
     "vitest": "^5.1.1"
   },
   "simple-git-hooks": {
-    "pre-push": "npm run verify -- --tier=0 && npm run audit:gate"
+    "pre-push": "npm run verify -- --tier=0 --committed && npm run audit:gate"
   }
 }
