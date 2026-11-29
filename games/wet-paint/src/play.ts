@@ -1,4 +1,4 @@
-import { Button, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type Meta, type SoundName } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, drawToyBlock, drawToyDisc, drawToyScenery, objectRadius, type Game, type GameAudio, type Meta, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { CAMPAIGN, generateLevel, type Level } from "./levels";
@@ -102,7 +102,8 @@ export class PlayScene extends Scene {
     this.buildHud();
     this.world.addChild(this.grid, this.particles.root);
     // Mute is the last child, so it is visible and tappable on the title, level screens and in play.
-    this.root.addChild(this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
+    // Soft toy scenery: two shelves of fat blocks behind the board, drawn once.
+    this.root.addChild(drawToyScenery(new Graphics(), theme, -200, 1480, 720, 420, 5513), this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
     this.mute.place(1280 - 88 - 24, 20);
   }
 
@@ -470,15 +471,17 @@ export class PlayScene extends Scene {
       const tw = size - pad * 2;
       const rad = objectRadius(theme, tw, tw);
       if (!b.floor[i]) {
+        // Walls are recessed slots in the board: flat ink, no lip and no gloss.
         g.roundRect(x + pad, y + pad, tw, tw, rad).fill(WALL);
         continue;
       }
       const wet = this.state.painted[i];
-      g.roundRect(x + pad, y + pad, tw, tw, rad).fill(wet ? WET : FLOOR);
-      if (wet) g.roundRect(x + pad + 8, y + pad + 8, tw - 16, tw - 16, Math.max(4, rad - 6)).stroke({ color: WET_EDGE, width: 3 });
-      g.roundRect(x + pad, y + pad, tw, tw, rad).stroke({ color: colors.ink, width: theme.shape.outline, alignment: 1 });
-      if (open.has(i)) g.roundRect(x + pad + 10, y + pad + 10, tw - 20, tw - 20, Math.max(4, rad - 8)).stroke({ color: OPEN, width: 4 });
-      if (i === cur) g.circle(x + size / 2, y + size / 2, size * 0.22).fill(CURRENT).stroke({ color: colors.ink, width: 3 });
+      // Soft toy direction: each floor tile is a painted block (lip, gloss, outline); the lip sits inside the tile's cell.
+      const th = tw - theme.shape.lip;
+      drawToyBlock(g, theme, x + pad, y + pad, tw, th, wet ? WET : FLOOR);
+      if (wet) g.roundRect(x + pad + 12, y + pad + 12, tw - 24, th - 24, Math.max(4, rad - 8)).stroke({ color: WET_EDGE, width: 3 });
+      if (open.has(i)) g.roundRect(x + pad + 14, y + pad + 14, tw - 28, th - 28, Math.max(4, rad - 10)).stroke({ color: OPEN, width: 4 });
+      if (i === cur) drawToyDisc(g, theme, x + size / 2, y + size / 2 - theme.shape.lip / 2, size * 0.22, CURRENT);
     }
   }
 }

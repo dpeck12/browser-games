@@ -186,6 +186,8 @@ Gap to close: a hint or "show route" option for players who cannot find a route,
 
 Design brief (`scripts/design/briefs.mjs`): setting candy, mood playful, mode light, energy medium. Resulting theme (`src/theme.ts`): background `#fecee8` (pink), primary `#02736e` (teal), secondary `#eda4cc`, accent `#941862` (painter), danger `#d33a3c`; fonts Fredoka 700 and Nunito 600. Tiles are rounded squares: dry floor is the lightest theme colour, wet tiles are the water material with a darker inner ring, walls are ink (`src/play.ts`). The paint metaphor is carried by wet tiles that turn blue and cannot be re-entered, which is the rule itself. Whether the candy look shows on screen: not checked by anyone yet.
 
+**Art direction: Soft toy (#270, restyled 29 Nov 2026, [art-directions.md](../art-directions.md)).** The brief gains `art: "toy"`: `src/theme.ts` keeps Fredoka 700 and Nunito 600 (31 KB) with the Soft toy shape language (radius 28, panel 32, outline 5, lip 8, object rounding 0.4, lit). The candy look is now checked on screen (the "unchecked" note above is closed by the 29 Nov critique shots): each floor tile is a painted block with a lip inside its cell (`drawToyBlock`: lip, fill, gloss bar, thick outline), wet tiles are the water blue with the darker inner ring, the painter is a glossy ball (`drawToyDisc`), walls stay flat recessed ink slots, buttons carry a gloss bar, and two shelves of fat blocks (`drawToyScenery`) stand behind the board. Tile grid, hit areas, the sim, 88-unit buttons and the first-minute flow are untouched. Critique 29 Nov (self-scored): hierarchy 2, depth 2, cohesion 2, thumbnail 2, total 8 of 12. Known: the ghost-hand caption is dark on the dark ball at the phone size (existing).
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |
@@ -324,7 +326,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Three wireframes follow `showOverlay` and `boardLayout` coordinates; priority list given; layout flaw recorded |
 | 3.3 | 2 | The table lists real gaps (no hint, no restart, Skip at 30) and a fix line |
 | 3.4 | 2 | Device table covers phone, desktop, tablet, iframe; the real-phone test and the 80-unit tiles are flagged |
-| 4.1 | 1 | Brief and colours quoted from `src/theme.ts`, but the candy look is unchecked on screen |
+| 4.1 | 2 | Brief, colours and the Soft toy direction quoted from `src/theme.ts` and `src/play.ts`, checked on screen by the 29 Nov critique (8 of 12) |
 | 4.2 | 2 | Four actions with visual and audio feedback, sources, the missing licence file, "never heard" noted |
 | 4.3 | 1 | Two moments named and covers listed, but no clip or GIF exists and covers were not judged |
 | 5.1 | 2 | Renderer, no physics, turn-based reasoning, the solver's four jobs and determinism |
@@ -336,4 +338,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 1 | Pass lines come from the framework and the level tests, but nothing can be measured because `?playtest=1` is missing |
 | 6.4 | 2 | As-built status and date given, fourteen risks, each with a test |
 
-**Total:** 44 of 54 (81%). **Result:** pass. **Gaps to close:** 0.2, 0.3 (audience and hook check); 1.2 (cold playtest); 1.3 (a stronger star stake, which is a game change); 1.5 (a per-level solver-search-size measure); 2.1, 2.2 (measure time per level); 4.1, 4.3 (record a clip, check covers); 6.3 (wire `attachPlaytest`). Game changes: Retry that keeps the undo count, saved endless progress, a level select that shows stars, a hint and an in-play restart, tiles of at least 88 units, centring for `viewWidth`, a `gameplayStart` after undo, ad breaks on portal builds, a licence file for the sounds, and the playtest hook.
+**Total:** 45 of 54 (83%). **Result:** pass. **Gaps to close:** 0.2, 0.3 (audience and hook check); 1.2 (cold playtest); 1.3 (a stronger star stake, which is a game change); 1.5 (a per-level solver-search-size measure); 2.1, 2.2 (measure time per level); 4.3 (record a clip, check covers); 6.3 (wire `attachPlaytest`). Game changes: Retry that keeps the undo count, saved endless progress, a level select that shows stars, a hint and an in-play restart, tiles of at least 88 units, centring for `viewWidth`, a `gameplayStart` after undo, ad breaks on portal builds, a licence file for the sounds, and the playtest hook.
