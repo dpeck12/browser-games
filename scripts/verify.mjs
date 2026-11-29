@@ -43,7 +43,7 @@ function run(step) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     let out = "";
-    const p = spawn(step.cmd, step.args, { cwd: root, shell: process.platform === "win32", env: { ...process.env, FORCE_COLOR: "0", PWD: root, INIT_CWD: root } });
+    const p = spawn(step.cmd, step.args, { cwd: root, shell: process.platform === "win32", env: { ...process.env, FORCE_COLOR: "0", TEST_TIMEOUT_SCALE: process.env.TEST_TIMEOUT_SCALE ?? "3", PWD: root, INIT_CWD: root } });
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (out += d));
     p.on("close", (code) => resolve({ ...step, code, out, secs: (Date.now() - t0) / 1000 }));

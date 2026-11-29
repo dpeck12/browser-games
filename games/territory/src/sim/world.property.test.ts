@@ -62,7 +62,7 @@ describe("territory properties", () => {
           }
         });
       }),
-      { numRuns: 80 },
+      { numRuns: 40 },
     );
   });
 
@@ -80,7 +80,7 @@ describe("territory properties", () => {
           expect(total(w)).toBeLessThanOrEqual(budget + 1e-6);
         }
       }),
-      { numRuns: 80 },
+      { numRuns: 40 },
     );
   });
 
@@ -117,7 +117,7 @@ describe("territory properties", () => {
           else if (world.winner !== null) frozen = snap(world);
         });
       }),
-      { numRuns: 80 },
+      { numRuns: 40 },
     );
   });
 

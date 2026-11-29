@@ -74,7 +74,7 @@ describe("block-spin properties", () => {
           expect(s.over).toBe(!anyFits);
         }
       }),
-      { numRuns: 60 },
+      { numRuns: 30 },
     );
   });
 

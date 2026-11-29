@@ -9,7 +9,7 @@ export default defineConfig({
     isolate: false,
     // Level solvers and AI-vs-AI matches run thousands of physics steps;
     // they take a few seconds each, longer when test files run in parallel.
-    testTimeout: 60_000,
+    testTimeout: 60_000 * Number(process.env.TEST_TIMEOUT_SCALE ?? 1), // verify.mjs sets 3: the gate often runs while other sessions load the machine
     coverage: {
       provider: "v8",
       include: ["games/*/src/sim/**/*.ts", "packages/*/src/**/*.ts"],
