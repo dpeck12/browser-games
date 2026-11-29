@@ -70,3 +70,4 @@ export {
 } from "./meta";
 export { PauseMenu, type PauseChoice, type PauseMenuOptions } from "./pause-menu";
 export { PauseButton } from "./pause-button";
+export { artCircle, artId, artLine, artPoly, artRect, artTexture, circlePoints, hatchRect, inkCircle, inkColour, inkLine, inkPoly, inkRect, jitter, neonCircle, neonCore, neonGrid, neonLine, neonPoly, neonRect, roundRectPoints, scanlines, seedOf, washColour, wobblePoints, type InkOptions, type NeonOptions } from "./art-ink-neon";

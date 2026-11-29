@@ -13,7 +13,8 @@
     "./rng": "./src/rng.ts",
     "./storage": "./src/storage.ts",
     "./meta": "./src/meta.ts",
-    "./art-directions": "./src/art-directions.ts"
+    "./art-directions": "./src/art-directions.ts",
+    "./ink-math": "./src/ink-math.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0"

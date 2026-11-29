@@ -1,4 +1,6 @@
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
+import { drawInkNeonSurface } from "./art-ink-neon";
+import { drawArtSurface } from "./art-poster-paper";
 import { BUTTON_LABEL } from "./test-hook-types";
 import { darken, displayFamily, bodyFamily, lightColour, shadowInk, snapTo, themeCase, type GameTheme } from "./theme-helpers";
 
@@ -31,6 +33,7 @@ export function bodyStyle(theme: GameTheme, size: number, extra: TextStyleOption
 
 /** Draws a themed panel (surface fill, panel radius, optional outline) into `g`. */
 export function drawPanel(g: Graphics, theme: GameTheme, x: number, y: number, w: number, h: number): Graphics {
+  if (drawArtSurface(g, theme, x, y, w, h, theme.shape.panel, theme.colors.surface, "panel") || drawInkNeonSurface(g, theme, x, y, w, h, theme.shape.panel, theme.colors.surface, "panel")) return g;
   if (theme.art?.id === "pixel") {
     // Pixel direction: edges on the grid and a hard offset shadow.
     const px = snapTo(theme, x);

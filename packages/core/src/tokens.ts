@@ -5,6 +5,8 @@
  */
 import type { GameTheme } from "./theme-helpers";
 
+type ArtId = NonNullable<GameTheme["art"]>["id"];
+
 export type Mood = "calm" | "tense" | "playful" | "cosy" | "eerie" | "heroic" | "mechanical";
 
 export const MOODS: readonly Mood[] = ["calm", "tense", "playful", "cosy", "eerie", "heroic", "mechanical"];
@@ -55,9 +57,24 @@ const DEPTH: Record<Mood, DepthTokens> = {
   mechanical: { highlight: { height: 0.1, alpha: 0.1 }, glow: { rings: 0, reach: 0, alpha: 0 }, shadow: { kind: "hard", offset: 4, alpha: 0.35, layers: 1 }, vignette: 0.2, gradient: 0.1 },
 };
 
-/** Depth tokens for a theme's mood. */
+/**
+ * Depth per art direction (#253). A theme with an `art` field uses these instead of its mood's depth. Directions add
+ * their own entry when a game first uses them.
+ */
+const ART_DEPTH: Partial<Record<ArtId, DepthTokens>> = {
+  // Paper: flat layers, no glow or highlight, a soft shadow that is an offset (two copies), no vignette.
+  paper: { highlight: { height: 0, alpha: 0 }, glow: { rings: 0, reach: 0, alpha: 0 }, shadow: { kind: "soft", offset: 6, alpha: 0.2, layers: 2 }, vignette: 0, gradient: 0 },
+  // Neon: light comes from the line's own glow (two rings), nothing is shadowed, filled or lifted.
+  neon: { highlight: { height: 0, alpha: 0 }, glow: { rings: 2, reach: 12, alpha: 0.18 }, shadow: { kind: "none", offset: 0, alpha: 0, layers: 0 }, vignette: 0.3, gradient: 0 },
+  // Sketch: flat paper, no gloss and no cast shadow; depth is hatching, drawn by the ink helpers.
+  sketch: { highlight: { height: 0, alpha: 0 }, glow: { rings: 0, reach: 0, alpha: 0 }, shadow: { kind: "none", offset: 0, alpha: 0, layers: 0 }, vignette: 0, gradient: 0 },
+  // Poster: flat, one hard offset shadow, no gradient or vignette (tone comes from halftone dots).
+  poster: { highlight: { height: 0, alpha: 0 }, glow: { rings: 0, reach: 0, alpha: 0 }, shadow: { kind: "hard", offset: 8, alpha: 1, layers: 1 }, vignette: 0, gradient: 0 },
+};
+
+/** Depth tokens for a theme: its art direction's if it has one that defines depth, otherwise its mood's. */
 export function depthOf(theme: GameTheme): DepthTokens {
-  return DEPTH[moodOf(theme)];
+  return (theme.art ? ART_DEPTH[theme.art.id] : undefined) ?? DEPTH[moodOf(theme)];
 }
 
 /** Worst-case extra shapes one object costs under these tokens (used by the performance-budget test). */
