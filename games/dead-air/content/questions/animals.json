@@ -1,7 +1,7 @@
 {
   "cat": "animals",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://www.nhm.ac.uk/", "https://www.nationalgeographic.com/animals/"],
   "q": [
     [1, "Which big cat is called the king of the jungle?", "Lion", "Tiger", "Leopard", "Jaguar"],
@@ -12,7 +12,7 @@
     [1, "What do bees make?", "Honey", "Milk", "Silk", "Butter"],
     [1, "What is a group of lions called?", "A pride", "A pack", "A herd", "A flock"],
     [1, "Which animal is the tallest in the world?", "Giraffe", "Elephant", "Ostrich", "Camel"],
-    [1, "Which sea animal has eight arms?", "Octopus", "Squid", "Crab", "Lobster"],
+    [1, "Which sea animal has eight arms?", "Octopus", "Jellyfish", "Crab", "Lobster"],
     [1, "What do giant pandas mainly eat?", "Bamboo", "Fish", "Honey", "Berries"],
     [2, "Which is the only mammal capable of true flight?", "Bat", "Flying squirrel", "Colugo", "Sugar glider"],
     [2, "What is the fastest land animal?", "Cheetah", "Lion", "Pronghorn", "Greyhound"],

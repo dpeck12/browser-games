@@ -1,7 +1,7 @@
 {
   "cat": "space",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://science.nasa.gov/solar-system/", "https://www.usgs.gov/"],
   "q": [
     [1, "Which planet is closest to the Sun?", "Mercury", "Venus", "Mars", "Earth"],

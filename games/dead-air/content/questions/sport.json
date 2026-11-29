@@ -1,7 +1,7 @@
 {
   "cat": "sport",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://olympics.com/en/", "https://www.fifa.com/"],
   "q": [
     [1, "How many players does one football (soccer) team have on the pitch?", "11", "9", "10", "12"],

@@ -1,7 +1,7 @@
 {
   "cat": "film",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://www.oscars.org/", "https://www.bfi.org.uk/"],
   "q": [
     [1, "Which animated film follows a lion cub called Simba?", "The Lion King", "Bambi", "Madagascar", "Tarzan"],

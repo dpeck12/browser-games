@@ -1,7 +1,7 @@
 {
   "cat": "words",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://www.britannica.com/topic/language", "https://www.oed.com/"],
   "q": [
     [1, "Which word means the same as big?", "Large", "Tiny", "Narrow", "Short"],
@@ -29,7 +29,7 @@
     [3, "Hungarian belongs to which language family?", "Uralic", "Slavic", "Germanic", "Turkic"],
     [3, "What is the study of where words come from called?", "Etymology", "Entomology", "Syntax", "Phonetics"],
     [3, "Which of these words is a portmanteau of two words?", "Brunch", "Cupboard", "Football", "Sunrise"],
-    [3, "How many official national languages does Switzerland have?", "Four", "Two", "Three", "Five"],
+    [3, "How many national languages does Switzerland have?", "Four", "Two", "Three", "Five"],
     [3, "What does the German word schadenfreude describe?", "Joy at others' misfortune", "A fear of heights", "A love of home", "Sudden good luck"],
     [3, "Which letter is the most common in written English?", "E", "A", "T", "S"],
     [3, "What is a word that imitates a sound, like buzz?", "Onomatopoeia", "Alliteration", "Hyperbole", "Metaphor"],

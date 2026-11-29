@@ -1,7 +1,7 @@
 {
   "cat": "geography",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://www.cia.gov/the-world-factbook/", "https://www.un.org/geospatial/"],
   "q": [
     [1, "What is the capital city of France?", "Paris", "Lyon", "Marseille", "Nice"],

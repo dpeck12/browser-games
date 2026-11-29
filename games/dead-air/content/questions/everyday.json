@@ -1,7 +1,7 @@
 {
   "cat": "everyday",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://www.britannica.com/technology/", "https://www.uspto.gov/learning-and-resources/"],
   "q": [
     [1, "Which tool do you use to hit a nail into wood?", "Hammer", "Saw", "Screwdriver", "Spanner"],
@@ -14,9 +14,9 @@
     [1, "Which kitchen appliance keeps food cold?", "Fridge", "Oven", "Toaster", "Kettle"],
     [1, "How many minutes are there in an hour?", "60", "50", "100", "30"],
     [1, "Which tradesperson fixes leaking water pipes?", "Plumber", "Electrician", "Carpenter", "Painter"],
-    [2, "Who was awarded the first patent for a practical telephone?", "Alexander Graham Bell", "Thomas Edison", "Nikola Tesla", "Guglielmo Marconi"],
+    [2, "Who was granted the 1876 US patent for the telephone?", "Alexander Graham Bell", "Thomas Edison", "Nikola Tesla", "Guglielmo Marconi"],
     [2, "Who invented the World Wide Web?", "Tim Berners-Lee", "Bill Gates", "Steve Jobs", "Vint Cerf"],
-    [2, "Which invention helped Gutenberg spread books across Europe?", "Printing press", "Steam engine", "Telescope", "Compass"],
+    [2, "Which invention is Johannes Gutenberg famous for in Europe?", "Printing press", "Steam engine", "Telescope", "Compass"],
     [2, "What does GPS stand for?", "Global Positioning System", "General Position Signal", "Global Path Selector", "Ground Pilot System"],
     [2, "Which professional designs buildings?", "Architect", "Surveyor", "Bricklayer", "Estate agent"],
     [2, "Which drink does a barista make?", "Coffee", "Cocktails", "Smoothies", "Beer"],

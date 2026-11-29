@@ -1,7 +1,7 @@
 {
   "cat": "science",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://www.nist.gov/pml/owm/metric-si", "https://www.nhs.uk/conditions/"],
   "q": [
     [1, "Which gas do plants take in from the air to make food?", "Carbon dioxide", "Oxygen", "Nitrogen", "Helium"],

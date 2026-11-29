@@ -1,7 +1,7 @@
 {
   "cat": "art",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://www.tate.org.uk/art/art-terms", "https://www.britannica.com/topic/literature"],
   "q": [
     [1, "Who painted the Mona Lisa?", "Leonardo da Vinci", "Michelangelo", "Raphael", "Picasso"],
@@ -15,7 +15,7 @@
     [1, "Which Roald Dahl book is about a girl with magical powers who loves reading?", "Matilda", "The BFG", "The Twits", "The Witches"],
     [1, "Which colour do you get by mixing blue and yellow paint?", "Green", "Orange", "Purple", "Brown"],
     [2, "Who wrote the novel Pride and Prejudice?", "Jane Austen", "Charlotte Bronte", "George Eliot", "Emily Bronte"],
-    [2, "Who sculpted the statue of David in Florence?", "Michelangelo", "Donatello", "Bernini", "Rodin"],
+    [2, "Who sculpted the huge marble David now in Florence's Accademia?", "Michelangelo", "Donatello", "Bernini", "Rodin"],
     [2, "Which artist painted The Persistence of Memory, with its melting clocks?", "Salvador Dali", "Pablo Picasso", "Rene Magritte", "Joan Miro"],
     [2, "Who wrote the novel 1984?", "George Orwell", "Aldous Huxley", "Ray Bradbury", "H.G. Wells"],
     [2, "Who painted Girl with a Pearl Earring?", "Vermeer", "Rembrandt", "Van Eyck", "Frans Hals"],

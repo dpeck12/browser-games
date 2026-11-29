@@ -1,7 +1,7 @@
 {
   "cat": "music",
   "licence": "own-cc0",
-  "review": "ai-drafted-unreviewed",
+  "review": "ai-fact-checked-2026-11-29",
   "sources": ["https://www.britannica.com/art/music", "https://www.rockhall.com/"],
   "q": [
     [1, "How many strings does a standard guitar have?", "Six", "Four", "Five", "Eight"],
@@ -26,7 +26,7 @@
     [2, "In which English city did The Beatles form?", "Liverpool", "Manchester", "London", "Birmingham"],
     [3, "Which instrument has a concert version with 47 strings and seven pedals?", "Harp", "Harpsichord", "Zither", "Lute"],
     [3, "Which composer wrote The Rite of Spring, first performed in 1913?", "Stravinsky", "Debussy", "Ravel", "Rachmaninov"],
-    [3, "Which composer wrote the opera The Barber of Seville?", "Rossini", "Verdi", "Puccini", "Donizetti"],
+    [3, "Which composer wrote the best-known 1816 opera The Barber of Seville?", "Rossini", "Verdi", "Puccini", "Donizetti"],
     [3, "What does the Italian term pianissimo mean?", "Very softly", "Very loudly", "Very slowly", "Very fast"],
     [3, "Which 1967 Beatles album has a cover crowded with famous faces?", "Sgt. Pepper", "Abbey Road", "Revolver", "Let It Be"],
     [3, "Which jazz trumpeter recorded the 1959 album Kind of Blue?", "Miles Davis", "Louis Armstrong", "Dizzy Gillespie", "Chet Baker"],
