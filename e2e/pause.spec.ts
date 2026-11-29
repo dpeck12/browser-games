@@ -12,7 +12,7 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
  */
 const NO_PAUSE = new Set<string>();
 const wanted = process.env.GAMES;
-const games = discoverGames(wanted && wanted !== "all" ? wanted : undefined).filter((g) => !NO_PAUSE.has(g.folder));
+const games = discoverGames(wanted && wanted !== "all" ? wanted : undefined).filter((g) => !NO_PAUSE.has(g.folder) && !g.folder.startsWith("zz-")); // zz-* are scaffold test games
 const device = selectDevices().find((d) => d.id === "iphone-15-landscape") ?? selectDevices()[0]!;
 
 /** What a player taps to get from the title into a run. Games that open straight into play have none. */
@@ -82,6 +82,16 @@ for (const game of games) {
       // PAUSE_SHOTS=<dir> saves a screenshot of every game's pause menu (to look at them side by side).
       if (process.env.PAUSE_SHOTS) await page.screenshot({ path: `${process.env.PAUSE_SHOTS}/${game.folder}.png` });
       expect(await has(/^resume$/i), "Resume button").toBe(true);
+      // The menu sits in the middle of the canvas, also on a wide phone where the view is wider than 1280 design
+      // units. Measured as the midpoint of its two buttons (some games put them side by side).
+      {
+        const resume = (await find(/^resume$/i))!;
+        const home = (await find(/^home$/i)) ?? (await find(HOME))!;
+        const v = await page.evaluate(() => (window as unknown as Hook).__bg.view.canvas);
+        const mid = (resume.x + resume.width / 2 + home.x + home.width / 2) / 2;
+        const off = Math.abs(mid - (v.x + v.width / 2));
+        expect(off, `the pause buttons are ${off.toFixed(0)} px off the centre of the canvas`).toBeLessThan(v.width * 0.02);
+      }
       expect(await has(HOME), "a way home").toBe(true);
       expect(await has(/tap to resume/i), "no stale 'Tap to resume' text").toBe(false);
 
