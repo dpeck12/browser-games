@@ -1,4 +1,4 @@
-﻿import { Particles, type BurstOptions } from "@bg/core";
+﻿import { Particles, darken, drawToyDisc, lightColour, outlineColour, type BurstOptions } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
 import type { Body, CircleShape, PolygonShape } from "planck";
 import type { Run } from "./sim/run";
@@ -108,6 +108,15 @@ export class RunView {
     for (let i = 0; i < bands; i++) {
       g.rect(0, (this.height / bands) * i, this.width, this.height / bands + 1).fill(mix(COLORS.skyTop, COLORS.skyBottom, i / (bands - 1)));
     }
+    // Soft toy sky: fat pill clouds with a lip and a gloss bar, light on the sand sky and quieter than the truck.
+    for (let i = 0; i < 5; i++) {
+      const w = 190 + (i % 3) * 50;
+      const x = (this.width / 5) * i + 40 + (i % 2) * 60;
+      const y = this.height * (0.14 + 0.1 * ((i * 7) % 4) / 3);
+      g.roundRect(x, y + theme.shape.lip, w, 64, 32).fill(mix(COLORS.skyTop, COLORS.dirt, 0.12));
+      g.roundRect(x, y, w, 64, 32).fill(mix(COLORS.skyTop, lightColour(theme), 0.55));
+      g.roundRect(x + 22, y + 10, w * 0.4, 10, 5).fill({ color: lightColour(theme), alpha: 0.5 });
+    }
   }
 
   private drawFar(): void {
@@ -125,7 +134,9 @@ export class RunView {
       const wx = Math.floor(off / 260) * 260 + i * 260;
       const x = wx - off + ((wx * 37) % 90);
       const h = 40 + ((wx * 13) % 50);
-      g.poly([x - 70, base + 30, x - 20, base + 30 - h, x + 25, base + 30 - h * 0.7, x + 70, base + 30]).fill(COLORS.junk);
+      // Soft toy direction: the junk piles are fat blocks, a big one with a small one on top.
+      g.roundRect(x - 64, base + 30 - h * 0.6, 128, h * 0.6, 40).fill(COLORS.junk);
+      g.roundRect(x - 30, base + 30 - h, 60, h * 0.55, 24).fill(COLORS.junk);
     }
   }
 
@@ -149,9 +160,22 @@ export class RunView {
     g.moveTo(poly[2]!, poly[3]!);
     for (let i = 4; i < poly.length - 2; i += 2) g.lineTo(poly[i]!, poly[i + 1]!);
     g.stroke({ color: COLORS.ink, width: OUTLINE + 7, join: "round" });
+    // Soft toy ground: a darker lip under the crest and three faint strata bands, like layers of a toy cake.
+    for (const [dy, a] of [[34, 0.12], [76, 0.1], [118, 0.08]] as const) {
+      g.moveTo(poly[2]!, poly[3]! + dy);
+      for (let i = 4; i < poly.length - 2; i += 2) g.lineTo(poly[i]!, poly[i + 1]! + dy);
+      g.stroke({ color: COLORS.ink, width: 8, alpha: a, join: "round" });
+    }
+    g.moveTo(poly[2]!, poly[3]! + theme.shape.lip);
+    for (let i = 4; i < poly.length - 2; i += 2) g.lineTo(poly[i]!, poly[i + 1]! + theme.shape.lip);
+    g.stroke({ color: darken(COLORS.grass, 0.35), width: 9, join: "round" });
     g.moveTo(poly[2]!, poly[3]!);
     for (let i = 4; i < poly.length - 2; i += 2) g.lineTo(poly[i]!, poly[i + 1]!);
-    g.stroke({ color: COLORS.grass, width: 7, join: "round" });
+    g.stroke({ color: COLORS.grass, width: 9, join: "round" });
+    // Gloss along the crest: a thin light line on the top of the grass.
+    g.moveTo(poly[2]!, poly[3]! - 3);
+    for (let i = 4; i < poly.length - 2; i += 2) g.lineTo(poly[i]!, poly[i + 1]! - 3);
+    g.stroke({ color: lightColour(theme), width: 3, alpha: 0.35, join: "round" });
 
     // Distance markers every 50 m and the finish flag.
     for (let m = 50; m < run.course.length; m += 50) {
@@ -195,13 +219,13 @@ export class RunView {
       if (shape.getType() === "circle") {
         const c = shape as CircleShape;
         const p = car.chassis.getWorldPoint(c.getCenter());
-        g.circle(this.sx(p.x), this.sy(p.y), c.getRadius() * PPM).fill(COLORS.helmet).stroke({ color: COLORS.ink, width: OUTLINE * 0.6 });
+        drawToyDisc(g, theme, this.sx(p.x), this.sy(p.y), c.getRadius() * PPM, COLORS.helmet);
         const v = car.chassis.getWorldPoint({ x: c.getCenter().x + 0.12, y: c.getCenter().y });
         g.circle(this.sx(v.x), this.sy(v.y), 4).fill(COLORS.ink);
       } else {
         const pts = polygon(car.chassis, shape as PolygonShape).map((v, i) => (i % 2 ? this.sy(v) : this.sx(v)));
         const isBody = kind === "chassis" && (shape as PolygonShape).m_vertices[0]!.y > -0.3;
-        g.poly(pts, true).fill(isBody ? COLORS.body : COLORS.cabin).stroke({ color: COLORS.ink, width: OUTLINE, join: "round" });
+        toyPoly(g, pts, isBody ? COLORS.body : COLORS.cabin);
       }
     }
     for (const w of [car.rear, car.front]) this.drawWheel(g, w, car.wheelRadius);
@@ -212,7 +236,7 @@ export class RunView {
     const x = this.sx(p.x);
     const y = this.sy(p.y);
     const R = r * PPM;
-    g.circle(x, y, R).fill(COLORS.tyre).stroke({ color: COLORS.ink, width: 2 });
+    drawToyDisc(g, theme, x, y, R, COLORS.tyre);
     g.circle(x, y, R * 0.55).fill(COLORS.hub);
     const a = w.getAngle();
     for (let i = 0; i < 3; i++) {
@@ -221,6 +245,27 @@ export class RunView {
     }
     g.stroke({ color: COLORS.spoke, width: 4 });
   }
+}
+
+/**
+ * A toy part from a polygon in screen coordinates (Soft toy direction): a darker lip copy one lip-height lower, the fill,
+ * a gloss (the polygon pulled toward its centre and lifted, in the light colour at low alpha) and the thick outline.
+ */
+function toyPoly(g: Graphics, pts: number[], fill: string): void {
+  const lip = theme.shape.lip * 0.6;
+  const o = OUTLINE * 0.8;
+  g.poly(pts.map((v, i) => (i % 2 ? v + lip : v)), true).fill(darken(fill, 0.3));
+  g.poly(pts, true).fill(fill);
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < pts.length; i += 2) {
+    cx += pts[i]!;
+    cy += pts[i + 1]!;
+  }
+  cx /= pts.length / 2;
+  cy /= pts.length / 2;
+  g.poly(pts.map((v, i) => (i % 2 ? cy + (v - cy) * 0.45 - 4 : cx + (v - cx) * 0.6)), true).fill({ color: lightColour(theme), alpha: 0.3 });
+  g.poly(pts, true).stroke({ color: outlineColour(theme, fill), width: o, join: "round" });
 }
 
 function polygon(body: Body, shape: PolygonShape): number[] {

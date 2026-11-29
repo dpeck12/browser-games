@@ -1,4 +1,4 @@
-﻿import { FixedStep, MusicBed, MuteButton, PauseMenu, Scene, Shake, TeachOverlay, Button as ThemedButton, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type BurstOptions, type Game, type GameAudio, type TapTarget } from "@bg/core";
+﻿import { FixedStep, MusicBed, MuteButton, PauseMenu, Scene, Shake, TeachOverlay, Button as ThemedButton, bodyStyle, darken, displayFamily, displayStyle, drawPanel, lightColour, themeCase, type BurstOptions, type Game, type GameAudio, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { RunEvents } from "./events";
@@ -472,6 +472,8 @@ export class PlayScene extends Scene {
     const g = new Graphics();
     if (s.lip > 0) g.roundRect(x, y + s.lip, w, h, s.radius).fill(darken(fill, 0.3));
     g.roundRect(x, y, w, h, s.radius).fill(fill);
+    // Soft toy gloss: a short light bar near the top of the button.
+    g.roundRect(x + s.radius * 0.6, y + 8, w - s.radius * 1.2, Math.min(14, h * 0.14), 7).fill({ color: lightColour(theme), alpha: 0.3 });
     if (s.outline > 0) g.roundRect(x, y, w, h, s.radius).stroke({ color: theme.colors.ink, width: s.outline });
     const t = new Text({ text: themeCase(theme, label), style: displayStyle(theme, 28, { fill: ink }) });
     t.anchor.set(0.5);

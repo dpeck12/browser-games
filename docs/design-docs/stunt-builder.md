@@ -184,6 +184,8 @@ Design brief (`scripts/design/briefs.mjs`): setting workshop, mood playful, mode
 
 What is **not** done: the portfolio check in [feel-profiles.md](../feel-profiles.md) found the three share the "playful" mood (Fredoka) and that Topple Crew and Scrapyard Climb sit at tempos within 12 bpm of four other games. Moving Topple Crew to the calm mood and Scrapyard Climb to the mechanical mood is proposed in the comment on #253 and is not applied, because it restyles live games. Nobody has played the three side by side; the test is a 10-minute session on each and the question "which one was it?" asked of 5 people with the title hidden.
 
+**Art direction: Soft toy (#270, restyled 29 Nov 2026, [art-directions.md](../art-directions.md)).** The brief gains `art: "toy"`: `src/theme.ts` keeps Fredoka 700 and Nunito 600 (31 KB) and takes the Soft toy shape language: radius 28, panel 32, outline 5, lip 8, object rounding 0.4, lit lighting. Colours are unchanged (sand `#ffd5b4`, blue `#0465af`, brown `#873d02`). `src/render.ts` now draws the truck as toy parts (`toyPoly`: a darker lip one step lower, the fill, a gloss shape and a thick outline), the tyres with `drawToyDisc`, pill clouds with a lip in the sky, junk piles as fat blocks, and the ground with a darker lip under the crest, a gloss line and three faint strata bands. The garage buttons in `src/play.ts` gain a gloss bar. The camera, car size, sim, 88-unit tap targets and first-minute flow are untouched. Critique 29 Nov (self-scored): hierarchy 2, depth 2, cohesion 2, thumbnail 2, total 8 of 12. The truck is still small on screen; that is a camera question, not part of this ticket.
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |
