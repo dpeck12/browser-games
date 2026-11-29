@@ -1,20 +1,20 @@
 # Cinderdeck design doc
 
-- **Folder:** `games/cinderdeck` (does not exist yet; no game code is written until #249 is Done and this doc passes the checker)
-- **Doc type:** intent (written before building, 2026-11-28)
-- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit 18d3829, with the shared meta system (#249) in the working tree and not yet committed. Rechecked 2026-11-29: #249 is committed (87900ca) and `meta.ts` is unchanged, so section 2 stands.
+- **Folder:** `games/cinderdeck`
+- **Doc type:** as-built (written as intent on 2026-11-28, updated from the code on 2026-11-29 when the first build was made)
+- **Last checked against the code:** 2026-11-29, the commit that adds `games/cinderdeck` (parent be73061; the shared meta system from #249 is committed in 87900ca) Rechecked 2026-11-29: #249 is committed (87900ca) and `meta.ts` is unchanged, so section 2 stands.
 - **Owner:** Dan Peck
-- **Related:** ticket #242 (parent #240). Replaces Sprout Empire; retiring it is #246 and waits for a playable Cinderdeck build. Status log `docs/games/cinderdeck.md` will be created with the first code commit. Sister doc: [hearthwick.md](hearthwick.md) (#241), which this doc keeps apart on feel.
+- **Related:** ticket #242 (parent #240). Replaces Sprout Empire; retiring it is #246 and waits for a playable Cinderdeck build. Status log [docs/games/cinderdeck.md](../games/cinderdeck.md). Sister doc: [hearthwick.md](hearthwick.md) (#241), which this doc keeps apart on feel.
 
 > Rules: [design-doc-criteria.md](../design-doc-criteria.md). Numbers over adjectives. Every figure from the code names its file. "Not known yet" is a valid answer if it names the test that would settle it.
 
-"Cinderdeck" is a working title and has not been checked on itch.io search. No real player has played this game and no code exists. Every number below is a **starting value** set before building, to be tuned by the sim until the pass lines in 6.3 are met, unless it names a source file.
+"Cinderdeck" is a working title and has not been checked on itch.io search. No real person has played this game. Every balance number below was set by the bots in `src/sim/balance.test.ts` until the pass lines in 6.3 were met (the starting values from the intent doc moved: the changes are listed in 6.4), and every number that names a source file was read from it on 2026-11-29.
 
 Three inputs are not final, and this doc says where each is assumed:
 
-1. **Shared meta system (#249).** Method names (`recordPlay`, `daily`, `submitDaily`, `claimReward`, `unlock`, `bump`, `setMax`, `share`, `streak`) are read from `packages/core/src/meta.ts` as it stands uncommitted on 2026-11-28. If #249 renames anything, section 2 is updated before code starts.
+1. **Shared meta system (#249).** Done: the game calls `daily`, `submitDaily`, `claimReward`, `unlock`, `bump`, `setMax`, `share`, `streak` and `recordResult` from `packages/core/src/meta.ts` (committed in 87900ca), in `src/meta.ts`.
 2. **`docs/portfolio-matrix.md`** did not exist when this doc was written; it does now (#255) and lists this game as the card roguelite slot.
-3. **Feel profile, shell variants and art direction (#248, #252, #253) are queued.** 3.2 and 4.1 state what this game wants; each is confirmed or changed when its ticket lands.
+3. **Feel profile, shell variants and art direction (#248, #252, #253).** The game uses the classic shell with the shared Pixi scene (no DOM or text shell) and a theme generated from its brief; the art direction in `packages/core/src/art-directions.ts` (poster) has not been applied to the drawing.
 
 ## 0. Concept
 
@@ -44,52 +44,52 @@ A turn is 10 to 25 s; a fight is 3 to 5 turns. At the end of a fight the first r
 
 ### 1.2 Why one loop is fun on its own
 
-Intent: with the enemy's attack visible, each turn is a small puzzle of 5 cards and 3 energy ("kill it before it hits, or block it, or take it and kill sooner"). The loop needs no unlocks: the 10-card starter deck must make a fight with real choices (at least 2 distinct playable lines in a typical hand). Evidence so far: none, since no code exists. Plan: write `src/sim/battle.ts` as pure logic (no Pixi) and settle it with bots before any art is made (pass lines in 6.3):
+Intent: with the enemy's attack visible, each turn is a small puzzle of 5 cards and 3 energy ("kill it before it hits, or block it, or take it and kill sooner"). The loop needs no unlocks: the 10-card starter deck must make a fight with real choices (at least 2 distinct playable lines in a typical hand). The fight is pure logic in `src/sim/battle.ts` (no Pixi), settled with bots before any art was made. Results, 500 seeded runs at Heat 0 (`src/sim/balance.test.ts`, run 2026-11-29):
 
-- A random-legal-card bot should reach fight 3 or later in the median run and win at most 3% of 500 seeded runs. If it wins more, the game has no skill.
-- A greedy bot (plays the highest damage when it can kill, otherwise the highest block when the shown attack would hurt) should win 20 to 40% of 500 seeded runs on the starter deck at Heat 0.
-- The greedy bot should beat the random bot by at least 15 fights reached per 10 runs. If not, the choices do not matter and the card numbers change.
+- The random-legal-card bot wins 0% and reaches fight 5 in the median run (pass lines: at most 3%, fight 3 or later).
+- The greedy bot (plays the card with the best score per energy: kills first, then block when the shown attack would hurt, then damage and burn) wins 24% on Cinder, 28% on Ward and 29% on Spark (pass line: 20 to 40%).
+- The greedy bot reaches 9.7 to 10.6 fights on average against 5.3 for the random bot, a gap of 4.3 or more fights (pass line: 1.5).
 
-Bots cannot say whether it feels good. That is settled by 2 minutes of self-play by the owner, then 5 cold playtests (6.3).
+Bots cannot say whether it feels good. That is settled by 2 minutes of self-play by the owner, then 5 cold playtests (6.3); neither has happened yet.
 
 ### 1.3 Choices and risk versus reward
 
 - **Which cards to play, and in what order.** Energy is 3, so a 5-card hand rarely plays all of it. Playing Kindle (applies Burn) first makes later hits worth more; playing Guard first wastes it on a turn where the enemy is not attacking.
 - **Block now or damage now.** Block is lost at the start of your next turn (it does not carry over), so blocking an enemy that is not attacking is wasted. Killing an enemy first removes its attack entirely, so the trade is: spend energy on damage to cut incoming damage, or on block to keep HP.
 - **Which card to take after a fight.** Three random cards from the owned pool are offered, with Skip (heal 6 HP instead). A bigger deck draws the good cards less often, so skipping is a real option. This is the roguelite choice: cards that make a short-term fight easier against cards that make the whole run work.
-- **Rest or upgrade.** At the 2 rest points the player heals 30% of max HP, or upgrades one card (numbers +30%, rounded up).
-- **Best known strategy (a prediction, untested):** keep the deck near 12 to 14 cards, take cards that add damage and a source of block together, skip cards that do neither, and heal at the second rest. It is not the only strategy because Burn and thorn builds trade slower kills for less damage taken, and a 0-cost draw deck wins by playing more cards per turn. Test: compare the greedy bot on the three starter decks over 500 seeds each; if one deck's win rate is more than 15 points above the others, rebalance its cards.
+- **Rest or upgrade.** At the 2 rest points the player heals 30% of max HP, or upgrades one card (damage, block, burn, thorns and heal +30%, rounded up; draw and energy are not changed, so those cards cannot be upgraded, `upgraded` in `src/sim/cards.ts`).
+- **Best known strategy (a prediction, untested):** keep the deck near 12 to 14 cards, take cards that add damage and a source of block together, skip cards that do neither, and heal at the second rest. It is not the only strategy because Burn and thorn builds trade slower kills for less damage taken, and a 0-cost draw deck wins by playing more cards per turn. Test: compare the greedy bot on the three starter decks over 500 seeds each; if one deck's win rate is more than 15 points above the others, rebalance its cards. Result: 24%, 28% and 29%, a spread of 5 points. The first build had Cinder at 1% and Ward at 75%; Cinder's starter deck and burn numbers were changed until the three met (see 6.4).
 
 ### 1.4 Controls and game feel
 
 | Parameter | Value | Source file |
 |---|---|---|
 | Hand, energy, deck | Draw 5 per turn, 3 energy, hand cap 8 (extra draws are discarded), reshuffle the discard when the draw pile is empty | `src/sim/battle.ts` (to be written) |
-| Select and play | Tap a card to raise it; tap a target to play, or tap the raised card again if it has none. Tapping elsewhere lowers it. A card can also be dragged up onto a target | `src/play.ts` (to be written) |
-| Hit areas | Card hit box 12 units larger than the art on each side; enemy hit box 88 units or more | `src/layout.ts` |
-| Input to response | Raise starts on the same frame as the tap | to be measured with the `?playtest=1` frame log |
-| Animation times | Raise 0.12 s, card fly 0.25 s, number rise 0.6 s, enemy action 0.5 s, turn banner 0.4 s | `src/play.ts` |
-| Fast-forward | Tapping during the enemy turn runs it at 3x. A "fast" toggle in settings makes all animations 2x | `src/play.ts` |
+| Select and play | Tap a card to raise it (it grows to 1.3x and shows its rules text); tap an enemy to play it there, or tap the raised card again (it plays on the only enemy, or has no target). With several enemies a card that needs a target waits for the tap on one. Tapping elsewhere lowers it. Dragging a card is cut | `src/play.ts` |
+| Hit areas | Card hit box 6 units larger than the card on each side; enemy hit box 220 x 300 units (`enemyRect`) | `src/play.ts` |
+| Input to response | Raise starts on the same frame as the tap | to be measured with the `?playtest=1` frame log (not wired into this game yet) |
+| Animation times | Card ease about 14 per second (`CardView.step`), card fly 0.25 s, number rise 0.6 s, enemy action 0.5 s, enemy lunge 0.3 s, boss banner 1.6 s | `src/play.ts`, `src/card-view.ts` |
+| Fast-forward | Tapping during the enemy turn runs it at 3x. A "Fast" toggle on the title makes the enemy turn 2x | `src/play.ts` |
 | Undo | None for a played card; lowering a raised card is free | design choice |
-| Hit-stop and shake | Hit: 40 ms hit-stop. Damage taken: `Shake` 0.25 s at 5 units. Block break: 0.15 s at 3 units. Kill: 0.2 s at 4 units | `packages/core/src/juice.ts` |
-| Keyboard | 1 to 5 raise a card, Left and Right cycle targets, Enter plays, E ends the turn, Escape lowers or pauses | `src/play.ts` |
+| Shake | `Shake(10, 0, 2.5)` from `packages/core/src/juice.ts`; trauma added: damage taken 0.5, kill 0.4, block break 0.3, a hit on an enemy 0.1. Hit-stop is cut (the game is turn-based) | `src/play.ts` |
+| Keyboard | 1 to 8 raise a card, Left and Right cycle targets, Enter plays, E ends the turn, Escape lowers or pauses, P pauses, M mutes | `src/play.ts` |
 | Turn logic | Turn-based: the sim advances by actions, not by time. Animation speed never changes an outcome | `src/sim/battle.ts` |
 
 ### 1.5 Challenge and variety
 
 | Stage | What changes | Where defined |
 |---|---|---|
-| Fights 1 to 3 (Cellar) | 1 to 2 enemies of 14 to 24 HP, intents of 5 to 8 damage; fight 1 is scripted (fixed hand, one enemy of 14 HP) | `src/data/enemies.ts` (to be written) |
-| Fight 4 | First elite: 40 HP with a 3-step pattern (attack 8, block 8 and gain strength, attack 12) | `src/data/enemies.ts` |
-| Rest after fight 4 | Heal 30% or upgrade a card | `src/data/zones.ts` |
-| Fights 5 to 7 (Foundry) | Groups of 2 to 3; first Burn and multi-hit enemies | `src/data/enemies.ts` |
-| Fight 8 | Second elite: 55 HP, shields its allies | `src/data/enemies.ts` |
-| Rest after fight 8 | As above | `src/data/zones.ts` |
-| Fights 9 to 11 (Belfry) | Groups of 3; enemies that add junk cards (Ash, cost 1, does nothing) to your discard | `src/data/enemies.ts` |
-| Fight 12 | The Ashen Warden: 90 HP, two phases (a 3-step pattern, then at 45 HP a faster 2-step pattern) | `src/data/enemies.ts` |
-| Heat 1 to 5 (after the first win) | One modifier per level, stacking: +10% enemy HP; elites +1 intent; start HP 54; no heal on Skip; boss gains a third phase | `src/data/heat.ts` |
+| Fights 1 to 3 (Cellar) | 1 to 2 enemies of 14 to 26 HP, intents of 4 to 9 damage; fight 1 is scripted (a fixed opening hand of the Strikes and Guards in the deck, one Cellar Rat of 14 HP that attacks for 5) | `src/sim/enemies.ts` |
+| Fight 4 | First elite, the Slag Brute: 46 HP with a 3-step pattern (attack 10, gain 2 strength and 8 block, attack 13) | `src/sim/enemies.ts` |
+| Rest after fight 4 | Heal 30% or upgrade a card | `REST_AFTER` in `src/sim/enemies.ts` |
+| Fights 5 to 7 (Foundry) | Groups of 2 to 3; first multi-hit and strength enemies | `src/sim/enemies.ts` |
+| Fight 8 | Second elite, the Clockwork Knight: 56 HP, shields all enemies, with one Foundry enemy beside it | `src/sim/enemies.ts` |
+| Rest after fight 8 | As above | `REST_AFTER` in `src/sim/enemies.ts` |
+| Fights 9 to 11 (Belfry) | Groups of 2 to 3; enemies that add junk cards (Ash, cost 1, does nothing, exhausts when played) to your discard | `src/sim/enemies.ts` |
+| Fight 12 | The Ashen Warden: 90 HP, two phases (a 3-step pattern, then at 45 HP a faster 2-step pattern) | `src/sim/enemies.ts` |
+| Heat 1 to 5 (Heat 1 opens with the first win, each higher one with a win at the highest open Heat) | One modifier per level, stacking: +10% enemy HP; elites take one more action; start HP 54; no heal on Skip; boss gains a third phase at 18 HP | `heatRules` in `src/sim/enemies.ts` |
 
-Every enemy has a fixed pattern (a cycle of 2 or 3 intents), so tapping an enemy shows its whole pattern and it can be learned. What stops one strategy always working: the three zones add multi-hit enemies (which beat pure block), junk-adding enemies (a dead Ash card is a bigger share of a thin deck, so they hurt small decks more and stop "skip every reward" winning), and Heat changes the numbers. Each fight is checked by the sim: a fight is accepted only if the greedy bot's win rate on it, from a fresh deck of the right size, falls inside a band set per zone (6.3).
+Every enemy has a fixed pattern (a cycle of 2 or 3 intents), so tapping an enemy shows its whole pattern and it can be learned. What stops one strategy always working: the three zones add multi-hit enemies (which beat pure block), junk-adding enemies (a dead Ash card is a bigger share of a thin deck, so they hurt small decks more and stop "skip every reward" winning), and Heat changes the numbers. Each zone is checked by the sim: the greedy bot's clear rate over the fights of the zone must fall inside a band set per zone (6.3, `src/sim/balance.test.ts`).
 
 ## 2. Progression, retention and economy
 
@@ -99,14 +99,14 @@ Every enemy has a fixed pattern (a cycle of 2 or 3 intents), so tapping an enemy
 |---|---|---|
 | Minute 1 | Fight 1, scripted: the Cinder starter deck, 3 energy, one enemy with a visible intent, a teach hand showing the two taps | The first tap on Play |
 | Minute 5 | Fights 2 to 4: the first card reward (3 cards or Skip), the first elite, the first rest | Winning fight 1; the run continues without menus |
-| Minute 15 | The end of the first run (a loss around fight 7 to 8, or a win): Ash earned, the first vault unlock, the Ward deck, and today's daily run | Ash from the run (2.4); finishing any run unlocks Ward and the daily |
+| Minute 15 | The end of the first run (a loss around fight 7 to 8, or a win): Ash earned, the first vault unlock, the Ward deck, and today's daily run (open from the first minute) | Ash from the run (2.4); finishing any run unlocks Ward |
 
 The Spark deck unlocks on reaching zone 3 (fight 9). Heat 1 unlocks on the first win.
 
 ### 2.2 Playtime and replay
 
 - **First session:** 1 to 2 runs, 10 to 25 minutes. An estimate, not measured.
-- **Time to see everything:** 24 locked cards cost 810 Ash in total (2.4) at about 30 to 45 Ash per run, so about 22 runs, or about 4 hours, plus 5 Heat levels at one win each, plus 3 decks. Estimate; the test is the `?playtest=1` log and the 30-day sim in 6.4.
+- **Time to see everything:** 23 locked cards cost 765 Ash in total (2.4, `vaultTotal` in `src/sim/cards.ts`) at about 25 to 35 Ash per run (the greedy bot earns 24 to 33), so about 25 runs, or about 4 hours, plus 5 Heat levels at one win each, plus 3 decks. Estimate; the test is the `?playtest=1` log and the 30-day sim in 6.4.
 - **Replay drivers:** the daily seed run (the same fights, rewards and draws for everyone that day), 3 starter decks with different play (burn, block and thorns, cheap draw), 24 locked cards, Heat 1 to 5, and achievements.
 - **What changes between runs:** the enemy order within a zone, the reward cards offered, and the draw order are all drawn from a run seed. A normal run has a random seed. The daily uses `dailySeed("cinderdeck", day)` from `meta.daily().seed` and the Cinder deck, so scores compare.
 
@@ -120,7 +120,7 @@ The Spark deck unlocks on reaching zone 3 (fight 9). Heat 1 unlocks on the first
 | Rest (heal or upgrade) | After fights 4 and 8 | About every 5 minutes |
 | Ash (3 per fight won, 6 per elite, 15 for the boss, +20 for a win) | End of a run, shown as a count-up | Every run, 9 to 15 minutes |
 | Vault unlock (a new card in the owned pool) | Ash total reaches the next cost | About every 1 to 3 runs early, 2 to 4 runs later |
-| Daily reward (Meta defaults: 10 + 2 per streak day, cap 50, paid out as Ash) | First `claimReward()` of the local day | Daily |
+| Daily reward (Meta defaults: 10 + 2 per streak day, cap 50, paid out as Ash) | `claimReward()` the first time the game opens each local day; shown as a line on the title | Daily |
 | Streak, with a grace day every 7 streak days (max 2 held) | `recordPlay()` on a new local day | Daily |
 | Achievement | A counter reaches its target | See 2.4 |
 | First win, Heat 1 | Beating the Warden | Once, at about 15 minutes of play on a good run |
@@ -130,21 +130,21 @@ Short hits (cards, kills) are balanced by a run-length goal (the Warden) and a l
 ### 2.4 Monetisation
 
 - **No purchases.** No shop, no real-money currency, and nothing about a card can be bought.
-- **Ash** is the only currency. It comes from runs and from the daily reward. It unlocks cards in a **fixed order** shown in the vault with a progress bar, so there is no random unlock to chase: the next card costs 20 for each of the first 6, 30 for the next 8 and 45 for the last 10 (total 810). The Ash balance is tracked by the game as a stat (`ashEarned`), and each unlock calls `meta.unlock(cardId)` when the balance passes the next cost; the stat `ashSpent` records what unlocks cost, because `Meta` has no spend method (the same gap as in [hearthwick.md](hearthwick.md) 6.4).
-- **Ads, if the portal runs them:** through `RunBreaks`, never by a direct portal call. None before the first run ends, and none in the first 5 minutes. After that, one break on the end-of-run screen at most once per 2 runs. One optional rewarded ad on the death screen revives the player once per run at 20% of max HP. Never during a fight. If an ad fails to load, nothing is shown and the player continues to the end-of-run screen.
+- **Ash** is the only currency. It comes from runs and from the daily reward. It unlocks cards in a **fixed order** shown in the vault with a progress bar, so there is no random unlock to chase: the next card costs 20 for each of the first 6, 30 for the next 8 and 45 for the last 9 (23 cards, total 765, `vaultCost` in `src/sim/cards.ts`). The Ash balance is tracked by the game as a stat (`ashEarned`), and each unlock calls `meta.unlock(cardId)` when the balance passes the next cost; the stat `ashSpent` records what unlocks cost, because `Meta` has no spend method (the same gap as in [hearthwick.md](hearthwick.md) 6.4).
+- **Ads, if the portal runs them:** through `RunBreaks`, never by a direct portal call. None before the first run ends, and none in the first 5 minutes. After that, one break on the end-of-run screen at most once per 2 runs. One optional rewarded ad on the "You fell" screen (shown before the run is recorded) revives the player once per run at 20% of max HP, and is free on builds with no ads. Never during a fight. If an ad fails to load, the screen says "No ad available" and the player can end the run.
 - **Dark patterns avoided:** no timers, no energy, no fake scarcity, no expiry on Ash or unlocked cards, no loss for missing a day beyond the streak (the shared meta rule), and a grace day covers one missed day when held.
-- **Achievements (12, `src/meta.ts` to be written):** `runs` 1, 10 and 25; `wins` 1 and 5; `fights` 50 and 200; `dailies` 7; `bossKills` 3; `cardsOneTurn` 8 (set with `setMax`); `elites` 10; `noDamageFights` 5.
+- **Achievements (12, `src/meta.ts`):** `runs` 1, 10 and 25; `wins` 1 and 5; `fights` 50 and 200; `dailies` 7; `bossKills` 3; `cardsOneTurn` 8 (set with `setMax`); `elites` 10; `noDamageFights` 5.
 
 ## 3. Onboarding and UX/UI
 
 ### 3.1 Time to fun
 
 - Load to first input: 3 s or less on a mid phone (5 s budget). First card played: 10 s or less after load. First reward (the first enemy takes damage): 12 s or less. The game starts in fight 1 with no menu.
-- **What teaches the game (no wall of text):** fight 1 is the tutorial and has a fixed hand of 3 Strikes and 2 Guards against one enemy that attacks for 5. The `TeachOverlay` hand from `packages/core/src/teach.ts` shows tap a card, then tap the enemy; then it points at End Turn. The second fight shows the enemy's intent and the first Guard; the first reward screen shows one line ("Pick 1. Skip heals 6."). Each hint is one gesture and one 31-unit line, shown once, and saved.
+- **What teaches the game (no wall of text):** fight 1 is the tutorial and has a fixed opening hand of the Strikes and Guards in the deck (Cinder has 2 Strikes and 3 Guards in 10 cards, Ward and Spark 3 and 3) against one enemy that attacks for 5. The `TeachOverlay` hand from `packages/core/src/teach.ts` (key `first-fight`) shows tap a card, then tap the enemy, then End Turn. The first reward screen shows one line ("Pick 1. Skip heals 6."). Each hint is one gesture and one 31-unit line, shown once, and saved.
 
 ### 3.2 Screens and hierarchy
 
-Screen list: title (Play or Continue run, Daily, Deck vault, Heat, streak line, mute), fight, card reward, rest, pause (Resume, Abandon run, Home), end of run (win and loss), vault (cards and Ash progress), settings (reduced motion, fast animations, mute). The shell is text-first; if the DOM or text shell from #252 is not ready, the game uses the shared Pixi scene.
+Screen list: title (Play or Continue, Daily, Deck, Heat, Vault, Fast, Calm, streak line, mute), fight, card reward, rest, upgrade picker, "You fell" (revive or end the run), pause (Resume and Home; Home abandons the run and keeps the Ash for the fights won), end of run (win and loss), vault (cards and Ash progress) with a second page for the 12 achievements. Settings are the Fast and Calm toggles on the title and the mute button. The game uses the shared Pixi scene (the DOM and text shell from #252 is not used).
 
 ```
 Fight screen (1280 x 720)
@@ -185,7 +185,7 @@ What the player must read, in priority order: (1) enemy intents, (2) the hand an
 | Text size | Nothing the player must read below 31 design units; full card text at 1.6x on raise | No user text scale |
 | Controls | Tap, drag and keyboard all work; no timed input, no hold, no precision drag | No remapping |
 | Audio cues | Every sound has a visual twin (hits flash, block is a shield number, a kill is a number). Fully playable muted | No captions needed (no speech) |
-| Motion | Shake is 3 to 5 units for 0.15 to 0.25 s; a setting turns shake, hit-stop and card flight to instant | The reduced-motion setting is not read from the system setting at launch; its design beyond those three is not done |
+| Motion | The "Calm" toggle on the title turns shake, the red flash, particles and the enemy lunge off and makes card flight instant (`settings.calm` in `src/play.ts`) | Calm is not read from the system reduced-motion setting at launch |
 
 ### 3.4 Input and devices
 
@@ -201,7 +201,7 @@ What the player must read, in priority order: (1) enemy intents, (2) the hand an
 
 Design brief ([design-system.md](../design-system.md) five choices, proposed, confirmed by #253): **setting** the Ashen Tower, a burnt-out clockwork tower lit by embers; **mood** tense (mood-assigned display font Barlow Condensed); **mode** dark; **energy** medium to high; **shape language** angular cut-metal cards with hard corners and a sharp outline. The tie between look and mechanic: the room's light is the player's remaining HP, so the background warms and brightens near full HP and goes dim and cold at low HP, which carries the risk without a number.
 
-Palette proposal: ash background `#16130f`, ember text `#efe6da`, enemy-intent red `#e5533d`, player teal `#39b5a8`. These are proposals; the final set comes from the design-system generator and must pass `scripts/design/check-portfolio.mjs`, including "no two of the games look alike" against Hearthwick (light, cosy) and the existing dark games.
+Palette, generated from the brief (`fire`, `tense`, `dark`, `medium`, `actionShift: 120` in `scripts/design/briefs.mjs`; without the shift Cinderdeck's primary matched Pebble Colony's): ash background `#1e0401`, text `#fceeeb`, primary `#e196f3`, danger red `#ff645f`, accent `#c3e151`, in `src/theme.ts`. It passes `scripts/design/check-portfolio.mjs`, including "no two of the games look alike" against the existing dark games and Hearthwick.
 
 Feel profile (for #248): tense, untimed (turn-based, pressure from telegraphed attacks), session-based (a run), dark; music about 90 bpm, low strings and a muted drum; sound character metal, wood and flame. Pairs with Hearthwick (calm, light) so the two new games sit at opposite ends.
 
@@ -217,15 +217,15 @@ Feel profile (for #248): tense, untimed (turn-based, pressure from telegraphed a
 | Block broken | Shield shatter, shake 3 units | Glass crack |
 | Kill | Enemy collapses to embers 0.3 s, shake 4 units | Low chime |
 | Card reward chosen | The card drops into the deck pile | Soft thud |
-| Win the run | The tower's windows light one by one over 2 s | Rising chord |
+| Win the run | The row of twelve tower windows at the top fills one per fight won, so all twelve are lit at the end (no separate 2 s sequence) | Rising chord |
 | Loss | Room dims 30%, no shake | One low note |
 
-Audio sources and licences: effects are generated in code through `packages/core/src/audio.ts` (`SOUNDS`, `varyPitch`), so there is no sample licence to track. Music uses the shared music system (`music.ts`, `music-presets.ts`) with a tense preset; any recorded track picked by ear needs a line in the asset licence manifest and a person chooses it, so it goes on the board as `needs-human`. Loudness: effects at 70% of music level off, music at 35% (starting values, set by ear). Silent on purpose: the card reward screen has no music sting, so the choice is not rushed.
+Audio sources and licences: effects are generated in code through `packages/core/src/audio.ts` (`SoundSpec` in `src/sfx.ts`), so there is no sample licence to track. Music uses the shared music system (`MusicPlayer`) with a tense config in `src/music.ts` (D phrygian, 90 bpm, volume 0.17); energy rises as HP falls. Any recorded track picked by ear needs a line in the asset licence manifest and a person chooses it, so it goes on the board as `needs-human`. Nobody has listened to the music or the sounds yet. Silent on purpose: the card reward screen has no music sting, so the choice is not rushed.
 
 ### 4.3 Shareable moments
 
 - A one-turn kill chain: 4 or more cards played in a turn, ending in a kill (about 3 s).
-- The Warden falling and the tower windows lighting one by one (about 4 s), the trailer ending.
+- The Warden falling with all twelve tower windows lit (about 4 s), the trailer ending.
 - The end-of-run summary card, with the final deck as a strip of cards.
 - The daily result text from `meta.share({ title: "Cinderdeck Daily", score, extra: ["Fights 9 of 12", "Deck: 13 cards"] })`: plain text, no tracking link.
 - Cover and preview video go in `release/itch-covers/` and `release/itch-gif-covers/` per the project notes.
@@ -234,7 +234,7 @@ Audio sources and licences: effects are generated in code through `packages/core
 
 ### 5.1 Engine and architecture
 
-- **Renderer:** Pixi through `packages/core` (`game.ts`, `scene.ts`, `loop.ts`, `hud.ts`, `theme.ts`), because the shared overlays (`teach.ts`, `end-panel.ts`, `mute-button.ts`) draw in Pixi. No physics. Movement is tweened (`juice.ts` `Tween`, `ease`). Cards are drawn once as vector shapes into cached textures with Pixi text for the numbers, so there are no image assets to load. If #252's DOM or text shell lands first and suits cards, the render layer is swapped without touching `src/sim/`.
+- **Renderer:** Pixi through `packages/core` (`game.ts`, `scene.ts`, `loop.ts`, `hud.ts`, `theme.ts`), because the shared overlays (`teach.ts`, `end-panel.ts`, `mute-button.ts`) draw in Pixi. No physics. Movement is tweened (`juice.ts` `Tween`, `ease`). Cards are vector shapes drawn with Pixi `Graphics` and text (`CardView` in `src/card-view.ts`), redrawn only when the card changes, so there are no image assets to load. If #252's DOM or text shell lands first and suits cards, the render layer is swapped without touching `src/sim/`.
 - **Core parts used:** `Rng` and `hashSeed` (`rng.ts`), `SafeStorage` (`storage.ts`), `Meta` (`meta.ts`, #249), `TeachOverlay` (`teach.ts`), `EndPanel` (`end-panel.ts`), `Analytics` (`analytics.ts`), `simulate` (`sim-harness.ts`), audio and music modules, `Shake` and `HitStop` (`juice.ts`).
 - **Separation:** `src/sim/battle.ts` is pure logic with no Pixi and no DOM. It takes a run state and an action (play card, end turn, pick reward) and returns events (draw, play, damage, block, status, kill, intent). `src/play.ts` plays the events as animation. A run state is plain data, so it can be saved and replayed.
 - **Determinism:** one `Rng` per fight, seeded from the run seed and the fight number; draws, shuffles and reward offers use it in a fixed order. The daily seeds from `meta.daily().seed`. Same seed and same actions give the same run, which lets bots compare decks and strategies and makes the daily fair.
@@ -246,24 +246,25 @@ Audio sources and licences: effects are generated in code through `packages/core
 |---|---|---|---|
 | Load time | 5 s | Not built yet | The display test and a throttled-network run |
 | Frame rate | 60 fps on a mid phone | Not built yet | `rateAudit` in `sim-harness.ts` (the sim result must be the same at 60, 144 and 240 Hz); the soak spec (Test T8) for frame-time drift |
-| Bundle size | 1.5 MB total, no image assets (an assumption; portal limits are checked in `docs/portal-status.md` before upload) | Not built yet | The build output |
+| Bundle size | 1.5 MB total, no image assets (an assumption; portal limits are checked in `docs/portal-status.md` before upload) | 914 KB of JavaScript (259 KB gzip) plus 2 fonts, 2026-11-29 | The build output of `vite build` |
 | Memory | Heap within 10% after a 10-minute soak of repeated runs | Not built yet | Soak spec (Test T8) |
 | Entities | At most 8 cards in hand, 3 enemies, 20 live damage numbers and 100 particles | Not built yet | Count in the soak spec |
 
-All "Measured" cells are empty because nothing exists to measure; they are filled in at the first playable build.
+The other "Measured" cells are empty: the first build exists but nobody has timed it on a phone. The sim result is the same at 60, 144 and 240 Hz (`rateAudit` in `src/sim/balance.test.ts`).
 
 ### 5.3 Scope: in, cut, next
 
 | Item | Status | Reason |
 |---|---|---|
 | Fight engine, 12-fight path, 3 zones, 2 elites, boss | In | The core of the ticket's "full runs" done condition |
-| 48 cards (12 per deck and 12 shared), 24 unlocked at start | In | Enough for 3 distinct decks; data, not code |
+| 40 cards (2 basic, 14 shared, 8 per deck) plus the Ash junk card, 17 owned at the start, 23 in the vault; 15 enemy types | In | Enough for 3 distinct decks; data, not code. Cut from 48 cards and 18 enemies to meet the balance lines with one person's testing time |
 | 3 starter decks (Cinder, Ward, Spark) | In | The ticket asks for starter decks between runs |
 | Card reward, rest and upgrade | In | The roguelite part |
 | Vault (Ash, fixed unlock order), achievements, Heat 1 to 5 | In | Shared meta; Heat is a data table |
 | Daily seed run, streak, daily reward as Ash | In | Shared meta |
 | Bot tests (greedy, random, deck balance, fight acceptance) | In | The ticket's done condition |
-| Mid-fight save and resume | In, light | Saves at each fight start (6.2) |
+| Mid-fight save and resume | In, light | Saves at each fight start and each reward or rest (6.2, `src/run-save.ts`) |
+| Dragging a card onto a target, hit-stop | Cut | Tap and keyboard cover play; the game is turn-based |
 | Relics and a branching map | Next | Largest design and balance cost; only after real players finish a run |
 | More zones and enemies | Next | After launch data |
 | Portrait layout | Next | #252 says to test orientation per game; one at launch |
@@ -277,7 +278,7 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 |---|---|
 | Pause on blur or ad | Animation and music freeze, input is ignored. The sim has no timers, so nothing in the outcome depends on how long the tab was hidden. Resumes on focus or when the ad ends |
 | Ad calls | Only through `RunBreaks` (2.4); none before the first run ends |
-| Saved data (keys, contents) | `SafeStorage` namespace `cinderdeck`. Key `meta` (written by `Meta`, versioned `v: 1`). Key `run` (versioned: the current run's seed, fight number, HP, deck, Heat, a reload count; written at the start of each fight and on each reward). Key `progress` (versioned: Ash totals, owned cards, decks, Heat reached, tutorial flags, settings). No personal data |
+| Saved data (keys, contents) | `SafeStorage` namespace `cinderdeck`. Key `meta` (written by `Meta`, versioned `v: 1`). Key `run` (versioned: the current run's seed, fight number, HP, deck, Heat, a reload count; written at the start of each fight and on each reward). Key `settings` (Fast, Calm, the chosen deck and Heat), key `dailyLive` (the score a daily run had reached, so a reload cannot reroll it), key `taught:first-fight` (written by `TeachOverlay`). Ash, owned cards, decks and Heat reached live in the `meta` record. No personal data |
 | Storage blocked | Play continues and nothing is saved; the title shows "Progress can't be saved in this browser". Save robustness is covered by Test T3 |
 | Age rating | All ages: stylised cartoon combat with no blood, no chat, no user content, no purchases, no external links except the itch links in `EndPanel` |
 
@@ -296,8 +297,8 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 
 | Situation | What happens |
 |---|---|
-| Player loses (HP reaches 0) | The fight stops, the end-of-run screen shows fights reached, Ash earned and any unlock. One optional revive by ad at 20% HP, once per run. New run needs no wait |
-| Restart mid-run | Pause then Abandon run ends the run: Ash for the fights won is kept, the run is not resumable. Nothing else is lost |
+| Player loses (HP reaches 0) | The fight stops and a "You fell" screen offers one revive (by ad where the portal has ads) at 20% HP, once per run; nothing is recorded yet. "End run" records the run and shows the end-of-run screen with fights reached, Ash earned and any unlock. New run needs no wait |
+| Restart mid-run | Pause then Home abandons the run: Ash for the fights won is kept, the run is not resumable. Nothing else is lost |
 | Tab hidden or ad playing | Animation and music pause; the fight resumes on return. No timer exists to expire |
 | Ad fails to load | The end-of-run screen shows without a break; a revive ad that fails shows "No ad available" and the run ends normally |
 | Storage blocked or save corrupt | `SafeStorage` and `sanitise` in `meta.ts` fall back to fresh; the game starts as a new player with the starter deck. A `run` record that fails its shape check is dropped, not repaired |
@@ -313,12 +314,12 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 
 | Measure | Pass line | How measured |
 |---|---|---|
-| Random bot wins (Cinder, Heat 0) | 3% or less of 500 seeded runs | `simulate` in `sim-harness.ts` |
+| Random bot wins (Cinder, Heat 0) | 3% or less of 500 seeded runs (measured: 0%) | `simulate` in `packages/core/src/sim-harness.ts`, in `src/sim/balance.test.ts` |
 | Random bot median fight reached | Fight 3 or later | Same |
-| Greedy bot wins (Cinder, Heat 0) | 20 to 40% of 500 runs | Same |
-| Greedy minus random | At least 1.5 fights further per run | Same |
-| Deck balance | The three starter decks' greedy win rates within 15 points of each other | Same, 500 runs per deck |
-| Every fight accepted | Greedy clear rate inside the per-zone band (Cellar 80 to 98%, Foundry 65 to 90%, Belfry 50 to 80%) | `src/data/fights.test.ts` |
+| Greedy bot wins (Cinder, Heat 0) | 20 to 40% of 500 runs (measured: 24%) | Same |
+| Greedy minus random | At least 1.5 fights further per run (measured: 4.3 or more on every deck) | Same |
+| Deck balance | The three starter decks' greedy win rates within 15 points of each other (measured: 24%, 28%, 29%) | Same, 500 runs per deck |
+| Every zone accepted | Greedy clear rate over the zone's fights inside its band (Cellar 90 to 100%, Foundry 80 to 95%, Belfry 70 to 90%; the intent bands were lowered because their product capped the win rate at about 25%, below the 20 to 40% line) | `src/sim/balance.test.ts` |
 | Time to first card played | 10 s or less after load | `?playtest=1` log, 5 cold players |
 | First fight won by cold players | 4 of 5 | Same |
 | Run length | A typical run 8 to 15 minutes; 3 of 5 players start a second run | Same; then the portal dashboard |
@@ -329,17 +330,17 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 
 ### 6.4 Status, risks and open questions
 
-Status: intent, 2026-11-28. No code. #249 is open, so section 2 may change when it lands.
+Status: first build, 2026-11-29. The sim, all screens, the meta layer, saves, audio, the teach demo and the test hook exist; 83 tests pass. Not done: a playtest by real people, music chosen by ear, a hook check, the colour-blind check, covers and a preview video, portal checklists. Changes from the intent doc, all made to meet the 6.3 lines: 40 cards instead of 48 and 15 enemy types instead of 18; the Cinder starter deck is 2 Strikes, 2 Guards, 2 Cinder Skin, 2 Kindle and 2 Flare (Kindle burn 5, Flare 5 and burn 3, Cinder Skin block 8 and burn 3); Cellar enemies were made 20 to 30% stronger and Foundry and Belfry 7 to 16%; the zone bands were lowered (6.3); the raised card grows to 1.3x, not 1.6x, and carries its text.
 
 | Risk or question | Test that would answer it |
 |---|---|
 | Deckbuilders are a crowded genre on itch.io, and the reference game is well known (hook check, 29 Nov) | Play Slay the Web and Demon Bluff for ten minutes each (run length, phone readability, thumb play, daily mode); one more portal search for CrazyGames and Poki |
 | Card text at 31 design units may not fit useful rules on a card | Layout test at 852 x 393 with the 12 longest card texts; if any need more than 3 lines of 14 characters, the card is simplified |
-| Balance of 48 cards, 18 enemies and 3 decks is the largest balance job in the portfolio | Build 20 cards and 8 enemies first, check the bot pass lines, then add the rest |
+| Balance of 40 cards, 15 enemies and 3 decks is the largest balance job in the portfolio, and the numbers were tuned against one greedy bot | Cold playtests with the win rate logged against the bot's for fights 1 to 6; the pass lines in `src/sim/balance.test.ts` fail if a card or enemy number change breaks them |
 | Bots may not play like humans, so greedy win rates could mislead | 5 cold playtests, with the win rate logged against the bot's for fights 1 to 6 |
 | Fixed unlock order may feel flat compared with random card drops | Playtest question: did unlocking the next card feel like progress; if not, add a choice of 2 cards at each unlock |
 | Reload-based protection against rerolls may frustrate a player who closes the tab by accident | Playtest log of reloads; if over 10% of runs include one, save mid-fight state in full instead |
-| `Meta` has no spend method, so Ash uses `ashSpent` as a stat | Raise on #249 before code; switch if a spend method is added |
+| `Meta` has no spend method, so Ash uses `ashSpent` as a stat (`ashBalance` in `src/meta.ts`) | Switch if a spend method is added to `Meta` |
 | A tense dark game may not sit apart enough from existing dark games | `scripts/design/check-portfolio.mjs` and the 315 x 250 thumbnail test |
 | #252 (shell) and #253 (art) are not built, so the render layer may change | Keep `src/sim/` free of Pixi so the render layer can be swapped |
 | Whether Sprout Empire players are the same audience (decides how to retire it, #246) | Portal stats at retirement; not a design question |
@@ -354,7 +355,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 0.2 | 2 | Audience, phone and desktop, landscape, 45 to 75 s fights, 15 minute runs, 10 to 30 minute sessions, iframe and itch |
 | 0.3 | 2 | Competitors named with links from the 29 Nov hook check, the difference stated, the verdict (crowded on itch, CrazyGames unchecked); portfolio fit is in `docs/portfolio-matrix.md` |
 | 1.1 | 2 | The five-step turn table with times from 0.12 s to 15 s and the reward for each step |
-| 1.2 | 1 | The reason and three bot checks are written, but no evidence exists because there is no code |
+| 1.2 | 2 | The reason, and three bot checks with measured results (random 0% wins, greedy 24 to 29%, gap of 4.3 fights) in `src/sim/balance.test.ts` |
 | 1.3 | 2 | Five named choices, a predicted best strategy, why it is not the only one, and the test that checks it |
 | 1.4 | 2 | Hand, energy, hit areas, animation times, fast-forward, shake and hit-stop are numbers with files |
 | 1.5 | 2 | Table of 9 stages with what changes, fixed enemy patterns, and the fight acceptance band |
@@ -370,7 +371,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 4.2 | 1 | Ten actions with visual and audio feedback, but loudness values are starting values and the music is not chosen |
 | 4.3 | 2 | Four 3 to 4 second moments, the share text call and where the covers live |
 | 5.1 | 2 | Pixi through core and why, named core parts, the pure sim split, seeded determinism and why it matters |
-| 5.2 | 1 | Targets are given, but every "Measured" cell is empty because nothing is built |
+| 5.2 | 1 | Targets are given and the bundle size is measured (914 KB), but load time, frame rate and memory are not measured |
 | 5.3 | 2 | 13 items in, cut or next, each with a reason, all buildable by one person |
 | 5.4 | 2 | Pause, ads, save keys and contents, storage blocked and age rating each have a stated behaviour |
 | 6.1 | 2 | Glossary with units; numbers throughout; the banned words are absent from the prose |
@@ -378,4 +379,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 2 | 13 pass lines with how each is measured |
 | 6.4 | 2 | Status and date, 10 risks, each with the test that answers it |
 
-**Total:** 49 of 54 (91%). **Result:** pass. **Gaps to close:** 1.2 (bot results once `src/sim/battle.ts` exists), 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build).
+**Total:** 50 of 54 (93%). **Result:** pass. **Gaps to close:** 2.2 (cold-playtest timings), 3.3 (colour-blind filter test; Calm is not read from the system setting), 4.2 (music and sounds chosen by ear), 5.2 (time load, frame rate and memory on a phone).

@@ -5,6 +5,7 @@ export const BRIEFS = {
   "abyss-serpent": { title: "Abyss Serpent", brief: { setting: "sea", mood: "tense", mode: "dark", energy: "high" } },
   "blast-chain": { title: "Blast Chain", brief: { setting: "neon", mood: "playful", mode: "dark", energy: "high", actionShift: 60 } },
   "block-spin": { title: "Block Spin", brief: { setting: "workshop", mood: "calm", mode: "dark", energy: "medium", actionShift: 15 } },
+  "cinderdeck": { title: "Cinderdeck", brief: { setting: "fire", mood: "tense", mode: "dark", energy: "medium", actionShift: 120 } },
   "dead-air": { title: "Dead Air", brief: { setting: "fire", mood: "heroic", mode: "dark", energy: "medium", hueShift: 5, actionShift: -135, materials: ["wood", "gold", "glow", "brick"] } },
   "demolition": { title: "Topple Crew", brief: { setting: "sky", mood: "playful", mode: "light", energy: "medium", materials: ["wood", "brick", "grass", "fire"] } },
   "hold-still": { title: "Hold Still", brief: { setting: "swamp", mood: "tense", mode: "dark", energy: "high", actionShift: 15 } },

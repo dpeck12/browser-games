@@ -12,7 +12,7 @@ const TEACH_GAMES = [
   "merge-dock", "ring-defense", "idle-colony", "orbit-arcade",
   // Third set (#173).
   "one-touch", "abyss-serpent", "ragdoll-duel", "stunt-builder", "demolition", "wet-paint", "moonlit-fang",
-  "territory", "perfect-drop", "sprout-empire", "hold-still", "blast-chain", "block-spin", "tidal-merge",
+  "territory", "perfect-drop", "sprout-empire", "hold-still", "blast-chain", "block-spin", "tidal-merge", "cinderdeck",
 ];
 const START = /^(play|start|tap to (play|start|begin|fight)|new game|begin|go|quick run|today's puzzle|drive)\b/i;
 const device = selectDevices().find((d) => d.id === "iphone-15-landscape") ?? selectDevices()[0]!;
