@@ -1,5 +1,5 @@
 import {
-  Button, EndPanel, MusicBed, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayStyle, drawPanel, goalFraction, itchLinks, mix, objectRadius, themeCase,
+  Button, EndPanel, MusicBed, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayStyle, drawPanel, drawToyScenery, goalFraction, itchLinks, lightColour, mix, objectRadius, outlineColour, themeCase,
   type AutoplayStep, type Game, type GameAudio, type Meta, type SoundName,
 } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
@@ -188,7 +188,8 @@ export class PlayScene extends Scene {
     this.shaker.addChild(this.tilesLayer, this.lineGfx, this.particles.root, this.hud, this.overlay);
     this.world.addChild(this.shaker);
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.world, this.pauseButton.root, this.pauseMenu.root, this.mute.root);
+    // Soft toy scenery: two shelves of fat blocks on the table behind the grid, drawn once.
+    this.root.addChild(drawToyScenery(new Graphics(), theme, -300, 1580, 720, 420, 8821), this.world, this.pauseButton.root, this.pauseMenu.root, this.mute.root);
     if (import.meta.env.DEV) (window as unknown as { __letterfall: () => Board | null }).__letterfall = () => this.board;
   }
 
@@ -816,7 +817,9 @@ export class PlayScene extends Scene {
     const g = v.face.clear();
     g.roundRect(-TILE / 2, -TILE / 2 + 6 + lift, TILE, TILE, r).fill(edge);
     g.roundRect(-TILE / 2, -TILE / 2 + lift, TILE, TILE, r).fill(fill);
-    if (theme.shape.outline > 0) g.roundRect(-TILE / 2, -TILE / 2 + lift, TILE, TILE, r).stroke({ color: T.ink, width: Math.max(2, theme.shape.outline - 2) });
+    // Soft toy gloss: a short bright bar near the top left of the face.
+    g.roundRect(-TILE / 2 + 14, -TILE / 2 + 9 + lift, TILE * 0.46, 11, 5.5).fill({ color: lightColour(theme), alpha: 0.4 });
+    if (theme.shape.outline > 0) g.roundRect(-TILE / 2, -TILE / 2 + lift, TILE, TILE, r).stroke({ color: outlineColour(theme, fill), width: theme.shape.outline });
     if (hinted && !selected) g.roundRect(-TILE / 2 - 4, -TILE / 2 - 4, TILE + 8, TILE + 8, r + 4).stroke({ color: T.accent, width: 5 });
     if (gold) {
       // A star in the corner, so gold is never colour alone.

@@ -207,6 +207,8 @@ Palette proposal: sunny table `#ffe9a8`, tile cream `#fffaf0`, ink `#2a2438`, co
 
 Feel profile (for #248): frantic, timed (90 s rounds), session-based, bright; music about 128 bpm, bouncy marimba and a clap, rising 10% in the last 15 s; sound character wooden clicks and a bell for long words. Fills the "frantic, timed" targets the ticket asks for.
 
+**Art direction: Soft toy (#270, restyled 29 Nov 2026, [art-directions.md](../art-directions.md)).** As built: the brief gains `art: "toy"`; `src/theme.ts` keeps Fredoka 700 and Nunito 600 (31 KB) with the Soft toy shape language (radius 28, panel 32, outline 5, lip 8, object rounding 0.4, lit). The generated palette, not the proposal above, is in use: sunny table `#f0dda9`, crimson primary `#b80049`, green accent `#03654e`. Tiles keep the skin's own lip colour and gain a gloss bar and a 5-unit outline in the fill's darker tone (`drawTile` in `src/play.ts`); two shelves of fat blocks (`drawToyScenery`) stand behind the grid; buttons take the shared lip and gloss from the core `Button`. Grid, tile size, hit radius, sim, 88-unit tap targets and the first-minute flow are untouched. Critique 29 Nov (self-scored): hierarchy 2, depth 2, cohesion 3, thumbnail 2, total 9 of 12. Known: the scenery greens and tans sit close to the tile skin colours, so the shelves are kept faint.
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |
