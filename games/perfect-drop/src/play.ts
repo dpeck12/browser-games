@@ -1,4 +1,4 @@
-import { Button, FixedStep, type Meta, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, FixedStep, type Meta, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayStyle, drawPanel, objectRadius, themeCase, type Game, type GameAudio, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
@@ -75,6 +75,9 @@ export class PlayScene extends Scene {
   private readonly playButton = new Button(theme, "Loading…", "primary", 320);
   private readonly retryButton = new Button(theme, "Retry", "primary", 300);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
+  /** The pause menu covers the whole view, so it is rebuilt when the view width changes (see placePauseMenu). */
+  private pauseMenu = new PauseMenu(theme);
+  private pauseMenuW = 1280;
   private readonly dailyButton = new Button(theme, "Loading…", "secondary", 320);
   private readonly shareButton = new Button(theme, "Copy result", "secondary", 300);
   private readonly metaText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, align: "center", lineHeight: 34 }) });
@@ -105,7 +108,7 @@ export class PlayScene extends Scene {
     this.buildHud();
     this.world.addChild(this.tower, this.moving, this.slices, this.particles.root);
     // Mute is the last child, so it is visible and tappable on every screen.
-    this.root.addChild(this.world, this.hud, this.overlay, this.mute.root);
+    this.root.addChild(this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
     this.exposeState();
   }
 
@@ -116,6 +119,24 @@ export class PlayScene extends Scene {
 
   override resize(): void {
     this.mute.place(this.game.viewWidth - 104, 12);
+    this.placePauseMenu();
+  }
+
+  private placePauseMenu(): void {
+    const vw = this.game.viewWidth;
+    if (vw === this.pauseMenuW) return;
+    const old = this.pauseMenu;
+    const wasOpen = old.visible;
+    const at = this.root.getChildIndex(old.root);
+    this.pauseMenu = new PauseMenu(theme, { w: vw, h: 720 });
+    this.pauseMenuW = vw;
+    if (wasOpen) this.pauseMenu.show(this.pauseSubtitle());
+    this.root.removeChild(old.root);
+    this.root.addChildAt(this.pauseMenu.root, at);
+  }
+
+  private pauseSubtitle(): string {
+    return this.daily ? "Daily tower" : "Perfect Drop";
   }
 
   override exit(): void {
@@ -186,7 +207,14 @@ export class PlayScene extends Scene {
         break;
 
       case "paused":
-        if (tap || confirm) this.resume();
+        // Resume and Home are the only buttons (GamePix rejected a pause menu with no way home). A stray tap does
+        // nothing; P, Esc, Space and Enter still resume.
+        if (input.wasPressed("Escape") || input.wasPressed("KeyP") || confirm) this.resume();
+        else if (tap) {
+          const choice = this.pauseMenu.tapAt(p);
+          if (choice === "resume") this.resume();
+          else if (choice === "home") this.goHome();
+        }
         break;
     }
 
@@ -382,16 +410,21 @@ export class PlayScene extends Scene {
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
-    this.overlay.visible = true;
-    this.metaText.text = "";
-    this.showOverlay("Paused", "Tap to resume");
-    this.showButtons([]);
+    this.overlay.visible = false;
+    this.pauseMenu.show(this.pauseSubtitle());
   }
 
   private resume(): void {
     this.mode = "playing";
     this.portal.gameplayStart();
+    this.pauseMenu.hide();
     this.overlay.visible = false;
+  }
+
+  /** Pause menu, Home: abandon the tower and go back to the title screen, as the Menu button does. */
+  private goHome(): void {
+    this.pauseMenu.hide();
+    this.toTitle();
   }
 
   private buildHud(): void {
