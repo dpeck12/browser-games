@@ -6,8 +6,8 @@
  * *rendering style* (outline, texture, lighting, pixel grid, hand-drawn wobble) and the font pairing, so two
  * games with the same mood can still look different. See docs/art-directions.md.
  *
- * Pure data and pure helpers, no Pixi and no DOM. Nothing here is applied to a game yet: the assignment is a
- * proposal for Dan to approve (art taste is a person's call), and `docs/art-directions.md` says what is left.
+ * Pure data and pure helpers, no Pixi and no DOM. Nothing here is applied to a game yet. Dan approved the six
+ * directions and the assignment as drafted on 29 Nov 2026; `docs/art-directions.md` says what is left.
  *
  * Fixed for every direction, from docs/design-system.md: buttons are at least 88 design units tall, nothing the
  * player must read is below 31 units, and body text must stay readable on the direction's background.
@@ -166,8 +166,8 @@ export interface GameArt {
 
 /**
  * Draft assignment for the 20 games that remain after #246 retires the five replaced ones. It follows each game's
- * feel profile (tempo and mode), not its genre, as #253 asks. **A proposal: Dan approves before any game is
- * restyled.** Merge Dock keeps its current look as the focus game.
+ * feel profile (tempo and mode), not its genre, as #253 asks. **Approved by Dan, 29 Nov 2026.** Merge Dock keeps
+ * its current look as the focus game.
  */
 export const GAME_ART: readonly GameArt[] = [
   { game: "merge-dock", art: "classic", tempo: "medium", mode: "light", reason: "The focus game keeps its current look until Dan says otherwise." },

@@ -2,7 +2,7 @@
 
 Ticket #253 (parent #240). Written 2026-11-28. Code: `packages/core/src/art-directions.ts` (entry `@bg/core/art-directions`), 20 tests in `art-directions.test.ts`.
 
-**Status: a draft for Dan to approve.** Art taste is a person's call. The directions, the font pairings and the assignment below are a proposal built from [feel-profiles.md](feel-profiles.md) and the design briefs. Nothing is applied to any game yet, and no game should be restyled until Dan signs off (see "What is left").
+**Status: approved by Dan on 29 Nov 2026, as drafted** (six directions, font pairings and the assignment below). Built from [feel-profiles.md](feel-profiles.md) and the design briefs. Nothing is applied to any game yet; see "What is left".
 
 ## The problem
 
@@ -23,7 +23,15 @@ Fixed for every direction (design-system.md): buttons are at least 88 design uni
 
 Body font is Nunito 600 for all, as now. The ink sketch direction also has a serif for long reading text (Lora), used by The Last Ferry. Each direction's rules, radii and a sample palette are in `ART_DIRECTIONS`.
 
-**Fonts new to the project:** Patrick Hand, Press Start 2P and Lora. All are expected to be OFL-1.1 from `@fontsource`, like the current set, but **that is not yet verified**: when they are fetched (`scripts/design/fetch-fonts.mjs`), the licence file must be copied next to the font and the size measured against the 60 KB budget. Until then they are flagged `inProject: false` in the code.
+**Fonts new to the project, checked 29 Nov 2026** by downloading each `@fontsource` package and reading its own LICENSE file. All three are SIL Open Font License 1.1, so they can be bundled.
+
+| Font | Licence (from the package) | Latin file | Used for |
+|---|---|---|---|
+| Patrick Hand 400 | OFL-1.1, Patrick Wagesreiter | 23.4 KB | Ink sketch display |
+| Press Start 2P 400 | OFL-1.1, The Press Start 2P Project Authors | 12.2 KB | Pixel display |
+| Lora 500 | OFL-1.1, The Lora Project Authors | 21.4 KB | Ink sketch long reading text |
+
+The licence text must be copied next to each font in the game, as the current set does. **Budget finding:** The Last Ferry as designed would load Patrick Hand, Nunito and Lora, about 61.5 KB, just over the 60 KB per-game budget. It should drop Nunito and use Lora for body text (about 44.8 KB). Pixel games are 28.8 KB (Press Start 2P and Nunito) and other sketch games 39.9 KB. They are still flagged `inProject: false` in the code until a game ships them.
 
 ## The assignment (draft, by feel profile)
 
@@ -53,12 +61,13 @@ What this resolves from the feel-profile clash list: the three pale-blue light g
 - The pixel grid divides 88, so tap targets stay on the grid; render values are in range.
 - The assignment: every game that stays has a direction and no retired game does; modes and tempos fit; every choice has a reason; each direction has 3 or 4 games; only Merge Dock is classic; the trivia alternative is not counted twice; each existing game's light or dark matches its brief in `briefs.mjs`.
 
-## What is left (needs Dan, or a go-ahead)
+## What is left
 
-1. **Dan approves, changes or rejects the six directions and the assignment.** This is the taste decision. Per-game restyling waits for it.
-2. **Fetch and verify the three new fonts** (licence file and size), then add them to `scripts/design/derive-theme.mjs`'s font table. That file is shared design-system code, so it needs the design-system lane's go-ahead.
-3. **Rendering helpers**: the drawing code for each direction (wobbly outlines, hatching, pixel snapping, glow, halftone, grain) in `packages/core`, behind the existing `GameTheme`. Not built, because it should follow the approved set and be built for the first game that uses each.
-4. **Phone-size check**: render each direction at 852 x 393 and 640 x 360 and confirm the 31-unit text rule and thumbnail difference (`scripts/design/check-portfolio.mjs` and the display test). Needs a rendered preview, so it follows step 3.
-5. **Per-game tickets** to restyle each game once approved, starting with the new games, which have no old look to lose.
+Approved on 29 Nov. These steps remain:
+
+1. **Add the three fonts to `scripts/design/derive-theme.mjs`'s font table.** Verified above. That file is shared design-system code, so it needs the design-system lane's go-ahead.
+2. **Rendering helpers**: the drawing code for each direction (wobbly outlines, hatching, pixel snapping, glow, halftone, grain) in `packages/core`, behind the existing `GameTheme`. Built for the first game that uses each, not ahead of it.
+3. **Phone-size check**: render each direction at 852 x 393 and 640 x 360 and confirm the 31-unit text rule and thumbnail difference (`scripts/design/check-portfolio.mjs` and the display test). Needs a rendered preview, so it follows step 2.
+4. **Per-game restyle tickets**, one per direction, listed on #253. The new games go first, since they have no old look to lose. Merge Dock stays classic.
 
 The new games' palettes in their design docs are proposals that already match their direction: Hearthwick (paper), The Last Ferry (sketch), Letterfall (toy), Cinderdeck and Dead Air or The Brass Oracle (poster).
