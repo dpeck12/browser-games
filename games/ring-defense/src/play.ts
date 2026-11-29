@@ -1,4 +1,4 @@
-import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, itchLinks, openLink, themeCase, type ButtonKind, type EndGoal, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, EndPanel, FixedStep, HitStop, MusicBed, MuteButton, Particles, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, drawPixelDisc, drawPixelScenery, fitFontSize, itchLinks, openLink, shadowInk, snapTo, themeCase, type ButtonKind, type EndGoal, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text, type TextStyleOptions } from "pixi.js";
 import { SOUND_GAP_MS, Throttle, guideSlot, needsBuildHint } from "./feel";
@@ -229,7 +229,8 @@ export class PlayScene extends Scene {
       f.text.visible = false;
     }
     // The mute button sits above the overlay so it works on every screen.
-    this.root.addChild(this.world, this.hud, this.overlay, this.muteButton.root);
+    // Pixel scenery behind the field: two layers of stepped columns, drawn once.
+    this.root.addChild(drawPixelScenery(new Graphics(), theme, -640, 1920, 720, 360, 2203), this.world, this.hud, this.overlay, this.muteButton.root);
   }
 
   override enter(): void {
@@ -826,7 +827,8 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
   private makePick(onPress: () => void): PickBtn {
     const root = new Container();
     const bg = new Graphics();
-    const label = new Text({ text: "", style: display(24, { align: "center", lineHeight: 28 }) });
+    // Body font: the pick buttons are 131 wide, and Press Start 2P (one em per glyph) would not fit "Cannon" beside the icon.
+    const label = new Text({ text: "", style: body(24, { align: "center", lineHeight: 28 }) });
     label.anchor.set(0.5);
     root.addChild(bg, label);
     const b: PickBtn = { root, bg, label, x: 0, y: 0, w: 0, h: 0, enabled: true, onPress };
@@ -864,10 +866,15 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     const s = theme.shape;
     const fill = C.secondary;
     const g = b.bg.clear();
-    g.roundRect(b.x + s.shadow, b.y + s.shadow, b.w, b.h, s.radius).fill({ color: "#000000", alpha: 0.45 });
-    g.roundRect(b.x, b.y + s.lip, b.w, b.h, s.radius).fill(darken(fill, 0.3));
-    g.roundRect(b.x, b.y, b.w, b.h, s.radius).fill(fill);
-    g.roundRect(b.x, b.y, b.w, b.h, s.radius).stroke({ color: C.ink, width: s.outline });
+    // Pixel direction: every edge on the grid, radius 0, hard shadow and lip.
+    const x = snapTo(theme, b.x);
+    const y = snapTo(theme, b.y);
+    const w = snapTo(theme, b.w);
+    const h = snapTo(theme, b.h);
+    g.roundRect(x + s.shadow, y + s.shadow, w, h, s.radius).fill({ color: shadowInk(theme), alpha: 0.45 });
+    g.roundRect(x, y + s.lip, w, h, s.radius).fill(darken(fill, 0.3));
+    g.roundRect(x, y, w, h, s.radius).fill(fill);
+    g.roundRect(x, y, w, h, s.radius).stroke({ color: C.ink, width: s.outline });
     b.label.position.set(b.x + 34 + (b.w - 34) / 2, b.y + b.h / 2);
     b.root.alpha = b.enabled ? 1 : 0.5;
   }
@@ -921,13 +928,12 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
 
     // Top-right buttons are TAP (88) design px square, in a row above the build panel (which starts at y 110).
     const b = (this.pauseRect = { x: w - 18 - TAP, y: 12, w: TAP, h: TAP });
-    const s = TAP / 58;
     this.pauseButton
       .clear()
-      .roundRect(b.x, b.y, b.w, b.h, 12 * s)
+      .rect(snapTo(theme, b.x), snapTo(theme, b.y), b.w, b.h)
       .fill({ color: "#000000", alpha: 0.35 })
-      .rect(b.x + 18 * s, b.y + 15 * s, 8 * s, 28 * s)
-      .rect(b.x + 32 * s, b.y + 15 * s, 8 * s, 28 * s)
+      .rect(snapTo(theme, b.x + 28), snapTo(theme, b.y + 24), 12, 40)
+      .rect(snapTo(theme, b.x + 48), snapTo(theme, b.y + 24), 12, 40)
       .fill(C.text);
 
     this.muteButton.place(b.x - 12 - TAP, b.y);
@@ -984,7 +990,9 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     extra = 0,
   ): void {
     this.end.hide();
+    this.overlayTitle.style.fontSize = theme.scale.title;
     this.overlayTitle.text = themeCase(theme, title);
+    fitFontSize(this.overlayTitle, OVERLAY_W + 100); // Press Start 2P is one em per glyph: a long title steps down to fit the panel
     this.overlayBody.text = bodyText;
     [this.overlayBtnA, this.overlayBtnB, this.overlayBtnC].forEach((btn, i) => {
       const opt = options[i];
@@ -1007,14 +1015,14 @@ ${this.map.name}: best ${bestWaves} waves cleared` : "";
     setText(this.waveText, total === null ? `Wave ${s.wave + 1}` : `Wave ${Math.min(s.wave + 1, total)}/${total}`);
     setText(this.goldText, `Gold ${s.gold}`);
     setText(this.keepText, `Keep ${s.keep}/${TUNING.keepHp}`);
-    this.keepBar.clear().roundRect(24, 148, 220, 14, 7).fill({ color: C.ink, alpha: 0.6 }).roundRect(24, 148, (220 * s.keep) / TUNING.keepHp, 14, 7).fill(s.keep > 6 ? C.positive : C.danger);
+    this.keepBar.clear().rect(24, 148, 220, 16).fill({ color: C.ink, alpha: 0.6 }).rect(24, 148, snapTo(theme, (220 * s.keep) / TUNING.keepHp), 16).fill(s.keep > 6 ? C.positive : C.danger);
 
     // Next wave preview (build phase), one coloured dot per enemy type.
     const next = s.phase === "build" ? waveCounts(this.map, s.wave) : [];
     this.nextDots.clear();
     const lines = next.map(([kind, n]) => `     ${n} ${kind}${n === 1 ? "" : "s"}`);
     setText(this.nextText, lines.length ? ["Next wave", ...lines].join("\n") : "");
-    next.forEach(([kind], i) => this.nextDots.circle(36, NEXT_TOP + NEXT_LINE * (i + 1.5), 10).fill(ENEMY_COLOR[kind]).stroke({ color: C.ink, width: 2 }));
+    next.forEach(([kind], i) => drawPixelDisc(this.nextDots, theme, 36, NEXT_TOP + NEXT_LINE * (i + 1.5), 12, ENEMY_COLOR[kind]));
     this.nextDots.visible = this.nextText.visible = building;
     // Status plate behind the wave, gold, keep and next-wave text.
     const plateH = lines.length ? NEXT_TOP + NEXT_LINE * (lines.length + 1) + 6 : 176;

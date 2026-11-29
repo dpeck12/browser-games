@@ -1,4 +1,4 @@
-import { darken, objectRadius } from "@bg/core";
+import { darken, drawPixelDiamond, drawPixelDisc, drawPixelLine, drawPixelPoly, drawPixelRect, drawPixelRing, fillPixelDisc, snapTo } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
 import { theme } from "./theme";
 import {
@@ -15,7 +15,8 @@ import {
 
 const M = theme.materials;
 const C = theme.colors;
-const OUTLINE = theme.shape.outline;
+/** Art direction: Pixel. Every position and size below is snapped to the theme's 4-unit grid. */
+const sn = (v: number): number => snapTo(theme, v);
 
 /**
  * One strong colour per type, so a busy phone screen still reads. Enemies use the hazard red and cool or pale materials,
@@ -49,6 +50,17 @@ export interface DrawOptions {
 /** How long an enemy stays white after being hit, in seconds. */
 const HIT_FLASH = 0.09;
 
+/** Points of a wedge (the tower's arc of fire) as straight segments: pixel art has no curves, so the arc is a coarse fan. */
+function wedge(facing: number, spread: number, inner: number, reach: number): number[] {
+  const pts: number[] = [Math.cos(facing) * inner, Math.sin(facing) * inner];
+  const steps = Math.max(4, Math.ceil((spread * 2) / 0.35));
+  for (let i = 0; i <= steps; i++) {
+    const a = facing - spread + (spread * 2 * i) / steps;
+    pts.push(Math.cos(a) * reach, Math.sin(a) * reach);
+  }
+  return pts;
+}
+
 /** Draws the battlefield with plain Graphics. Sim units map to design pixels via `scale`. */
 export class FieldView {
   readonly root = new Container();
@@ -74,17 +86,17 @@ export class FieldView {
   }
 
   setLayout(cx: number, cy: number, scale: number): void {
-    this.cx = cx;
-    this.cy = cy;
+    this.cx = sn(cx);
+    this.cy = sn(cy);
     this.k = scale;
-    this.root.position.set(cx, cy);
+    this.root.position.set(this.cx, this.cy);
     this.drawGround();
   }
 
   /** Screen (design) position of a slot. */
   slotScreen(s: BattleState, slot: number): { x: number; y: number } {
     const p = slotPos(s, slot);
-    return { x: this.cx + p.x * this.k, y: this.cy + p.y * this.k };
+    return { x: this.cx + sn(p.x * this.k), y: this.cy + sn(p.y * this.k) };
   }
 
   /** Design pixels per sim unit. */
@@ -99,14 +111,14 @@ export class FieldView {
   private drawGround(): void {
     const k = this.k;
     const g = this.ground.clear();
-    g.circle(0, 0, TUNING.spawnRadius * k).fill({ color: C.surface });
-    g.circle(0, 0, TUNING.spawnRadius * k).stroke({ color: M.grass!, width: 3, alpha: 0.55 });
+    // The field: a stepped disc with a lighter rim, then the lanes as a path of squares, then the ring band over them.
+    fillPixelDisc(g, theme, 0, 0, TUNING.spawnRadius * k + 4, M.grass!, 0.55);
+    fillPixelDisc(g, theme, 0, 0, TUNING.spawnRadius * k, C.surface);
     for (const deg of this.map.lanes) {
       const a = (deg * Math.PI) / 180;
-      g.moveTo(Math.cos(a) * TUNING.keepRadius * k, Math.sin(a) * TUNING.keepRadius * k)
-        .lineTo(Math.cos(a) * TUNING.spawnRadius * k, Math.sin(a) * TUNING.spawnRadius * k)
-        .stroke({ color: darken(M.wood!, 0.55), width: 26, cap: "round" });
+      drawPixelLine(g, theme, Math.cos(a) * TUNING.keepRadius * k, Math.sin(a) * TUNING.keepRadius * k, Math.cos(a) * TUNING.spawnRadius * k, Math.sin(a) * TUNING.spawnRadius * k, darken(M.wood!, 0.55), 6);
     }
+    drawPixelRing(g, theme, 0, 0, TUNING.ringRadius * k + 6, 12, C.textMuted, 0.85);
   }
 
   draw(s: BattleState, o: DrawOptions): void {
@@ -120,11 +132,7 @@ export class FieldView {
       const def = TUNING.towers[kind];
       const facing = slotAngle(s, i);
       const reach = (TUNING.ringRadius + def.range) * k;
-      a.moveTo(Math.cos(facing) * TUNING.ringRadius * k, Math.sin(facing) * TUNING.ringRadius * k)
-        .arc(0, 0, reach, facing - def.arc, facing + def.arc)
-        .closePath()
-        .fill({ color: TOWER_COLOR[kind], alpha: 0.1 })
-        .stroke({ color: TOWER_COLOR[kind], alpha: 0.35, width: 2 });
+      a.poly(wedge(facing, def.arc, TUNING.ringRadius * k, reach)).fill({ color: TOWER_COLOR[kind], alpha: 0.1 }).stroke({ color: TOWER_COLOR[kind], alpha: 0.35, width: 4 });
     }
 
     // Next wave warnings at the edge.
@@ -146,29 +154,29 @@ export class FieldView {
 
     const u = this.units.clear();
     // Keep.
-    u.circle(0, 0, TUNING.keepRadius * k).fill(M.stone!).stroke({ color: C.ink, width: OUTLINE });
+    drawPixelDisc(u, theme, 0, 0, TUNING.keepRadius * k, M.stone!);
     for (let i = 0; i < 8; i++) {
       const t = (i * Math.PI) / 4;
-      u.rect(Math.cos(t) * 34 * k - 5, Math.sin(t) * 34 * k - 5, 10, 10).fill(M.bone!);
+      u.rect(sn(Math.cos(t) * 34 * k) - 4, sn(Math.sin(t) * 34 * k) - 4, 8, 8);
     }
+    u.fill(M.bone!);
     const hpFrac = s.keep / TUNING.keepHp;
-    u.circle(0, 0, 16 * k).fill(hpFrac > 0.5 ? C.positive : hpFrac > 0.25 ? C.primary : C.danger);
+    fillPixelDisc(u, theme, 0, 0, 16 * k, hpFrac > 0.5 ? C.positive : hpFrac > 0.25 ? C.primary : C.danger);
 
-    // Ring band and slots.
-    u.circle(0, 0, TUNING.ringRadius * k).stroke({ color: C.textMuted, width: 12, alpha: 0.85 });
+    // Slots.
     for (let i = 0; i < TUNING.slots; i++) {
       const p = slotPos(s, i);
-      const x = p.x * k;
-      const y = p.y * k;
+      const x = sn(p.x * k);
+      const y = sn(p.y * k);
       const kind = s.towers[i];
-      if (o.selected === i) u.circle(x, y, 34).stroke({ color: C.text, width: 4, alpha: 0.6 + 0.4 * Math.sin(o.time * 8) });
+      if (o.selected === i) drawPixelRing(u, theme, x, y, 36, 4, C.text, 0.6 + 0.4 * Math.sin(o.time * 8));
       if (o.guide === i && !kind) {
         const pulse = 0.5 + 0.5 * Math.sin(o.time * 6);
-        u.circle(x, y, 32 + 8 * pulse).stroke({ color: C.primary, width: 5, alpha: 0.5 + 0.5 * pulse });
+        drawPixelRing(u, theme, x, y, 36 + 8 * pulse, 8, C.primary, 0.5 + 0.5 * pulse);
       }
       if (!kind) {
-        u.circle(x, y, 22).fill({ color: C.bg, alpha: 0.9 }).stroke({ color: C.textMuted, width: 3 });
-        u.rect(x - 9, y - 2, 18, 4).rect(x - 2, y - 9, 4, 18).fill({ color: C.textMuted, alpha: 0.8 });
+        drawPixelDisc(u, theme, x, y, 24, C.bg, C.textMuted);
+        u.rect(x - 8, y - 4, 16, 8).rect(x - 4, y - 8, 8, 16).fill({ color: C.textMuted, alpha: 0.8 });
       } else {
         drawTower(u, kind, x, y, 25, slotAngle(s, i));
       }
@@ -182,18 +190,18 @@ export class FieldView {
       seen.set(e.id, { hp: e.hp, until });
       const p = enemyPos(e);
       const def = TUNING.enemies[e.kind];
-      const x = p.x * k;
-      const y = p.y * k;
+      const x = sn(p.x * k);
+      const y = sn(p.y * k);
       const r = def.radius * 1.25;
-      u.circle(x, y, r).fill(until > o.time ? C.text : ENEMY_COLOR[e.kind]).stroke({ color: C.ink, width: OUTLINE });
-      if (e.kind === "brute") u.circle(x, y, r * 0.55).stroke({ color: C.ink, width: 3 });
+      drawPixelDisc(u, theme, x, y, r, until > o.time ? C.text : ENEMY_COLOR[e.kind]);
+      if (e.kind === "brute") drawPixelRing(u, theme, x, y, r * 0.55, 4, C.ink);
       // Armored: a thick plate ring. Splitter: a seam across it, so the two read without colour.
-      if (e.kind === "armored") u.circle(x, y, r + 3).stroke({ color: C.text, width: 4 });
-      if (e.kind === "splitter") u.moveTo(x - r * 0.8, y).lineTo(x + r * 0.8, y).stroke({ color: C.ink, width: 3 });
-      if (e.slow > 0) u.circle(x, y, r + 4).stroke({ color: TOWER_COLOR.frost, width: 3 });
+      if (e.kind === "armored") drawPixelRing(u, theme, x, y, r + 8, 4, C.text);
+      if (e.kind === "splitter") u.rect(sn(x - r * 0.8), y - 2, sn(r * 1.6), 4).fill(C.ink);
+      if (e.slow > 0) drawPixelRing(u, theme, x, y, r + 12, 4, TOWER_COLOR.frost);
       if (e.hp < e.maxHp) {
-        u.rect(x - 14, y - r - 10, 28, 5).fill(C.ink);
-        u.rect(x - 14, y - r - 10, (28 * Math.max(0, e.hp)) / e.maxHp, 5).fill(C.text);
+        u.rect(x - 16, sn(y - r - 12), 32, 8).fill(C.ink);
+        u.rect(x - 16, sn(y - r - 12), sn((32 * Math.max(0, e.hp)) / e.maxHp), 8).fill(C.text);
       }
     }
 
@@ -204,20 +212,20 @@ export class FieldView {
     for (const fx of s.effects) {
       const t = 1 - fx.age / TUNING.effectLife;
       if (fx.kind === "pop") {
-        f.circle(fx.x1 * k, fx.y1 * k, 10 + 24 * (1 - t)).stroke({ color: C.text, width: 3, alpha: t });
+        drawPixelRing(f, theme, fx.x1 * k, fx.y1 * k, 10 + 24 * (1 - t), 4, C.text, t);
       } else if (fx.kind === "leak") {
-        f.circle(0, 0, TUNING.keepRadius * k + 10 * (1 - t)).stroke({ color: C.danger, width: 6, alpha: t });
+        drawPixelRing(f, theme, 0, 0, TUNING.keepRadius * k + 10 * (1 - t), 8, C.danger, t);
       } else {
         if (fx.kind === "pulse") {
           // An expanding ring from the tower: it hits everything in the arc, so draw the reach.
-          f.circle(fx.x1 * k, fx.y1 * k, TUNING.towers.pulse.range * k * (1 - t * 0.55)).stroke({ color: TOWER_COLOR.pulse, width: 4, alpha: 0.7 * t });
+          drawPixelRing(f, theme, fx.x1 * k, fx.y1 * k, TUNING.towers.pulse.range * k * (1 - t * 0.55), 4, TOWER_COLOR.pulse, 0.7 * t);
           continue;
         }
-        const width = fx.kind === "cannon" ? 7 : fx.kind === "mortar" ? 9 : fx.kind === "bolt" ? 4 : 3;
-        f.moveTo(fx.x1 * k, fx.y1 * k).lineTo(fx.x2 * k, fx.y2 * k).stroke({ color: TOWER_COLOR[fx.kind], width, alpha: t });
+        const width = fx.kind === "cannon" ? 2 : fx.kind === "mortar" ? 2 : 1;
+        drawPixelLine(f, theme, fx.x1 * k, fx.y1 * k, fx.x2 * k, fx.y2 * k, TOWER_COLOR[fx.kind], width, t);
         if (fx.kind === "cannon" || fx.kind === "mortar") {
           const splash = TUNING.towers[fx.kind].splash;
-          f.circle(fx.x2 * k, fx.y2 * k, splash * k * (1.2 - t * 0.4)).fill({ color: TOWER_COLOR[fx.kind], alpha: 0.35 * t });
+          fillPixelDisc(f, theme, fx.x2 * k, fx.y2 * k, splash * k * (1.2 - t * 0.4), TOWER_COLOR[fx.kind], 0.35 * t);
         }
       }
     }
@@ -230,23 +238,23 @@ export function drawTower(g: Graphics, kind: TowerKind, x: number, y: number, si
   const ox = Math.cos(facing);
   const oy = Math.sin(facing);
   if (kind === "cannon") {
-    g.moveTo(x, y).lineTo(x + ox * size * 1.1, y + oy * size * 1.1).stroke({ color: darken(c, 0.55), width: size * 0.45 });
-    g.roundRect(x - size * 0.7, y - size * 0.7, size * 1.4, size * 1.4, objectRadius(theme, size * 1.4, size * 1.4)).fill(c).stroke({ color: C.ink, width: OUTLINE });
+    drawPixelLine(g, theme, x, y, x + ox * size * 1.1, y + oy * size * 1.1, darken(c, 0.55), 3);
+    drawPixelRect(g, theme, x - size * 0.7, y - size * 0.7, size * 1.4, size * 1.4, c);
   } else if (kind === "frost") {
-    g.poly([x, y - size, x + size, y, x, y + size, x - size, y]).fill(c).stroke({ color: C.ink, width: OUTLINE });
-    g.circle(x + ox * size * 0.4, y + oy * size * 0.4, size * 0.25).fill(C.text);
+    drawPixelDiamond(g, theme, x, y, size, c);
+    fillPixelDisc(g, theme, x + ox * size * 0.4, y + oy * size * 0.4, Math.max(4, size * 0.25), C.text);
   } else if (kind === "mortar") {
     // A wide barrel on a round base.
-    g.circle(x, y, size * 0.85).fill(c).stroke({ color: C.ink, width: OUTLINE });
-    g.moveTo(x, y).lineTo(x + ox * size * 1.25, y + oy * size * 1.25).stroke({ color: darken(c, 0.65), width: size * 0.6, cap: "round" });
+    drawPixelDisc(g, theme, x, y, size * 0.85, c);
+    drawPixelLine(g, theme, x, y, x + ox * size * 1.25, y + oy * size * 1.25, darken(c, 0.65), 4);
   } else if (kind === "pulse") {
     // A hexagon with a ring: it radiates rather than aims.
     const hex: number[] = [];
     for (let i = 0; i < 6; i++) hex.push(x + Math.cos((i * Math.PI) / 3) * size, y + Math.sin((i * Math.PI) / 3) * size);
-    g.poly(hex).fill(c).stroke({ color: C.ink, width: OUTLINE });
-    g.circle(x, y, size * 0.45).stroke({ color: C.text, width: 3 });
+    drawPixelPoly(g, theme, hex, c);
+    drawPixelRing(g, theme, x, y, size * 0.45, 4, C.text);
   } else {
     const p = (a: number, r: number): [number, number] => [x + Math.cos(facing + a) * r, y + Math.sin(facing + a) * r];
-    g.poly([...p(0, size * 1.1), ...p(2.3, size), ...p(-2.3, size)]).fill(c).stroke({ color: C.ink, width: OUTLINE });
+    drawPixelPoly(g, theme, [...p(0, size * 1.1), ...p(2.3, size), ...p(-2.3, size)], c);
   }
 }
