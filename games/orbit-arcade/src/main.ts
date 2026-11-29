@@ -13,7 +13,7 @@ if (!parent) throw new Error("#app element missing");
 //   ?autopilot   the look-ahead bot flies and clicks through the menus
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "ringhop", parent, background: theme.colors.bg, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+const game = new Game({ id: "ringhop", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape" });
 
 // Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
 // GamePix names itself; every other portal gets a neutral line.

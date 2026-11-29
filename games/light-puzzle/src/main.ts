@@ -13,7 +13,7 @@ if (!parent) throw new Error("#app element missing");
 //   window.__beamSolve() plays the solver's solution for the current level
 const params = new URLSearchParams(location.search);
 
-const game = new Game({ id: "beam-blend", parent, background: theme.colors.bg, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape" });
+const game = new Game({ id: "beam-blend", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape" });
 
 // Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
 // GamePix names itself; every other portal gets a neutral line.

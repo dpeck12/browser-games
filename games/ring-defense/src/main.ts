@@ -14,7 +14,7 @@ const params = new URLSearchParams(location.search);
 const autopilot = import.meta.env.DEV && params.has("autopilot");
 
 // actionKeys: [] so Space doesn't count as a pointer tap; Space/Enter start a wave instead.
-const game = new Game({ id: "ring-keep", parent, background: theme.colors.bg, fit: "expand", orientation: import.meta.env.VITE_PORTAL === "gamepix" ? "any" : "landscape", actionKeys: [] });
+const game = new Game({ id: "ring-keep", parent, background: theme.colors.bg, fit: "expand", orientation: "landscape", actionKeys: [] });
 
 // Footer wording: the default text (in index.html) mentions CrazyGames' account saves, so use it on CrazyGames only.
 // GamePix names itself; every other portal gets a neutral line.
