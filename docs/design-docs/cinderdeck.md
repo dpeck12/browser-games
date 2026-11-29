@@ -2,7 +2,7 @@
 
 - **Folder:** `games/cinderdeck` (does not exist yet; no game code is written until #249 is Done and this doc passes the checker)
 - **Doc type:** intent (written before building, 2026-11-28)
-- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit 18d3829, with the shared meta system (#249) in the working tree and not yet committed.
+- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit 18d3829, with the shared meta system (#249) in the working tree and not yet committed. Rechecked 2026-11-29: #249 is committed (87900ca) and `meta.ts` is unchanged, so section 2 stands.
 - **Owner:** Dan Peck
 - **Related:** ticket #242 (parent #240). Replaces Sprout Empire; retiring it is #246 and waits for a playable Cinderdeck build. Status log `docs/games/cinderdeck.md` will be created with the first code commit. Sister doc: [hearthwick.md](hearthwick.md) (#241), which this doc keeps apart on feel.
 
@@ -13,7 +13,7 @@
 Three inputs are not final, and this doc says where each is assumed:
 
 1. **Shared meta system (#249).** Method names (`recordPlay`, `daily`, `submitDaily`, `claimReward`, `unlock`, `bump`, `setMax`, `share`, `streak`) are read from `packages/core/src/meta.ts` as it stands uncommitted on 2026-11-28. If #249 renames anything, section 2 is updated before code starts.
-2. **`docs/portfolio-matrix.md` does not exist yet** (#255). Portfolio fit in 0.3 uses the genre list in ticket #240 and is rechecked when the matrix lands.
+2. **`docs/portfolio-matrix.md`** did not exist when this doc was written; it does now (#255) and lists this game as the card roguelite slot.
 3. **Feel profile, shell variants and art direction (#248, #252, #253) are queued.** 3.2 and 4.1 state what this game wants; each is confirmed or changed when its ticket lands.
 
 ## 0. Concept
@@ -24,7 +24,7 @@ Three inputs are not final, and this doc says where each is assumed:
   - *Slay the Spire* (and its mobile port): the reference for this genre; map branching, relics, 3 acts, 50 to 60 minute runs, paid. Cinderdeck is a short, free, browser-sized cut: a straight 12-fight path, no relics at launch, 15-minute runs.
   - *Free browser deckbuilders on itch.io and CrazyGames*: mostly desktop, mouse-first, small card text. Cinderdeck is built for two taps on a phone, with card text on the board at 31 design units or more.
   - *Our own Sprout Empire* (idle farm, being replaced): no shared verb. The replacement is a different genre, not a reskin.
-  - What this does differently: runs short enough for one portal session, a daily seed run that every player gets the same, and fixed enemy patterns that can be learned by tapping an enemy. Whether that is enough in a crowded genre: no evidence yet. Test: a hook check against the top 10 browser deckbuilders on itch and CrazyGames before the first card is drawn (see 6.4).
+  - What this does differently: runs short enough for one portal session, a daily seed run that every player gets the same, and fixed enemy patterns that can be learned by tapping an enemy. Whether that is enough in a crowded genre: no evidence yet. The hook check of 2026-11-29 ([research/hook-check-cinderdeck-2026-11-29.md](../research/hook-check-cinderdeck-2026-11-29.md), search summaries only, not play-tested) found the itch.io deckbuilder tags active with many HTML5 entries (Slay the Web, Cyber Horde, Guild Of Zany, Loop Deck, Demon Bluff and others) and found no CrazyGames deckbuilder in those searches. Test still open: ten minutes in Slay the Web and Demon Bluff, and one more search on crazygames.com and poki.com, before more than the first 4 fights are built.
 
 ## 1. Core loop and mechanics
 
@@ -333,7 +333,7 @@ Status: intent, 2026-11-28. No code. #249 is open, so section 2 may change when 
 
 | Risk or question | Test that would answer it |
 |---|---|
-| Deckbuilders are a crowded genre, and the reference game is well known | Hook check on the top 10 browser deckbuilders before the first card is built |
+| Deckbuilders are a crowded genre on itch.io, and the reference game is well known (hook check, 29 Nov) | Play Slay the Web and Demon Bluff for ten minutes each (run length, phone readability, thumb play, daily mode); one more portal search for CrazyGames and Poki |
 | Card text at 31 design units may not fit useful rules on a card | Layout test at 852 x 393 with the 12 longest card texts; if any need more than 3 lines of 14 characters, the card is simplified |
 | Balance of 48 cards, 18 enemies and 3 decks is the largest balance job in the portfolio | Build 20 cards and 8 enemies first, check the bot pass lines, then add the rest |
 | Bots may not play like humans, so greedy win rates could mislead | 5 cold playtests, with the win rate logged against the bot's for fights 1 to 6 |
@@ -352,7 +352,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 |---|---|---|
 | 0.1 | 2 | The hook names the verb (spend 3 energy on a deck) and the twist (every enemy's next move is shown) |
 | 0.2 | 2 | Audience, phone and desktop, landscape, 45 to 75 s fights, 15 minute runs, 10 to 30 minute sessions, iframe and itch |
-| 0.3 | 1 | Three named alternatives and the difference, but no hook check exists and the portfolio matrix is missing (stated) |
+| 0.3 | 2 | Competitors named with links from the 29 Nov hook check, the difference stated, the verdict (crowded on itch, CrazyGames unchecked); portfolio fit is in `docs/portfolio-matrix.md` |
 | 1.1 | 2 | The five-step turn table with times from 0.12 s to 15 s and the reward for each step |
 | 1.2 | 1 | The reason and three bot checks are written, but no evidence exists because there is no code |
 | 1.3 | 2 | Five named choices, a predicted best strategy, why it is not the only one, and the test that checks it |
@@ -378,4 +378,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 2 | 13 pass lines with how each is measured |
 | 6.4 | 2 | Status and date, 10 risks, each with the test that answers it |
 
-**Total:** 48 of 54 (89%). **Result:** pass. **Gaps to close:** 0.3 (run the hook check; recheck against `docs/portfolio-matrix.md`), 1.2 (bot results once `src/sim/battle.ts` exists), 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build).
+**Total:** 49 of 54 (91%). **Result:** pass. **Gaps to close:** 1.2 (bot results once `src/sim/battle.ts` exists), 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build).
