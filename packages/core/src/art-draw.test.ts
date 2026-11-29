@@ -1,5 +1,6 @@
+import { Graphics } from "pixi.js";
 import { describe, expect, it } from "vitest";
-import { snapRect, steppedDiamondRows, steppedDiscRows } from "./art-draw";
+import { drawPixelScenery, drawToyScenery, snapRect, steppedDiamondRows, steppedDiscRows } from "./art-draw";
 import { snapTo, type GameTheme } from "./theme-helpers";
 
 const base = {
@@ -46,5 +47,17 @@ describe("stepped shapes", () => {
     const rows = steppedDiamondRows(100, 100, 24, 4);
     for (const [x, y, w, h] of rows) for (const v of [x, y, w, h]) expect(v % 4).toBe(0);
     expect((rows[0] as number[])[2]).toBeLessThan((rows[Math.floor(rows.length / 2)] as number[])[2] as number);
+  });
+});
+
+describe("scenery", () => {
+  const toy: GameTheme = { ...base, mode: "light", colors: { bg: "#ffe9a8", surface: "#f0d890", text: "#2a2438" } as GameTheme["colors"], entities: ["#d63f4c", "#2f8f83", "#d63f4c", "#2f8f83"] };
+  const lit = { ...pixel, colors: { bg: "#001017", surface: "#01212c", text: "#e8f4f9" } as GameTheme["colors"] };
+
+  it("pixel and toy scenery are mirrored about the design centre, so both screen edges match at any view width", () => {
+    for (const draw of [() => drawPixelScenery(new Graphics(), lit, -640, 1920, 720, 420, 7), () => drawToyScenery(new Graphics(), toy, -300, 1580, 720, 420, 7)]) {
+      const b = draw().getLocalBounds();
+      expect(b.minX + b.maxX).toBeCloseTo(1280, 3);
+    }
   });
 });

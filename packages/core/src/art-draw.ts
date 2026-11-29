@@ -196,9 +196,14 @@ export function drawPixelLine(g: Graphics, theme: GameTheme, x0: number, y0: num
   return g;
 }
 
+/** Scenery stays this far inside the design width (units), so no canvas edge ever lands on a step of it. */
+const SCENERY_MARGIN = 64;
+
 /**
  * Pixel scenery: two layers of stepped columns standing on `baseY` between `left` and `right`, far (taller, fainter) then
  * near (shorter, a little brighter). One flat colour per layer, every edge on the grid, same picture every run (seeded).
+ * The skyline is mirrored about the design centre (x 640) and stays `SCENERY_MARGIN` inside the design width, so both screen
+ * edges show the same thing at any view width (the e2e edge-strip check compares them).
  * Drawn once into a Graphics behind the play field. Both layers are quieter than anything the player touches (art-rules.md).
  */
 export function drawPixelScenery(g: Graphics, theme: GameTheme, left: number, right: number, baseY: number, maxHeight: number, seed: number): Graphics {
@@ -209,12 +214,18 @@ export function drawPixelScenery(g: Graphics, theme: GameTheme, left: number, ri
     { colour: lift(mix(theme.colors.bg, theme.colors.surface, 0.8), 0.09), step: 12 * grid, low: 0.4, high: 0.85 },
     { colour: lift(theme.colors.surface, 0.14), step: 8 * grid, low: 0.12, high: 0.5 },
   ];
+  // Only the design width minus a margin is drawn (see SCENERY_MARGIN): a view wider than 1280 shows the plain ground at both
+  // sides, so no edge of the canvas can land on a step of the skyline.
+  const lo = Math.max(left, SCENERY_MARGIN);
+  const hi = Math.min(right, 1280 - SCENERY_MARGIN);
   for (const layer of layers) {
-    let x = Math.floor(left / layer.step) * layer.step;
-    while (x < right) {
-      const h = Math.round((maxHeight * rng.range(layer.low, layer.high)) / grid) * grid;
+    const reach = Math.ceil(640 / layer.step) + 1;
+    const heights = Array.from({ length: reach + 1 }, () => Math.round((maxHeight * rng.range(layer.low, layer.high)) / grid) * grid);
+    for (let k = -reach; k <= reach; k++) {
+      const x = 640 - layer.step / 2 + k * layer.step;
+      if (x < lo || x + layer.step > hi) continue;
+      const h = heights[Math.abs(k)] as number;
       g.rect(x, baseY - h, layer.step, h);
-      x += layer.step;
     }
     g.fill(layer.colour);
   }
@@ -225,6 +236,7 @@ export function drawPixelScenery(g: Graphics, theme: GameTheme, left: number, ri
  * Soft toy scenery: two rows of fat rounded blocks standing on `baseY`, like toys on a shelf behind the play field. The far
  * row is taller and fainter, the near row shorter and a little stronger; each block has a darker lip. Colours are the
  * theme's own materials mixed well toward the ground, so the scenery stays quieter than anything the player touches.
+ * The row is mirrored about the design centre (x 640) and stays `SCENERY_MARGIN` inside the design width, as the pixel scenery does.
  */
 export function drawToyScenery(g: Graphics, theme: GameTheme, left: number, right: number, baseY: number, maxHeight: number, seed: number): Graphics {
   const rng = new Rng(seed);
@@ -232,15 +244,26 @@ export function drawToyScenery(g: Graphics, theme: GameTheme, left: number, righ
     { tint: theme.entities[0], k: 0.16, width: [150, 230], low: 0.45, high: 0.9, gap: 40 },
     { tint: theme.entities[1], k: 0.22, width: [110, 170], low: 0.18, high: 0.5, gap: 56 },
   ] as const;
+  const lo = Math.max(left, SCENERY_MARGIN);
+  const hi = Math.min(right, 1280 - SCENERY_MARGIN);
   for (const row of rows) {
-    let x = left - rng.range(0, 80);
-    while (x < right) {
-      const w = rng.range(row.width[0], row.width[1]);
-      const h = maxHeight * rng.range(row.low, row.high);
-      const fill = mix(theme.colors.bg, row.tint, row.k);
+    const fill = mix(theme.colors.bg, row.tint, row.k);
+    const block = (x: number, w: number, h: number): void => {
+      if (x < lo || x + w > hi) return;
       const r = Math.min(w, h) * theme.shape.object;
       g.roundRect(x, baseY - h + theme.shape.lip, w, h, r).fill(darken(fill, 0.12));
       g.roundRect(x, baseY - h, w, h, r).fill(fill);
+    };
+    // The first block is centred on 640; the others run to the right and are mirrored to the left.
+    let w = rng.range(row.width[0], row.width[1]);
+    let h = maxHeight * rng.range(row.low, row.high);
+    block(640 - w / 2, w, h);
+    let x = 640 + w / 2 + row.gap;
+    while (x < hi) {
+      w = rng.range(row.width[0], row.width[1]);
+      h = maxHeight * rng.range(row.low, row.high);
+      block(x, w, h);
+      block(1280 - (x + w), w, h);
       x += w + row.gap;
     }
   }
