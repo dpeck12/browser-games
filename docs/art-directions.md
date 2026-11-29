@@ -71,3 +71,21 @@ Approved on 29 Nov. These steps remain:
 4. **Per-game restyle tickets**, one per direction, listed on #253. The new games go first, since they have no old look to lose. Merge Dock stays classic.
 
 The new games' palettes in their design docs are proposals that already match their direction: Hearthwick (paper), The Last Ferry (sketch), Letterfall (toy), Cinderdeck and Dead Air or The Brass Oracle (poster).
+
+## Progress: Dark neon and Ink sketch (#267, #268, 29 Nov 2026)
+
+Both directions are applied. A brief with `art: "neon"` or `art: "sketch"` (and `bodyFont: "lora"` for The Last Ferry) makes `scripts/design/derive-theme.mjs` take the direction's display font and shape tokens and nudge the palette: neon is a near-black ground (OKLCH lightness 0.15, chroma 0.055) with bright lines (primary lightness 0.82), sketch is a pale wash with ink on light (primary 0.84, ink label) and chalk on a slate ground (lightness 0.27) on dark. `apply-briefs.mjs` writes `art` and `mood` into the generated `theme.ts`.
+
+Drawing code: `packages/core/src/art-ink-neon.ts` (Pixi) and `ink-math.ts` (Pixi-free, entry `@bg/core/ink-math`, used by the canvas art of The Last Ferry). Neon draws a shape as a dim tint, a faint wide halo (two rings, no blur) and a bright thin line (`neonRect`, `neonCircle`, `neonPoly`, `neonLine`, `neonGrid`, `scanlines`). Sketch draws a pale wash, a wobbling outline stroked twice with seeded jitter (the wobble never changes from frame to frame unless the caller changes the seed) and diagonal hatching (`inkRect`, `inkCircle`, `inkPoly`, `inkLine`, `hatchRect`). `artRect`, `artCircle`, `artPoly` and `artLine` pick the direction from `theme.art` and fall back to a plain fill. `Button` and `drawPanel` use them through `drawInkNeonSurface`, so every themed button and panel follows the direction.
+
+| Game | Direction | Display and body font | Font KB | Background and primary |
+|---|---|---|---|---|
+| Gust (one-touch) | Dark neon | Chakra Petch, Nunito | 25 | `#010922`, teal `#09e3c8` |
+| Blast Chain | Dark neon | Chakra Petch, Nunito | 25 | `#001001`, pink `#ff9af6` |
+| Beam Blend (light-puzzle) | Dark neon | Chakra Petch, Nunito | 25 | `#0a0621`, pale blue `#9dc7fe` |
+| Perfect Drop | Dark neon | Chakra Petch, Nunito | 25 | `#170216`, lime `#93de04` (leaves the dark-purple cluster) |
+| The Last Ferry | Ink sketch (ink on paper) | Patrick Hand, Lora (Nunito dropped) | 44.8 | `#d2efee`, pale blue wash `#a8cff7` |
+| Pebble Colony (idle-colony) | Ink sketch (chalk on slate) | Patrick Hand, Nunito | 39.4 | `#302412`, sage `#9dc494` |
+| Block Spin | Ink sketch (chalk on slate) | Patrick Hand, Nunito | 39.4 | `#132a34`, pink chalk `#e5a2ac` (leaves the dark-purple cluster) |
+
+Found while building it: a hue spread alone cannot keep seven dark games apart (the portfolio check wants a different background or a different main button, and near-black backgrounds are all close), so the neon backgrounds carry a visible tint (chroma 0.055) and every brief's hue and action shift was searched against the whole portfolio. The no-two-games-alike check passes for all 26 briefs.
