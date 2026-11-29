@@ -60,7 +60,9 @@ function cargoRamp(): string[] {
   return out;
 }
 const RAMP = cargoRamp();
-const mkLook = (c: string): { body: string; dark: string } => ({ body: c, dark: darken(c, 0.35) });
+// Cargo is lifted 25% toward the light colour (29 Nov) so a crate reads as the brightest thing on the dark brown wells, also at
+// 315 px. The same shift applies to every ramp colour, so neighbouring cargo stays as distinguishable as before.
+const mkLook = (c: string): { body: string; dark: string } => ({ body: mix(c, lightColour(theme), 0.25), dark: darken(c, 0.35) });
 /** Per-tier look: fish line (even ramp slots) and tea line (odd slots), with a size per tier. */
 const TIER = [0, 0.5, 0.6, 0.7, 0.8, 0.92];
 const FISH = [undefined, ...[0, 2, 4, 6, 8].map((i) => mkLook(RAMP[i]!))];
@@ -442,7 +444,7 @@ export class DockView {
         g.stroke({ color: theme.colors.surface, width: 5, alpha: 0.9, cap: "round", join: "round" });
         continue;
       }
-      g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).fill({ color: COLORS.slot, alpha: 0.7 });
+      g.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).fill({ color: COLORS.slot, alpha: 0.82 });
       // Sunk into the planks: a darker inner top edge and a light lower lip.
       g.roundRect(c.x - SLOT / 2 + 6, c.y - SLOT / 2 + 4, SLOT - 12, 12, 6).fill({ color: "#000000", alpha: 0.16 });
       g.roundRect(c.x - SLOT / 2 + 10, c.y + SLOT / 2 - 8, SLOT - 20, 4, 2).fill({ color: lightColour(theme), alpha: 0.14 });
@@ -524,7 +526,11 @@ export function drawCrate(g: Graphics, code: number, x: number, y: number, size:
   const s = size * look.size;
   const h = s / 2;
   const pale = theme.colors.bg;
-  g.ellipse(x, y + h * 0.95, h * 0.95, h * 0.18).fill({ color: "#000000", alpha: 0.18 * alpha });
+  // Stand out from the planks (depth, 29 Nov): a pale lit pool behind the crate so a mid-tone crate does not merge with the
+  // brown well at 315 px, and a wider, darker cast shadow under it.
+  g.ellipse(x, y + h * 0.1, h * 1.15, h * 1.1).fill({ color: lightColour(theme), alpha: 0.2 * alpha });
+  g.ellipse(x, y + h * 0.1, h * 0.95, h * 0.9).fill({ color: lightColour(theme), alpha: 0.12 * alpha });
+  g.ellipse(x + h * 0.1, y + h * 0.98, h * 1.05, h * 0.22).fill({ color: "#000000", alpha: 0.38 * alpha });
   switch (tier) {
     case 1: {
       // Open crate with a fish poking out.
