@@ -1,6 +1,6 @@
 import { Rng } from "@bg/core";
 import { CATEGORY_IDS, type CategoryId, type Tier } from "./questions";
-import { Round } from "./rounds";
+import type { Round } from "./rounds";
 import { calibratedStake, type Stake } from "./scoring";
 
 /** The writer's guess of how many adults answer each tier right. Not measured (design doc 1.5). */

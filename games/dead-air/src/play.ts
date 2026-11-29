@@ -350,8 +350,8 @@ export class PlayScene extends Scene {
       this.mute.draw();
     }
     const confirm = input.wasPressed("Enter") || input.wasPressed("Space");
-    const escape = input.wasPressed("Escape") || input.wasPressed("KeyP");
-    if (!this.busy) this.handle(p, press, confirm, escape);
+    const back = input.wasPressed("Escape") || input.wasPressed("KeyP");
+    if (!this.busy) this.handle(p, press, confirm, back);
 
     // Music only while a round is on, quiet on dead air and under ads.
     const musicOn = (this.mode === "card" || this.mode === "question" || this.mode === "reveal") && !this.game.blocked && !(this.mode === "reveal" && this.last?.deadAir);
@@ -366,7 +366,7 @@ export class PlayScene extends Scene {
     if (showTeach) this.teach.update(dt);
   }
 
-  private handle(p: { x: number; y: number }, press: boolean, confirm: boolean, escape: boolean): void {
+  private handle(p: { x: number; y: number }, press: boolean, confirm: boolean, back: boolean): void {
     const input = this.game.input;
     switch (this.mode) {
       case "title":
@@ -388,11 +388,11 @@ export class PlayScene extends Scene {
             const cat = CATEGORIES[i]?.id;
             if (cat && stationRows(this.meta)[i]?.specialist) void this.startRound("specialist", cat);
           }
-        } else if (escape) this.toTitle();
+        } else if (back) this.toTitle();
         break;
 
       case "card": {
-        if (escape || (press && this.pauseButton.contains(p))) {
+        if (back || (press && this.pauseButton.contains(p))) {
           this.pause();
           break;
         }
@@ -408,7 +408,7 @@ export class PlayScene extends Scene {
       }
 
       case "question": {
-        if (escape || (press && this.pauseButton.contains(p))) {
+        if (back || (press && this.pauseButton.contains(p))) {
           this.pause();
           break;
         }
@@ -425,7 +425,7 @@ export class PlayScene extends Scene {
       }
 
       case "reveal": {
-        if (escape || (press && this.pauseButton.contains(p))) {
+        if (back || (press && this.pauseButton.contains(p))) {
           this.pause();
           break;
         }
@@ -449,7 +449,7 @@ export class PlayScene extends Scene {
         break;
 
       case "paused":
-        if (escape || confirm) this.resume();
+        if (back || confirm) this.resume();
         else if (press) {
           const choice = this.pauseMenu.tapAt(p);
           if (choice === "resume") this.resume();

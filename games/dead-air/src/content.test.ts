@@ -4,7 +4,7 @@ import { ALLOWED_LICENCES, CATEGORY_IDS, type Question } from "./sim/questions";
 import { HOST_LINES } from "./sim/hosts";
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("question bank: size and shape", () => {
   it("has a file for each of the 12 categories", () => {
@@ -73,7 +73,7 @@ describe("question bank: every question is valid", () => {
     forEach((q) => {
       const correct = q.a[0];
       if (correct.length < 4) return; // single letters and short numbers appear inside ordinary words
-      expect(new RegExp(`\\b${escape(norm(correct))}\\b`).test(norm(q.q)), `${q.id}: "${correct}" appears in "${q.q}"`).toBe(false);
+      expect(new RegExp(`\\b${escapeRe(norm(correct))}\\b`).test(norm(q.q)), `${q.id}: "${correct}" appears in "${q.q}"`).toBe(false);
     });
   });
 
