@@ -67,14 +67,21 @@ async function edgeStrip(page: Page): Promise<string | null> {
     if (!ctx) return null;
     ctx.drawImage(img, 0, 0);
     const px = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data;
-    const diffs = [0.35, 0.55, 0.85].map((f) => {
+    // A strip is ONE edge showing the PAGE background while the other edge does not. Both edges on the page background is
+    // ordinary letterboxing, and two different game colours is a scene that differs left to right. (An earlier version
+    // compared the two edges with each other, which wrongly failed Merge Dock's sea on the left and planks on the right
+    // whenever the stage filled the viewport width, #273.)
+    const bg = getComputedStyle(document.body).backgroundColor.match(/\d+(\.\d+)?/g)?.slice(0, 3).map(Number);
+    if (!bg || bg.length < 3) return null;
+    const dist = (p: Uint8ClampedArray) => Math.abs(p[0]! - bg[0]!) + Math.abs(p[1]! - bg[1]!) + Math.abs(p[2]! - bg[2]!);
+    const found: string[] = [];
+    for (const f of [0.35, 0.55, 0.85]) {
       const y = c.y + c.height * f;
-      const l = px(c.x + 2, y);
-      const r = px(c.x + c.width - 3, y);
-      return Math.abs(l[0]! - r[0]!) + Math.abs(l[1]! - r[1]!) + Math.abs(l[2]! - r[2]!);
-    });
-    const best = Math.min(...diffs);
-    return best > 45 ? "left and right edges of the canvas differ in colour (strip of page background?), smallest difference " + best : null;
+      const l = dist(px(c.x + 2, y));
+      const r = dist(px(c.x + c.width - 3, y));
+      if ((l <= 12) !== (r <= 12)) found.push(`the ${l <= 12 ? "left" : "right"} edge of the canvas shows the page background and the other edge does not (strip of page background; edge distances ${l} and ${r})`);
+    }
+    return found[0] ?? null;
   }, png);
 }
 
