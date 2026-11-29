@@ -1,8 +1,9 @@
-import { Button, FixedStep, MusicBed, MuteButton, PauseMenu, Rng, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, FixedStep, MusicBed, MuteButton, PauseMenu, Rng, Scene, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import type { Opponent } from "@bg/ai";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
-import { ArenaView, PLAYER_LOOK, rivalLook, type KnightLook } from "./render";
+import { createMeta, dailyRivalIndex, isReturning, nextTabard, recordMatch, saveTabard, savedTabard, streakLine, tabardName } from "./meta";
+import { ArenaView, playerLook, rivalLook, type KnightLook } from "./render";
 import { ACTIONS, RIVALS, createRivalAI, observe } from "./sim/ai";
 import { Match, type Action } from "./sim/match";
 import { playCue } from "./sfx";
@@ -73,6 +74,19 @@ export class PlayScene extends Scene {
   /** First-minute ghost-hand demo of the swing. */
   private readonly teach: TeachOverlay;
   private teachStarted = false;
+  /** Return loop (#250): daily bout, streak, achievements and tabard colours. Shown only once the player has won a match. */
+  private readonly meta: Meta;
+  private daily = false;
+  /** The rival the ladder is on, kept while a daily bout borrows `rivalIndex`. */
+  private ladderIndex: number;
+  private tabard: string;
+  private readonly dailyButton = new Button(theme, "Daily bout", "secondary", 340);
+  private readonly tabardButton = new Button(theme, "Colour: Teal", "secondary", 340);
+  private readonly metaText = new Text({ text: "", style: bodyStyle(theme, theme.scale.caption, { fill: C.textMuted, align: "center" }) });
+  private tappedDaily = false;
+  private tappedTabard = false;
+  /** The streak and second result line sit under the overlay button. */
+  private metaLine = "";
 
   private readonly hud = new Container();
   private readonly nameLeft = new Text({ text: themeCase(theme, "You"), style: displayStyle(theme, 30, { fill: C.text }) });
@@ -108,6 +122,9 @@ export class PlayScene extends Scene {
     // A save that already has a win has swung before: never demo it.
     if (this.progress.wins > 0) this.teach.markTaught();
     this.rivalIndex = clampRival(options.startRival ?? this.progress.rival);
+    this.ladderIndex = this.rivalIndex;
+    this.meta = createMeta(game.storage);
+    this.tabard = savedTabard(this.meta, game.storage);
     this.view = new ArenaView(game.designHeight);
     this.buildHud();
     // Mute is the last child, so it is visible and tappable on every screen.
@@ -132,6 +149,8 @@ export class PlayScene extends Scene {
     this.time += dt;
     this.modeTime += dt;
     const input = this.game.input;
+    this.tappedDaily = false;
+    this.tappedTabard = false;
     if (this.game.blocked && (this.mode === "fighting" || this.mode === "banner")) this.pause();
 
     const p = this.game.toDesign(input.pointer.x, input.pointer.y);
@@ -145,14 +164,20 @@ export class PlayScene extends Scene {
     }
     if (input.pressed) {
       this.pressOnPause = this.pointerOnPauseButton();
-      this.pressOnButton = this.pressOnPause || this.mute.contains(p) || onSkip;
+      const onMute = this.mute.contains(p);
+      const buttons = input.pointerPressed && !onSkip && !onMute && !this.pressOnPause && this.mode === "intro" && this.sdkReady;
+      this.tappedDaily = buttons && this.dailyButton.root.visible && this.dailyButton.contains(p);
+      this.tappedTabard = buttons && !this.tappedDaily && this.tabardButton.root.visible && this.tabardButton.contains(p);
+      this.pressOnButton = this.pressOnPause || onMute || onSkip || this.tappedDaily || this.tappedTabard;
     }
     const pausePressed = input.wasPressed("Escape") || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
     const tap = input.pressed && !this.pressOnButton;
 
     switch (this.mode) {
       case "intro":
-        if (this.sdkReady && (tap || this.options.autoplay)) {
+        if (this.sdkReady && this.tappedDaily) this.onDailyButton();
+        else if (this.sdkReady && this.tappedTabard) this.cycleTabard();
+        else if (this.sdkReady && (tap || this.options.autoplay)) {
           this.overlay.visible = false;
           this.portal.gameplayStart();
           this.showBanner(`Round ${this.match.round}`);
@@ -207,8 +232,31 @@ export class PlayScene extends Scene {
     this.teach.root.visible = showTeach;
     if (showTeach) this.teach.update(dt);
     this.music.update(this.mode === "fighting");
-    this.view.draw(this.match, [PLAYER_LOOK, this.rivalLook()], dt);
+    this.view.draw(this.match, [playerLook(this.tabard), this.rivalLook()], dt);
     this.updateHud();
+    this.updateMetaUi();
+  }
+
+  /**
+   * Rival card of a returning player: streak line, "Daily bout" (or "Back to ladder" while in it) and the colour button.
+   * On the result screen the second result line sits here. A new save shows none of it.
+   */
+  private updateMetaUi(): void {
+    const intro = this.mode === "intro" && this.sdkReady && isReturning(this.progress);
+    const dailyShown = intro && (this.daily || !this.meta.daily().done);
+    const tabardShown = intro && !this.daily && this.meta.collectionProgress().have > 1;
+    const text = intro ? streakLine(this.meta) : this.mode === "matchOver" ? this.metaLine : "";
+    if (this.metaText.text !== text) this.metaText.text = text;
+    this.dailyButton.root.visible = dailyShown;
+    this.tabardButton.root.visible = tabardShown;
+    if (!intro) return;
+    this.dailyButton.setText(this.daily ? "Back to ladder" : "Daily bout");
+    this.tabardButton.setText(`Colour: ${tabardName(this.tabard)}`);
+    const w = this.game.viewWidth;
+    const y = this.game.designHeight - 62;
+    const both = dailyShown && tabardShown;
+    this.dailyButton.place(both ? w / 2 - 190 : w / 2, y);
+    this.tabardButton.place(both ? w / 2 + 190 : w / 2, y);
   }
 
   // --- flow ------------------------------------------------------------------
@@ -219,13 +267,15 @@ export class PlayScene extends Scene {
     this.rival = createRivalAI(rival, this.rng.fork());
     this.autopilot = this.options.autoplay ? createRivalAI(RIVALS[RIVALS.length - 1]!, this.rng.fork()) : null;
     this.nameRight.text = rival.name;
+    this.metaLine = "";
     this.showOverlay(
       `${rival.name}`,
-      `Rival ${this.rivalIndex + 1} of ${RIVALS.length}\n“${rival.motto}”`,
+      `${this.daily ? "Daily bout" : `Rival ${this.rivalIndex + 1} of ${RIVALS.length}`}\n“${rival.motto}”`,
       this.sdkReady ? "Tap to fight" : "Loading…",
     );
     this.hint.text = "Tap to swing · hold to brace";
-    this.hint.visible = true;
+    // A player who has won knows the controls, and the bottom row is for the daily and colour buttons.
+    this.hint.visible = !isReturning(this.progress);
     this.setMode("intro");
   }
 
@@ -284,18 +334,26 @@ export class PlayScene extends Scene {
     this.breaks.runEnded();
     const rival = RIVALS[this.rivalIndex]!;
     const [you, them] = this.match.score;
-    if (winner === 0) {
+    const last = this.rivalIndex === RIVALS.length - 1;
+    const rec = recordMatch(this.meta, { won: winner === 0, rounds: [you, them], daily: this.daily, lastRival: last });
+    // First line goes under the result, the second (if any) under the button.
+    const extra = rec.lines[0] ? `\n${rec.lines[0]}` : "";
+    this.metaLine = rec.lines[1] ?? "";
+    if (winner === 0 && this.daily) {
       this.progress.wins++;
-      const last = this.rivalIndex === RIVALS.length - 1;
+      this.game.storage.set("progress-v1", this.progress);
+      this.showOverlay("Victory!", `You beat ${rival.name} ${you}–${them}${extra}`, "Tap to go back to the ladder");
+    } else if (winner === 0) {
+      this.progress.wins++;
       this.progress.rival = last ? this.rivalIndex : this.rivalIndex + 1;
       this.game.storage.set("progress-v1", this.progress);
       this.showOverlay(
         last ? "Champion!" : "Victory!",
-        `You beat ${rival.name} ${you}–${them}`,
+        `You beat ${rival.name} ${you}–${them}${extra}`,
         last ? "Tap to defend your title" : `Tap to face ${RIVALS[this.rivalIndex + 1]!.name}`,
       );
     } else {
-      this.showOverlay("Flattened!", `${rival.name} wins ${them}–${you}`, "Tap for a rematch");
+      this.showOverlay("Flattened!", `${rival.name} wins ${them}–${you}${extra}`, this.daily ? "Tap to try again" : "Tap for a rematch");
     }
     this.setMode("matchOver");
   }
@@ -305,8 +363,36 @@ export class PlayScene extends Scene {
     this.setMode("busy");
     playCue(this.audio, { kind: "advance" });
     await this.breaks.beforeNextRun();
-    if (won && this.rivalIndex < RIVALS.length - 1) this.rivalIndex++;
+    if (this.daily) {
+      // A won daily goes back to the ladder; a lost one is tried again (it did not use up the day).
+      if (won) this.leaveDaily();
+    } else if (won && this.rivalIndex < RIVALS.length - 1) {
+      this.rivalIndex++;
+      this.ladderIndex = this.rivalIndex;
+    }
     this.startMatch();
+  }
+
+  /** Intro-card button: fight today's rival, or leave the daily for the ladder. */
+  private onDailyButton(): void {
+    if (this.daily) {
+      this.leaveDaily();
+    } else {
+      this.daily = true;
+      this.ladderIndex = this.rivalIndex;
+      this.rivalIndex = dailyRivalIndex(this.meta, this.progress.rival, RIVALS.length);
+    }
+    this.startMatch();
+  }
+
+  private leaveDaily(): void {
+    this.daily = false;
+    this.rivalIndex = this.ladderIndex;
+  }
+
+  private cycleTabard(): void {
+    this.tabard = nextTabard(this.meta, this.tabard).id;
+    saveTabard(this.game.storage, this.tabard);
   }
 
   private showBanner(text: string): void {
@@ -338,6 +424,7 @@ export class PlayScene extends Scene {
     this.closePauseMenu();
     this.banner.visible = false;
     this.banner.style.fill = C.text;
+    if (this.daily) this.leaveDaily();
     this.startMatch();
   }
 
@@ -366,7 +453,10 @@ export class PlayScene extends Scene {
     this.nameRight.anchor.set(1, 0.5);
     this.hud.addChild(this.bars, this.nameLeft, this.nameRight, this.pauseButton, this.banner, this.hint, this.teach.root);
     for (const t of [this.overlayTitle, this.overlayBody]) t.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayButton.root);
+    this.metaText.anchor.set(0.5);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.overlayButton.root, this.metaText, this.dailyButton.root, this.tabardButton.root);
+    this.dailyButton.root.visible = false;
+    this.tabardButton.root.visible = false;
   }
 
   override resize(): void {
@@ -397,6 +487,7 @@ export class PlayScene extends Scene {
     this.overlayTitle.position.set(w / 2, h / 2 - 130);
     this.overlayBody.position.set(w / 2, h / 2 - 15);
     this.overlayButton.place(w / 2, h / 2 + 105);
+    this.metaText.position.set(w / 2, h / 2 + 172);
   }
 
   private rivalLook(): KnightLook {
@@ -429,7 +520,7 @@ export class PlayScene extends Scene {
       if (look.emblem === "circle") g.circle(ex, 32, r).fill(look.color).stroke({ color: C.ink, width: OUT * 0.6 });
       else g.poly([ex, 32 - r - 3, ex + r + 3, 32, ex, 32 + r + 3, ex - r - 3, 32], true).fill(look.color).stroke({ color: C.ink, width: OUT * 0.6, join: "round" });
     };
-    drawBar(24, you.balance, PLAYER_LOOK, false);
+    drawBar(24, you.balance, playerLook(this.tabard), false);
     drawBar(this.muteX - 20 - barW, them.balance, this.rivalLook(), true);
     // Round pips.
     for (let i = 0; i < 2; i++) {
@@ -444,7 +535,11 @@ export class PlayScene extends Scene {
 
   override tapTargets(): TapTarget[] {
     const mute: TapTarget = { x: this.muteX, y: this.pauseRect.y, w: 88, h: 88, label: "mute" };
-    return this.mode === "paused" || this.mode === "busy" ? [mute] : [{ ...this.pauseRect, label: "pause" }, mute];
+    if (this.mode === "paused" || this.mode === "busy") return [mute];
+    const targets: TapTarget[] = [{ ...this.pauseRect, label: "pause" }, mute];
+    if (this.dailyButton.root.visible) targets.push({ ...this.dailyButton.bounds, label: "daily" });
+    if (this.tabardButton.root.visible) targets.push({ ...this.tabardButton.bounds, label: "colour" });
+    return targets;
   }
 
   private pointerOnPauseButton(): boolean {

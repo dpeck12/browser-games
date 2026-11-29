@@ -78,6 +78,7 @@ Difficulty is measured by bot-versus-bot win-rate floors over 16 rounds each: ha
 | Minute 1 | Rival 1 only, one arena, one weapon (estimate from round length, not measured) | Default |
 | Minute 5 | Rival 2 if match 1 was won (a clean 2-0 win is two rounds of at most 33 s each plus banners) | Beating the previous rival; saved as `rival` in `progress-v1` |
 | Minute 15 | Rival 3 and "Champion" repeat matches | Beating rival 2 |
+| After the first win, any day | A daily bout (a date-picked rival from the rivals reached; a win keeps the day done, a loss can be retried), a day streak with earned grace days, six achievements, and three extra tabard colours chosen from a button on the rival card | Winning a match once; counters and `Meta` (`src/meta.ts`, `packages/core/src/meta.ts`) |
 
 Beating a rival moves the save to the next one; losing keeps the same rival with a rematch. There is no rival picker: a returning player resumes at the rival they reached.
 
@@ -86,7 +87,7 @@ Beating a rival moves the save to the next one; losing keeps the same rival with
 - First session: not known yet (no player has played). Upper bound for one match is about 98 s.
 - Runs per session: not known yet. Each match is one "run" for the ad counter.
 - Time to see everything: three rivals means at least three won matches; with clean wins that is under 6 minutes of fighting. Estimate from the code, not measured.
-- Replay drivers: rematch after a loss, defending the title after "Champion!". There is no daily mode, no cosmetics, no extra weapons or arenas (all in the status log's "Planned, not built").
+- Replay drivers: rematch after a loss, defending the title after "Champion!". Since 29 Nov (#250, shared meta system) a player with a win also has a daily bout, a day streak, six achievements (5 and 20 wins, champion, 3 clean 2-0 wins, 3 title defences, 3 daily bouts) and tabard colours, each colour unlocked by one achievement (`src/meta.ts`). A save with no win sees none of it, so the first minute is still "tap to fight". The daily rival is `date seed % (rivals reached + 1)`, so it is always reachable, and a daily win does not move the ladder. The longer rival ladder in the ticket needs new rivals, balance runs and art, so it is not built; defending the title (an achievement) is the only reason to play after rival 3. Whether any of it brings players back is not known yet; test: cold playtest, count players who open a second day. There are still no extra weapons or arenas (the status log's "Planned, not built").
 
 ### 2.3 Reward cadence
 
@@ -96,6 +97,8 @@ Beating a rival moves the save to the next one; losing keeps the same rival with
 | Round pip, banner, round won sound | Round decided | At most every 30 s plus 1.6 s |
 | "Victory!" or "Champion!" panel, next rival name | Match won | Every 2 to 3 rounds |
 | Next rival | Match won | Per match; no long-term goal after rival 3 |
+| Daily result and achievement lines on the result card (one under the text, one under the button) | A daily bout won; a counter reaching its target | At most a few per session |
+| Streak line on the rival card | Matches on consecutive days | Once a day |
 
 ### 2.4 Monetisation
 
@@ -233,7 +236,8 @@ Frame time during a fight on a real low-end phone is not known yet. Test: `npm r
 | Sound cues, music, mute, ghost-hand teach, RunBreaks | In (26 Nov) | Listed in status log |
 | Phone check of the Poki-ready pass | Next | Thumbnail and screenshots exist, the phone check does not |
 | Round timer and hit count on the HUD | Not planned yet | Found in this doc: the timeout rule depends on both and neither is shown |
-| 6 to 8 weapons, hazard arenas, 8 to 10 rival ladder with unlocks | Planned | Status log: content is thin (score line 8) |
+| Daily bout, day streak, achievements, tabard colours (#250) | In (29 Nov) | Return loop on the shared `Meta`; tests in `src/meta.test.ts`, display test `e2e/return-loop.spec.ts` |
+| 6 to 8 weapons, hazard arenas, 8 to 10 rival ladder with unlocks | Planned | Status log: content is thin (score line 8). The ladder was part of #250 and stays here: it needs rivals, balance runs and art |
 | A/D lean, swipe-up jump, local 2-player | Planned | Not built |
 | Rewarded ads (retry a lost fight), trained AI | Planned | Hand-written rivals ship first; train only if playtests call the AI dull |
 
@@ -243,7 +247,7 @@ Frame time during a fight on a real low-end phone is not known yet. Test: `npm r
 |---|---|
 | Pause on blur or ad | Tab hidden pauses in banner or fighting (`onVisibility`); upright phone (`game.blocked`) pauses; `onAdStart` sets `game.paused` and mutes; resume waits for a tap and runs no ad. `gameplayStart` is called on the intro tap and resume, `gameplayStop` on pause and match end |
 | Ad calls | `portal.commercialBreak()` via `RunBreaks` only; `rewardedBreak` unused |
-| Saved data (keys, contents) | Namespace `floppy-knights`: `progress-v1` = `{ rival, wins }`, written when a match is won; the teach flag (`first-swing`); mute setting (shared `GameAudio`) |
+| Saved data (keys, contents) | Namespace `floppy-knights`: `progress-v1` = `{ rival, wins }`, written when a match is won; the teach flag (`first-swing`); `meta` (shared `Meta` record: streak, daily, achievements, collected colours) and `tabard` (chosen colour); mute setting (shared `GameAudio`) |
 | Storage blocked | `SafeStorage` keeps values in memory for the session, so progress is lost on reload; the game still runs |
 | Age rating | No rating declaration recorded for this game. Content is cartoon pillow knock-outs with no blood. CrazyGames checklist asks for PEGI-12 (`docs/crazygames-checklist.md`) |
 

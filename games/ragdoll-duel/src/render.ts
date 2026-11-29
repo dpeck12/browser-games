@@ -47,6 +47,15 @@ export interface KnightLook {
 export const PLAYER_LOOK: KnightLook = { color: TC.primary, emblem: "circle", plume: "ball" };
 
 /**
+ * Your unlockable tabard colours by id (see TABARDS in meta.ts). Every one is a theme colour, none is a rival colour
+ * or the danger red, and the round emblem and ball plume stay, so ownership never rests on colour alone.
+ */
+const TABARD_COLORS: Record<string, string> = { teal: TC.primary, sky: TM.water!, meadow: TM.slime!, cream: TM.bone! };
+export function playerLook(tabard: string): KnightLook {
+  return { ...PLAYER_LOOK, color: TABARD_COLORS[tabard] ?? PLAYER_LOOK.color };
+}
+
+/**
  * Rivals: warm gold, violet crystal and accent pink (hues far from the teal player and from the danger red used for low balance),
  * all with a diamond emblem and a spiked plume.
  */
