@@ -72,6 +72,9 @@ export function drawBuilding(g: Graphics, theme: GameTheme, r: { x: number; y: n
   const full = artH * look.h * 1.15;
   const bh = full * (0.6 + 0.4 * Math.min(1, stage / 2));
   const walls = tint(materialOf(theme, look.material));
+  // Paper cut-out: each sheet sits on a soft offset shadow.
+  g.roundRect(cx - bw / 2 + 3, ground - bh + 6, bw, bh, 4).fill({ color: T.ink, alpha: 0.1 });
+  g.roundRect(cx - bw / 2 + 2, ground - bh + 4, bw, bh, 4).fill({ color: T.ink, alpha: 0.14 });
   g.roundRect(cx - bw / 2, ground - bh, bw, bh, 4).fill(walls);
   if (stage === 0) {
     // A ruin: a broken top edge and a drift on the roofline.
@@ -81,6 +84,7 @@ export function drawBuilding(g: Graphics, theme: GameTheme, r: { x: number; y: n
   const roofColour = tint(darken(materialOf(theme, "brick"), 0.1));
   if (stage >= 2) {
     const top = ground - bh;
+    if (look.roof === "gable") g.poly([cx - bw * 0.62 + 3, top + 6, cx + 3, top - bw * 0.42 + 5, cx + bw * 0.62 + 3, top + 6]).fill({ color: T.ink, alpha: 0.14 });
     if (look.roof === "gable") g.poly([cx - bw * 0.62, top + 2, cx, top - bw * 0.42, cx + bw * 0.62, top + 2]).fill(roofColour);
     else if (look.roof === "steeple") g.poly([cx - bw * 0.6, top + 2, cx, top - bw * 1.05, cx + bw * 0.6, top + 2]).fill(roofColour);
     else if (look.roof === "dome") g.ellipse(cx, top + 2, bw * 0.62, bw * 0.38).fill(roofColour);

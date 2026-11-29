@@ -211,6 +211,8 @@ The idea that ties look to mechanic: the village starts as a desaturated blue-gr
 
 Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, cosy; music slow (about 70 bpm), soft plucked and felted piano; sound character wooden and woolly. Fits the "calm untimed" target the ticket asks for.
 
+**Art direction: Paper cut-out (#272, 29 Nov 2026).** Brief gains `art: "paper"`: Baloo 2 700 (already this game's mood font), no outlines, radius 24, panel 30, soft offset shadow 6. The backdrop is two ridges of card (the far one paler) with soft offset shadows and a fine seeded grain (520 flecks, drawn once into the static layer); the board plate and panels are paper sheets (`drawPanel` routes to the paper surface: wobbling edge, two offset shadow copies); tiles lose the slate outline and the ellipse shadow becomes two offset copies; each building stands on a soft offset shadow, gable roofs too. Saturation-equals-progress is unchanged. Layout, tap targets, text sizes, sim and levels unchanged. Critique 8 of 12 (`test-results/critique/hearthwick/critique.md`, scored by the drawing agent).
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |

@@ -15,6 +15,8 @@ import {
   displayFamily,
   displayStyle,
   drawIcon,
+  drawGrain,
+  drawPaperRidge,
   drawPanel,
   gameAudioHost,
   itchLinks,
@@ -986,8 +988,11 @@ export class PlayScene extends Scene {
     const vw = this.game.viewWidth;
     const g = this.backG.clear();
     g.rect(-640, 0, vw + 1280, 720).fill(T.bg);
-    g.ellipse(vw * 0.25, 760, vw * 0.55, 180).fill({ color: mix(T.bg, T.onPrimary, 0.6), alpha: 0.8 });
-    g.ellipse(vw * 0.8, 780, vw * 0.5, 190).fill({ color: mix(T.bg, T.onPrimary, 0.75), alpha: 0.8 });
+    // Paper cut-out ground: two ridges of card, the far one paler, each with a soft offset shadow, then fine grain.
+    drawPaperRidge(g, theme, -640, vw + 1280, 500, 720, 30, mix(T.bg, T.primary, 0.22), 11);
+    drawPaperRidge(g, theme, -640, vw + 1280, 590, 720, 26, mix(T.bg, T.primary, 0.4), 17);
+    drawPaperRidge(g, theme, -640, vw + 1280, 660, 720, 18, mix(T.bg, T.onPrimary, 0.7), 23);
+    drawGrain(g, theme, 0, 0, vw, 720, 5, 520);
     const b = this.boardG.clear();
     drawPanel(b, theme, this.bx - 12, BOARD_Y - 12, BOARD + 24, BOARD + 24);
     for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) b.roundRect(this.bx + x * CELL + 3, BOARD_Y + y * CELL + 3, CELL - 6, CELL - 6, 14).fill({ color: (x + y) % 2 === 0 ? T.bg : mix(T.bg, T.surface, 0.5), alpha: 0.9 });

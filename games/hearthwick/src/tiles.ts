@@ -41,8 +41,9 @@ export function drawTile(g: Graphics, theme: GameTheme, kind: number, o: TileDra
   const c = tileColour(theme, kind);
   const dark = darken(c, 0.25);
   const light = mix(c, T.bg, 0.45);
-  // Soft shadow under every tile.
-  g.ellipse(x, y + r * 0.85, r * 0.95, r * 0.28).fill({ color: T.ink, alpha: 0.18 * a });
+  // Paper shadow: two offset copies of a flat ellipse (never a blur) under every tile.
+  g.ellipse(x + r * 0.12, y + r * 0.92, r * 1.0, r * 0.3).fill({ color: T.ink, alpha: 0.1 * a });
+  g.ellipse(x + r * 0.08, y + r * 0.85, r * 0.9, r * 0.26).fill({ color: T.ink, alpha: 0.16 * a });
   switch (kind) {
     case 0: // log
       g.roundRect(x - r * 1.05, y - r * 0.68, r * 2.1, r * 1.36, r * 0.4).fill({ color: c, alpha: a });
@@ -67,7 +68,7 @@ export function drawTile(g: Graphics, theme: GameTheme, kind: number, o: TileDra
     case 3: // slate
       g.poly([x, y - r * 1.1, x + r * 0.95, y, x, y + r * 1.1, x - r * 0.95, y]).fill({ color: c, alpha: a });
       g.poly([x, y - r * 1.1, x + r * 0.95, y, x, y]).fill({ color: light, alpha: 0.4 * a });
-      g.poly([x, y - r * 1.1, x + r * 0.95, y, x, y + r * 1.1, x - r * 0.95, y]).stroke({ color: dark, width: 3, alpha: a });
+      g.poly([x, y + r * 1.1, x - r * 0.95, y, x, y]).fill({ color: dark, alpha: 0.35 * a });
       break;
     case 4: // pine
       g.rect(x - r * 0.14, y + r * 0.6, r * 0.28, r * 0.4).fill({ color: darken(c, 0.5), alpha: a });
