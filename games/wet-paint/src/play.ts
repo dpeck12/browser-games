@@ -379,7 +379,7 @@ export class PlayScene extends Scene {
     this.mode = "paused";
     this.portal.gameplayStop();
     this.overlay.visible = false;
-    this.pauseMenu.show(this.levelText.text);
+    this.pauseMenu.show(this.levelText.text, this.game.viewWidth);
   }
 
   /** Pause menu, Home: abandon the level and go to the title screen, as the Menu button does. */

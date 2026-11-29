@@ -26,6 +26,7 @@ type Hook = { __bg: { texts(): { text: string; x: number; y: number; width: numb
 
 for (const game of games) {
   test(`${game.folder}: pause menu has Resume and Home`, async ({ playwright, browserName }) => {
+    test.setTimeout(90_000); // under a loaded machine one game takes about 40 s
     const { close, page, errors } = await openGame(playwright[browserName], game.folder, device);
     try {
       await page.waitForFunction(() => (window as unknown as Hook).__bg?.texts, undefined, { timeout: LOAD_TIMEOUT });
@@ -78,6 +79,8 @@ for (const game of games) {
       };
       await openPause();
       expect(await has(/^paused$/i), `pause opens (texts: ${JSON.stringify((await texts()).map((t) => t.text).slice(0, 12))})`).toBe(true);
+      // PAUSE_SHOTS=<dir> saves a screenshot of every game's pause menu (to look at them side by side).
+      if (process.env.PAUSE_SHOTS) await page.screenshot({ path: `${process.env.PAUSE_SHOTS}/${game.folder}.png` });
       expect(await has(/^resume$/i), "Resume button").toBe(true);
       expect(await has(HOME), "a way home").toBe(true);
       expect(await has(/tap to resume/i), "no stale 'Tap to resume' text").toBe(false);

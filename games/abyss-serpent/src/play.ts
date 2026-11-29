@@ -247,7 +247,7 @@ export class PlayScene extends Scene {
     this.mode = "paused";
     this.portal.gameplayStop();
     this.overlay.visible = false;
-    this.pauseMenu.show(`Floor ${this.run.floor + 1}`);
+    this.pauseMenu.show(`Floor ${this.run.floor + 1}`, this.game.viewWidth);
   }
 
   private resume(): void {

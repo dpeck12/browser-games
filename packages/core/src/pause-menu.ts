@@ -37,33 +37,49 @@ export class PauseMenu {
   readonly root = new Container();
   readonly resumeButton: Button;
   readonly homeButton: Button;
+  private readonly dim = new Graphics();
+  private readonly panel = new Graphics();
   private readonly title: Text;
   private readonly subtitle: Text;
+  private w: number;
+  private h: number;
 
   constructor(
     private readonly theme: GameTheme,
     opts: PauseMenuOptions = {},
   ) {
-    const w = opts.w ?? FIELD.w;
-    const h = opts.h ?? FIELD.h;
-    const dim = new Graphics().rect(-640, 0, w + 1280, h).fill({ color: theme.colors.overlay, alpha: 0.75 }); // Bleeds past the view: the stage mask clips it, and an expand-fit view can be wider than the design (#178).
-    const panel = drawPanel(new Graphics(), theme, (w - PANEL_W) / 2, (h - PANEL_H) / 2, PANEL_W, PANEL_H);
+    this.w = opts.w ?? FIELD.w;
+    this.h = opts.h ?? FIELD.h;
     this.title = new Text({ text: themeCase(theme, "Paused"), style: displayStyle(theme, theme.scale.heading, { fill: theme.colors.accent }) });
     this.title.anchor.set(0.5);
-    this.title.position.set(w / 2, h * 0.28);
     this.subtitle = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center" }) });
     this.subtitle.anchor.set(0.5);
-    this.subtitle.position.set(w / 2, h * 0.4);
     this.resumeButton = new Button(theme, "Resume", "primary", BUTTON_W);
     this.homeButton = new Button(theme, opts.homeLabel ?? "Home", "secondary", BUTTON_W);
-    this.resumeButton.place(w / 2, h * 0.55);
-    this.homeButton.place(w / 2, h * 0.55 + this.resumeButton.height + 36);
-    this.root.addChild(dim, panel, this.title, this.subtitle, this.resumeButton.root, this.homeButton.root);
+    this.root.addChild(this.dim, this.panel, this.title, this.subtitle, this.resumeButton.root, this.homeButton.root);
     this.root.visible = false;
+    this.layout(this.w, this.h);
   }
 
-  /** Open the menu. `subtitle` says what is paused, for example "Level 3" or "Day 2". */
-  show(subtitle = ""): void {
+  /** Redraw for a screen of `w` x `h` design units. Games with an expanding view call this when the view width changes (or pass it to `show`). */
+  layout(w: number, h: number = this.h): void {
+    this.w = w;
+    this.h = h;
+    const theme = this.theme;
+    this.dim.clear().rect(0, 0, w, h).fill({ color: theme.colors.overlay, alpha: 0.75 });
+    drawPanel(this.panel.clear(), theme, (w - PANEL_W) / 2, (h - PANEL_H) / 2, PANEL_W, PANEL_H);
+    this.title.position.set(w / 2, h * 0.28);
+    this.subtitle.position.set(w / 2, h * 0.4);
+    this.resumeButton.place(w / 2, h * 0.55);
+    this.homeButton.place(w / 2, h * 0.55 + this.resumeButton.height + 36);
+  }
+
+  /**
+   * Open the menu. `subtitle` says what is paused, for example "Level 3" or "Day 2". Pass the game's current
+   * `viewWidth` when it uses an expanding view, so the menu is centred and the dimmer covers the whole screen.
+   */
+  show(subtitle = "", viewWidth?: number): void {
+    if (viewWidth !== undefined && viewWidth !== this.w) this.layout(viewWidth);
     this.subtitle.text = subtitle;
     this.root.visible = true;
   }

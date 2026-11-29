@@ -63,4 +63,20 @@ describe("PauseMenu", () => {
     expect(m.visible).toBe(false);
     expect(m.tapAt(centre(m.homeButton.bounds))).toBeNull();
   });
+
+  it("re-centres on a wider view when shown with its width", () => {
+    const m = new PauseMenu(theme);
+    expect(centre(m.resumeButton.bounds).x).toBe(640);
+    m.show("Floor 1", 1554);
+    expect(centre(m.resumeButton.bounds).x).toBe(777);
+    expect(centre(m.homeButton.bounds).x).toBe(777);
+    expect(m.tapAt({ x: 777, y: centre(m.homeButton.bounds).y })).toBe("home");
+  });
+
+  it("layout keeps the buttons on screen for a taller view too", () => {
+    const m = new PauseMenu(theme);
+    m.layout(720, 1280);
+    expect(m.homeButton.bounds.y + m.homeButton.bounds.h).toBeLessThanOrEqual(1280);
+    expect(centre(m.resumeButton.bounds).x).toBe(360);
+  });
 });

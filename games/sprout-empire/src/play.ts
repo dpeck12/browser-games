@@ -354,7 +354,7 @@ export class PlayScene extends Scene {
     this.mode = "paused";
     this.portal.gameplayStop();
     this.overlay.visible = false;
-    this.pauseMenu.show();
+    this.pauseMenu.show("", this.game.viewWidth);
     this.save();
   }
 
