@@ -13,15 +13,17 @@ describe("daily pool", () => {
     expect(DAILY_POOL.length).toBeGreaterThanOrEqual(30);
   });
 
-  it("every entry parses, starts unsolved, and is solvable at exactly its par in a small search", () => {
-    for (const e of DAILY_POOL) {
+  // One test per entry, so each search has the suite's normal timeout to itself. One test over the whole pool needed
+  // a hard-coded 120 s that a loaded machine could still exceed (a slow run of one search failed all of them).
+  describe.each(DAILY_POOL.map((e) => [e.seed, e] as const))("entry seed %s", (_seed, e) => {
+    it("parses, starts unsolved, and is solvable at exactly its par in a small search", () => {
       const lv = parseLevel({ id: "d", name: "d", par: e.par, map: e.map });
-      expect(isSolved(lv, initialBoard(lv)), `seed ${e.seed}`).toBe(false);
+      expect(isSolved(lv, initialBoard(lv))).toBe(false);
       const r = solve(lv);
-      expect(r.minMoves, `seed ${e.seed}`).toBe(e.par);
-      expect(r.states, `seed ${e.seed}`).toBeLessThanOrEqual(60_000);
-    }
-  }, 120_000);
+      expect(r.minMoves).toBe(e.par);
+      expect(r.states).toBeLessThanOrEqual(60_000);
+    });
+  });
 
   it("has no duplicate maps", () => {
     expect(new Set(DAILY_POOL.map((e) => e.map)).size).toBe(DAILY_POOL.length);

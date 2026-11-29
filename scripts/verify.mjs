@@ -1,6 +1,6 @@
 // One local gate. Usage: npm run verify [-- --tier=0|1|2|3] [--keep-going]
 //   T0 fast     typecheck, lint, conventions, Vitest on files changed since origin/main (uncommitted included)
-//   T1 commit   T0 with the full Vitest suite, plus design checks (portfolio, source, design docs)
+//   T1 commit   T0 with the full Vitest suite, plus design checks (portfolio, source, design docs) and the script tests; T0 also checks asset licences
 //   T2 release  T1 plus portal bundle check and the layout spec (needs Playwright browsers)
 //   T3 extra    T2 plus frame-rate tests and the bundle size report
 // Writes test-results/summary.md (step, result, time, first error line). Run from PowerShell.
@@ -9,7 +9,10 @@ import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
+// Git Bash starts Node with a lower-case drive letter (c:\...). Vitest then sees "c:\" and "C:\" as two different
+// paths, loads itself twice and every suite fails with "Cannot read properties of undefined (reading 'config')".
+// The pre-push hook runs under Git Bash, so children are always started from an upper-case-drive root.
+const root = fileURLToPath(new URL("..", import.meta.url)).replace(/^[a-z]:/, (d) => d.toUpperCase());
 const args = process.argv.slice(2);
 const tier = Number((args.find((a) => a.startsWith("--tier=")) ?? "--tier=1").split("=")[1]);
 const keepGoing = args.includes("--keep-going");
@@ -28,6 +31,8 @@ const steps = [
   { name: "unit tests (all)", cmd: npx, args: ["vitest", "run"], tier: 1 },
   { name: "design: portfolio", cmd: "node", args: ["scripts/design/check-portfolio.mjs"], tier: 1 },
   { name: "design: docs", cmd: "node", args: ["scripts/check-design-docs.mjs"], tier: 1 },
+  { name: "asset licences", cmd: "node", args: ["scripts/assets.mjs"], tier: 0 },
+  { name: "script tests", cmd: "node", args: ["--test", "scripts/*.test.mjs", "scripts/portal-checks/*.test.mjs"], tier: 1 },
   { name: "portal bundles", cmd: "node", args: ["scripts/check-portal-bundles.mjs"], tier: 2 },
   { name: "layout specs", cmd: npx, args: ["playwright", "test", "--project=chromium", "e2e/layout.spec.ts"], tier: 2 },
   { name: "frame rates", cmd: npm, args: ["run", "--silent", "test:frame-rates"], tier: 3 },
@@ -38,7 +43,7 @@ function run(step) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     let out = "";
-    const p = spawn(step.cmd, step.args, { cwd: root, shell: process.platform === "win32", env: { ...process.env, FORCE_COLOR: "0" } });
+    const p = spawn(step.cmd, step.args, { cwd: root, shell: process.platform === "win32", env: { ...process.env, FORCE_COLOR: "0", PWD: root, INIT_CWD: root } });
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (out += d));
     p.on("close", (code) => resolve({ ...step, code, out, secs: (Date.now() - t0) / 1000 }));

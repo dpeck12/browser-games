@@ -109,7 +109,7 @@ Which games have which portal scripts:
 | Wobble Wheels | all seven |
 | Third set | `build:itch` only |
 
-Zip the **contents** of `dist/` (with `index.html` at the top of the zip) and put the zip in `release/` (git-ignored). Use forward-slash paths in the zip; see the Windows notes below. Pre-upload checklists: [Poki](docs/poki-checklist.md), [CrazyGames](docs/crazygames-checklist.md), [GameDistribution](docs/gamedistribution-checklist.md), [GameMonetize](docs/gamemonetize-checklist.md), [itch.io](docs/itch-checklist.md).
+**One command packages a game:** `npm run package -- <game> <portal>` (for example `npm run package -- merge-dock gamepix`; `npm run package -- --list` shows each game's portals). It builds in the portal's mode, checks the build (no test hook, relative paths, `index.html` at the top) and writes `release/<game>-<portal>-<commit>.zip` with forward-slash paths. The commit in the name is HEAD, so it refuses when `games/<game>`, `packages/` or the shared build config have uncommitted changes (commit first; `--allow-dirty` gives a `-dirty` zip that is not for upload). For Merge Dock, update `docs/merge-dock-versions.md` after the upload. By hand, it is the same thing: zip the **contents** of `dist/` (with `index.html` at the top) into `release/` (git-ignored) with forward-slash paths; see the Windows notes below. Pre-upload checklists: [Poki](docs/poki-checklist.md), [CrazyGames](docs/crazygames-checklist.md), [GameDistribution](docs/gamedistribution-checklist.md), [GameMonetize](docs/gamemonetize-checklist.md), [itch.io](docs/itch-checklist.md).
 
 > **About the `.env.<portal>` files.** They are tracked in git: each holds only `VITE_PORTAL` and public portal game IDs, never secrets. A game with no `.env.<portal>` file falls back to the local stub driver, so a missing file gives a build that looks fine but has no portal code. Plain `.env` and `.env.local` stay git-ignored; put anything secret there.
 
@@ -120,7 +120,10 @@ Run from PowerShell.
 - `npm run verify -- --tier=0` (fast: typecheck, Biome lint, conventions, tests for changed files), `--tier=1` (before commit: full tests, design checks), `--tier=2` (before an upload: portal bundles, layout specs), `--tier=3` (adds frame rates and bundle size). Add `--keep-going` to run past a failure. A summary lands in `test-results/summary.md`.
 - `npm run lint`: Biome (correctness rules, no formatter). `npm run lint:conventions`: no `Math.random` in sim code, no portal SDK outside `@bg/portal`, no raw hex.
 - `npm run coverage`: line coverage per game and package, with a to-do list of files under 70%, in `test-results/coverage/coverage.md`.
-- Pre-push hook (simple-git-hooks, installed by `npm install`): runs tier 0 and `npm audit --audit-level=high`. Skip once with `SKIP_SIMPLE_GIT_HOOKS=1 git push` or `git push --no-verify`.
+- Pre-push hook (simple-git-hooks, installed by `npm install`): runs tier 0 and `npm audit --audit-level=high`. Skip once with `SKIP_SIMPLE_GIT_HOOKS=1 git push` or `git push --no-verify`. The hook runs under Git Bash; `scripts/verify.mjs` starts every step from an upper-case-drive path (`C:\...`), so Vitest no longer loads twice there (see Windows notes). Push from PowerShell all the same.
+- `npm run assets`: every file a game ships in `public/` must match a licence rule in `docs/asset-manifest.json` (author, licence, where it was checked), and fonts need their OFL text beside them; part of tier 0. `-- --sizes` prints sizes per game and kind and the biggest files; `-- --write` regenerates `docs/asset-licences.md`.
+- `npm run test:scripts`: Node tests for the scripts (`scripts/*.test.mjs`): zip writer, `package`, `new-game`, `assets`, dashboards. Part of tier 1.
+- Long browser specs (need `npm run build:display` first; narrow with `GAMES=a,b`): `npm run test:monkey` (seeded random input, 60 s a game, `MONKEY_SEED=n` replays), `test:saves` (bad or missing storage), `test:autoplay` (a bot plays the real build to a game over and retries), `test:soak` (10 minutes, heap, DOM nodes and frame time). Property tests (fast-check) sit beside the sims as `*.property.test.ts` and run with the normal suite. Plan and status: [docs/testing-strategy.md](docs/testing-strategy.md).
 
 ### Meta layer (reasons to come back)
 
@@ -140,7 +143,7 @@ Rules: no fake timers, no expiry on anything earned, only the streak count reset
 
 ### Windows notes
 
-- Run tests from PowerShell or a `C:/...` path. Git Bash's `/c/...` path makes Vitest load twice and every suite fails with "Cannot read properties of undefined (reading 'config')". This, not a broken toolchain, was the cause of the earlier "tests can't run" note.
+- Run tests from PowerShell or a `C:/...` path. Git Bash's `/c/...` path makes Vitest load twice and every suite fails with "Cannot read properties of undefined (reading 'config')". This, not a broken toolchain, was the cause of the earlier "tests can't run" note. The real cause (found 29 Nov 2026): Git Bash starts Node with a lower-case drive letter (`c:\...`), and Vitest then sees `c:\` and `C:\` as two different paths. `npm run verify` now normalises this for everything it starts, so the pre-push hook works from Git Bash; a bare `npx vitest` typed in Git Bash still needs `cd C:/Users/...` first.
 - If a build fails with `EPERM ... dist\assets`, a process (a shell or `vite preview`) was started inside that `dist` folder and is locking it. Close it and rebuild.
 - Zips with forward-slash paths only. PowerShell 5.1's `Compress-Archive` writes `assets\file.js`, which some servers unpack wrongly.
 
@@ -181,7 +184,8 @@ The rule that keeps the games testable: **rules live in `src/sim/` and take a se
 
 ## Adding a game
 
-1. Copy the closest existing game folder (an arcade game: `orbit-arcade`; a puzzle: `light-puzzle`; an idle game: `idle-colony`) and rename it in `package.json`, `index.html` and the root `dev:<folder>` script.
+0. **Fastest start:** `npm run new-game -- <folder> "Game Title"` (folder like `tap-tempo`). It writes a small, complete game (seeded sim with tests, title, pause with Resume and Home, game over and retry, mute, save, portal wiring, autoplay hook, themed from a brief) that typechecks and passes the shared e2e specs, adds the brief and the `dev:<folder>` script, and creates the design doc from the template (a stub: the doc must be written and pass `npm run check:design-docs` before real game code, per CLAUDE.md). It prints the next steps and refuses to overwrite anything.
+1. Or copy the closest existing game folder (an arcade game: `orbit-arcade`; a puzzle: `light-puzzle`; an idle game: `idle-colony`) and rename it in `package.json`, `index.html` and the root `dev:<folder>` script.
 2. Run `npm install` so the workspace links it.
 3. Write the simulation in `src/sim/` first, with tests: the core loop, plus a difficulty or pacing band that a bot or persona has to land in.
 4. Add `.env.<portal>` files and the `build:*` scripts for the portals you target.

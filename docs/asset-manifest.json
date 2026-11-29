@@ -1,0 +1,77 @@
+{
+  "_about": "Every file a game ships in games/<game>/public/ must match a rule here (npm run assets checks it, and verify tier 1 runs the check). First matching rule wins, so put specific rules before general ones. status: verified = the licence was read in the source pack or page and the evidence names where; claimed = the game's code or docs say so, not re-checked file by file. Regenerate the readable table with: npm run assets -- --write",
+  "rules": [
+    {
+      "id": "Merge Dock sound effects",
+      "match": "games/merge-dock/public/sfx/*.ogg",
+      "author": "Kenney (kenney.nl)",
+      "source": "Kenney Impact Sounds, Interface Sounds and Music Jingles",
+      "licence": "CC0 1.0",
+      "evidence": "games/merge-dock/public/CREDITS.md, one row per file; licence texts in games/merge-dock/public/credits/",
+      "status": "verified"
+    },
+    {
+      "id": "Merge Dock music",
+      "match": "games/merge-dock/public/music/music.ogg",
+      "author": "Abstraction (Benjamin Burnes, Tallbeard Studios)",
+      "source": "Music Loop Bundle, tallbeard.itch.io/music-loop-bundle",
+      "licence": "CC0 1.0",
+      "evidence": "games/merge-dock/public/CREDITS.md and credits/abstraction-music-loop-bundle_LICENSE.txt",
+      "status": "verified"
+    },
+    {
+      "id": "Merge Dock credits and licence texts",
+      "match": ["games/merge-dock/public/CREDITS.md", "games/merge-dock/public/credits/*.txt"],
+      "author": "copied from the source packs",
+      "source": "the packs above",
+      "licence": "licence texts, not assets",
+      "evidence": "the files themselves",
+      "status": "verified"
+    },
+    {
+      "id": "Sound effects from Kenney Interface Sounds",
+      "match": "games/*/public/sfx/*.ogg",
+      "author": "Kenney (kenney.nl)",
+      "source": "Kenney Interface Sounds, kenney.nl/assets/interface-sounds",
+      "licence": "CC0 1.0",
+      "evidence": "comment in each game's main.ts ('Kenney Interface Sounds (CC0)'); the pack licence is copied in games/merge-dock/public/credits/kenney-interface-sounds_License.txt. Not checked file by file.",
+      "status": "claimed"
+    },
+    {
+      "id": "Fonts (SIL Open Font License)",
+      "match": "games/*/public/fonts/*.woff2",
+      "author": "the font authors, per family",
+      "source": "Google Fonts families copied by scripts/design/fetch-fonts.mjs",
+      "licence": "OFL-1.1",
+      "evidence": "the <family>-OFL.txt next to each file (npm run assets fails if it is missing); docs/art-directions.md records the 29 Nov check of the new families",
+      "status": "verified"
+    },
+    {
+      "id": "Font licence texts",
+      "match": "games/*/public/fonts/*-OFL.txt",
+      "author": "the font authors",
+      "source": "copied with the font",
+      "licence": "OFL-1.1 text, not an asset",
+      "evidence": "the files themselves",
+      "status": "verified"
+    },
+    {
+      "id": "Letterfall word list",
+      "match": "games/letterfall/public/words.txt",
+      "author": "Alan Beale (ENABLE word list)",
+      "source": "https://sources.debian.org/src/scowl/6-2/r/enable/README, filtered by games/letterfall/scripts/build-words.mjs",
+      "licence": "Public Domain",
+      "evidence": "games/letterfall/public/LICENSE-words.txt quotes the release statement",
+      "status": "verified"
+    },
+    {
+      "id": "Letterfall word list licence",
+      "match": "games/letterfall/public/LICENSE-words.txt",
+      "author": "ENABLE authors",
+      "source": "the ENABLE readme",
+      "licence": "licence text, not an asset",
+      "evidence": "the file itself",
+      "status": "verified"
+    }
+  ]
+}

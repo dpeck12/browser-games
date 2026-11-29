@@ -56,6 +56,9 @@ export function gameConfig(overrides: UserConfig = {}): UserConfig {
       alias: [{ find: /^pixi\.js$/, replacement: PIXI_BUNDLE }],
     },
     build: {
+      // Kept at es2022 on purpose (#219): `esnext` gives a byte-identical bundle (Ringhop, 29 Nov 2026, 893,688 bytes both
+      // ways) and `es2020` is 0.7% bigger, so a newer target buys nothing and an older one costs size. The games use
+      // top-level await in main.ts, which is ES2022 (Chrome 89, Safari 15, Firefox 89). Evidence: docs/testing-strategy.md.
       target: "es2022",
       assetsInlineLimit: 4096,
       sourcemap: false,
