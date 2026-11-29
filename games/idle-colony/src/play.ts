@@ -1,4 +1,4 @@
-import { Button, EndPanel, MusicBed, MuteButton, Particles, PauseMenu, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, EndPanel, inkRect, MusicBed, MuteButton, Particles, PauseMenu, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
@@ -575,7 +575,7 @@ export class PlayScene extends Scene {
     // Tabs.
     this.tabRects.forEach((r, i) => {
       const on = i === this.upgTab;
-      g.roundRect(r.x, r.y, r.w, r.h, theme.shape.radius).fill(on ? C.primary : C.surface);
+      inkRect(g, theme, r.x, r.y, r.w, r.h, theme.shape.radius, on ? C.primary : C.surface, { hatch: on ? 12 : 0 });
       const label = this.tabTexts[i]!;
       label.style.fill = on ? C.onPrimary : C.text;
       label.alpha = on ? 1 : 0.8;
@@ -589,8 +589,8 @@ export class PlayScene extends Scene {
       if (!show) return;
       const bought = upgradeBought(s, i);
       const ok = canAffordUpgrade(s, i);
-      g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).fill(bought ? FILL_DONE : ok ? FILL_OK : FILL_NO);
-      if (ok) g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).stroke({ color: C.accent, width: 3 + pulse * 2 });
+      inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, bought ? FILL_DONE : ok ? FILL_OK : FILL_NO);
+      if (ok) inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, C.accent, { wash: 0, width: 3 + pulse * 2 });
       setText(t.name, u.name);
       setText(t.desc, u.desc);
       setText(t.cost, bought ? "Bought" : `${formatNumber(u.cost)} metal`);
@@ -610,8 +610,8 @@ export class PlayScene extends Scene {
         const chosen = picked === oi;
         const closed = picked >= 0 && !chosen;
         const ok = canChooseDoctrine(s, ti, oi);
-        g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).fill(chosen ? FILL_DONE : ok ? FILL_OK : FILL_NO);
-        if (ok) g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).stroke({ color: C.accent, width: 3 + pulse * 2 });
+        inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, chosen ? FILL_DONE : ok ? FILL_OK : FILL_NO);
+        if (ok) inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, C.accent, { wash: 0, width: 3 + pulse * 2 });
         setText(t.name, chosen ? `✓ ${o.name}` : o.name);
         setText(t.desc, o.desc);
         t.name.position.y = r.y + 8;
@@ -842,11 +842,11 @@ export class PlayScene extends Scene {
       if (!v) return;
       const x = c.x + i * (c.w + c.gap);
       const current = i === 0;
-      g.roundRect(x, c.y, c.w, c.h, PANEL_R).fill(current ? FILL_OK : FILL_NO);
+      inkRect(g, theme, x, c.y, c.w, c.h, PANEL_R, current ? FILL_OK : FILL_NO);
       if (current) {
         g.roundRect(x + 22, c.y + c.h - 18, c.w - 44, 8, 4).fill({ color: "#000000", alpha: 0.4 });
         g.roundRect(x + 22, c.y + c.h - 18, Math.max(8, (c.w - 44) * v.progress), 8, 4).fill(M.gold!);
-        g.roundRect(x, c.y, c.w, c.h, PANEL_R).stroke({ color: C.accent, width: 2 });
+        inkRect(g, theme, x, c.y, c.w, c.h, PANEL_R, C.accent, { wash: 0, width: 2.5 });
       }
       setText(text, v.goal.label);
       // A long label shrinks a little rather than spilling out of its chip.
@@ -896,8 +896,8 @@ export class PlayScene extends Scene {
       const r = this.shopRects[i]!;
       const ok = canAfford(s, i);
       const owned = s.counts[i] ?? 0;
-      g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).fill(ok ? FILL_OK : FILL_NO);
-      if (ok) g.roundRect(r.x, r.y, r.w, r.h, PANEL_R).stroke({ color: C.accent, width: owned === 0 ? 3 + pulse * 3 : 3 });
+      inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, ok ? FILL_OK : FILL_NO);
+      if (ok) inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, C.accent, { wash: 0, width: owned === 0 ? 3 + pulse * 3 : 3 });
       const t = this.shopTexts[i]!;
       setText(t.name, `${b.name}  ×${owned}`);
       setText(t.info, `+${formatNumber(b.rate * launchMultiplier(s.launches))} ore/s each`);
@@ -907,7 +907,8 @@ export class PlayScene extends Scene {
 
     const lr = this.launchRect;
     const ready = canLaunch(s);
-    g.roundRect(lr.x, lr.y, lr.w, lr.h, PANEL_R).fill({ color: ready ? C.primary : FILL_NO, alpha: ready ? 0.6 + 0.4 * pulse : 1 });
+    inkRect(g, theme, lr.x, lr.y, lr.w, lr.h, PANEL_R, ready ? C.primary : FILL_NO, { hatch: ready ? 14 : 0 });
+    if (ready) inkRect(g, theme, lr.x, lr.y, lr.w, lr.h, PANEL_R, C.accent, { wash: 0, width: 2 + pulse * 3 });
     this.launchText.style.fill = ready ? C.onPrimary : C.text;
     this.launchSub.style.fill = ready ? C.onPrimary : C.textMuted;
     setText(this.launchText, ready ? "Launch colony" : "Launch");

@@ -193,7 +193,9 @@ What the player must read, in priority order: (1) the current goal chip and its 
 
 ### 4.1 Identity
 
-Design brief (setting, mood, mode, energy): fire, calm, dark, medium, with the material set stone, fire, glow, gold (`scripts/design/briefs.mjs`, applied to `src/theme.ts`). A lumpy stone rock (fixed sum of sines, so every colony has the same outline) on a star field, with gold ore, fire-coloured smelters, glow habitats and crystal drills. The mechanic is "the rock fills up", so the picture is the progress bar: machines and orbiting drones appear on the rock as they are bought, and the rock shrinks to 75% of its size as it is mined out (`ColonyView.draw` in `src/render.ts`).
+Design brief (setting, mood, mode, energy): fire, calm, dark, medium, with the material set stone, fire, glow, gold, art direction **Ink sketch** in its chalk-on-slate form (#268), hue shift 40 and action shift -60 (`scripts/design/briefs.mjs`, applied to `src/theme.ts`): dark warm umber slate background (`#302412`), chalk-white text, sage primary (`#9dc494`), Patrick Hand 400 for titles and buttons and Nunito 600 for body. Every shape has a wobbling chalk outline drawn twice with a softened colour wash inside and a few hatch strokes for shade (`inkRect`, `inkCircle`, `inkPoly` in `packages/core/src/art-ink-neon.ts`); the wobble is seeded, so a shape keeps its outline from frame to frame. A lumpy stone rock (fixed sum of sines, so every colony has the same outline) on a star field, hatched on its lower right, with gold ore, fire-coloured smelters, glow habitats and crystal drills. The mechanic is "the rock fills up", so the picture is the progress bar: machines and orbiting drones appear on the rock as they are bought, and the rock shrinks to 75% of its size as it is mined out (`ColonyView.draw` in `src/render.ts`). Upgrade cards, tabs and the launch button are ink boxes. Text stays at 31 units or more and buttons at 88; layout, economy and first-minute flow are unchanged.
+
+Visual critique (`node scripts/design/critique-shots.mjs idle-colony`, 29 Nov 2026, rubric in `docs/visual-quality-rubric.md`): hierarchy 2, depth 2, cohesion 3, thumbnail 2, total 9 of 12. Scored by the agent that drew the art, because no second agent was available. Screenshots and `critique.md` are kept in `test-results/critique/idle-colony/` (not committed). Phone-size check at 852 x 393 and 315 x 250 done; text 31 units or more and 88 unit buttons come from the unchanged type scale and `Button`.
 
 ### 4.2 Juice and audio
 
@@ -338,7 +340,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Two wireframes with coordinates from the layout code, priorities, text sizes and tap sizes |
 | 3.3 | 2 | 3.3 table says what is and is not done, including confetti under reduced motion and no keyboard buying |
 | 3.4 | 2 | 3.4 table with phone, desktop and iframe, untested items named |
-| 4.1 | 2 | Brief values, shapes and why the picture is the progress bar |
+| 4.1 | 2 | Brief values, Ink sketch (chalk) rules, why the picture is the progress bar, and a passing visual critique |
 | 4.2 | 2 | 4.2 table per action with samples and volumes; licence caveat and unlistened music stated |
 | 4.3 | 1 | Moments and asset paths listed, but contents of the cover and videos were not checked |
 | 5.1 | 2 | 5.1 explains pure economy, shared offline code and the rate audit, and the seeded events caveat |

@@ -1,4 +1,4 @@
-import { darken, displayStyle, objectRadius } from "@bg/core";
+import { darken, displayStyle, hatchRect, inkCircle, inkColour, inkPoly, inkRect, objectRadius } from "@bg/core";
 import { Container, Graphics, Text } from "pixi.js";
 import { rockCapacity, type ColonyEvent, type ColonyState } from "./sim/economy";
 import { theme } from "./theme";
@@ -168,7 +168,10 @@ export class ColonyView {
       const a = (i / this.outline.length) * Math.PI * 2;
       pts.push(Math.cos(a) * ROCK.r * k, Math.sin(a) * ROCK.r * k);
     });
-    this.rockBody.poly(pts).fill(COLORS.rock).stroke({ color: COLORS.rockDark, width: 6 });
+    inkPoly(this.rockBody, theme, pts, COLORS.rock, { width: 5, seed: 17 });
+    // Hatched shading on the lower right, where the rock turns away from the light.
+    hatchRect(this.rockBody, 20, 70, 110, 70, inkColour(theme, COLORS.rock), 0.5, 10, 2);
+    hatchRect(this.rockBody, -120, 110, 80, 50, inkColour(theme, COLORS.rock), 0.4, 10, 2);
     // Craters.
     const craters: [number, number, number][] = [
       [-80, -60, 34],
@@ -178,13 +181,13 @@ export class ColonyView {
       [-130, 40, 14],
     ];
     for (const [x, y, r] of craters) {
-      this.rockBody.circle(x, y, r).fill(COLORS.rockDark).circle(x - r * 0.25, y - r * 0.25, r * 0.6).fill({ color: COLORS.rockLight, alpha: 0.2 });
+      inkCircle(this.rockBody, theme, x, y, r, COLORS.rockDark, { width: 3, seed: Math.round(x + y) });
     }
     // Ore veins.
     for (let i = 0; i < 9; i++) {
       const a = i * GOLDEN * 2;
       const d = ROCK.r * (0.3 + 0.5 * ((i * 37) % 10) / 10);
-      this.rockBody.circle(Math.cos(a) * d, Math.sin(a) * d, 6).fill({ color: COLORS.ore, alpha: 0.8 });
+      inkCircle(this.rockBody, theme, Math.cos(a) * d, Math.sin(a) * d, 7, COLORS.ore, { width: 2.5, seed: i + 3 });
     }
   }
 
@@ -192,13 +195,19 @@ export class ColonyView {
   private drawBuildings(s: ColonyState): void {
     const g = this.buildings.clear();
     const kinds: [number, (x: number, y: number, a: number) => void][] = [
-      [s.counts[1] ?? 0, (x, y) => g.roundRect(x - 11, y - 11, 22, 22, objectRadius(theme, 22, 22)).fill(COLORS.smelter).rect(x + 3, y - 20, 6, 10).fill(COLORS.smelterChimney)],
-      [s.counts[2] ?? 0, (x, y) => g.circle(x, y, 13).fill(COLORS.habitat).circle(x, y, 6).fill({ color: COLORS.light, alpha: 0.7 })],
+      [s.counts[1] ?? 0, (x, y) => {
+        inkRect(g, theme, x - 11, y - 11, 22, 22, objectRadius(theme, 22, 22), COLORS.smelter, { width: 3, seed: 3 });
+        inkRect(g, theme, x + 3, y - 22, 7, 12, 2, COLORS.smelterChimney, { width: 2.5, seed: 4 });
+      }],
+      [s.counts[2] ?? 0, (x, y) => {
+        inkCircle(g, theme, x, y, 13, COLORS.habitat, { width: 3, seed: 5 });
+        g.circle(x, y, 4).fill(COLORS.light);
+      }],
       [s.counts[3] ?? 0, (x, y, a) => {
         const c = Math.cos(a);
         const sn = Math.sin(a);
         // A small tower pointing outward from the rock.
-        g.poly([x - sn * 10, y + c * 10, x + sn * 10, y - c * 10, x + c * 34, y + sn * 34]).fill(COLORS.drill);
+        inkPoly(g, theme, [x - sn * 10, y + c * 10, x + sn * 10, y - c * 10, x + c * 34, y + sn * 34], COLORS.drill, { width: 3, seed: 6 });
       }],
     ];
     // Landing pads: every drone bought lights a pad on the inner rock, so the very first purchase visibly changes the rock.
