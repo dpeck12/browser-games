@@ -1,5 +1,6 @@
 import {
   Analytics,
+  artRect,
   Button,
   bodyStyle,
   consoleSink,
@@ -438,10 +439,10 @@ export class PlayScene extends Scene {
     this.view.setViewWidth(w);
 
     const b = (this.pauseRect = { x: w - 100, y: 8, w: 88, h: 88 });
+    this.pauseButton.clear();
+    this.pauseButton.roundRect(b.x, b.y, b.w, b.h, objectRadius(theme, b.w, b.h)).fill({ color: C.surface, alpha: 0.85 });
+    artRect(this.pauseButton, theme, b.x, b.y, b.w, b.h, objectRadius(theme, b.w, b.h), C.text, { fill: 0, glow: 1 });
     this.pauseButton
-      .clear()
-      .roundRect(b.x, b.y, b.w, b.h, objectRadius(theme, b.w, b.h))
-      .fill({ color: C.surface, alpha: 0.85 })
       .roundRect(b.x + 28, b.y + 22, 12, 44, 6)
       .roundRect(b.x + 48, b.y + 22, 12, 44, 6)
       .fill(C.text);
@@ -495,12 +496,9 @@ export class PlayScene extends Scene {
 
     const barW = 360;
     const x = (this.game.viewWidth - barW) / 2;
-    this.progressBar
-      .clear()
-      .roundRect(x, 30, barW, 10, 5)
-      .fill({ color: C.surface, alpha: 0.9 })
-      .roundRect(x, 30, Math.max(10, barW * p), 10, 5)
-      .fill(C.primary);
+    this.progressBar.clear();
+    this.progressBar.roundRect(x, 30, barW, 10, 5).fill({ color: C.surface, alpha: 0.9 });
+    artRect(this.progressBar, theme, x, 30, Math.max(10, barW * p), 10, 5, C.primary, { fill: 0.7, width: 2, glow: 1 });
 
     this.updateMetaUi();
 

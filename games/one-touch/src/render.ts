@@ -1,4 +1,4 @@
-import { Rng, darken, hashSeed, objectRadius } from "@bg/core";
+import { Rng, artLine, artPoly, artRect, artTexture, darken, hashSeed, neonGrid, objectRadius } from "@bg/core";
 import { Container, Graphics } from "pixi.js";
 import { GROUND_Y, TUNING, barEnds, wallGapCenter, type FlightState } from "./sim/flight";
 import type { Level } from "./sim/types";
@@ -13,7 +13,7 @@ const COLORS = {
   skyBottom: theme.colors.secondary,
   cloud: M.cloud!,
   // Pillars: opaque warm stone, much lighter than the dusk sky and unlike the faint clouds.
-  wall: M.stone!,
+  wall: theme.colors.accent,
   gustUp: M.water!,
   gustDown: M.fire!,
   bar: theme.colors.danger,
@@ -110,8 +110,11 @@ export class WorldView {
     const bands = 12;
     for (let i = 0; i < bands; i++) {
       const t = i / (bands - 1);
-      this.sky.rect(0, (this.height / bands) * i, this.width, this.height / bands + 1).fill(mix(COLORS.skyTop, COLORS.skyBottom, t));
+      this.sky.rect(0, (this.height / bands) * i, this.width, this.height / bands + 1).fill(mix(COLORS.skyTop, COLORS.skyBottom, t * 0.6));
     }
+    // Dark neon: a faint grid of the night sky and scanlines over it (the direction's texture).
+    neonGrid(this.sky, theme, 0, 0, this.width, GROUND_Y, 80, 0.06);
+    artTexture(this.sky, theme, 0, 0, this.width, this.height);
   }
 
   private drawClouds(camX: number): void {
@@ -122,7 +125,7 @@ export class WorldView {
       if (x < -150 || x > this.width + 150) continue;
       g.circle(x, c.y, c.r).circle(x + c.r * 0.9, c.y + c.r * 0.2, c.r * 0.7).circle(x - c.r * 0.9, c.y + c.r * 0.25, c.r * 0.6);
     }
-    g.fill({ color: COLORS.cloud, alpha: 0.12 });
+    g.stroke({ color: COLORS.cloud, width: 2, alpha: 0.22 });
   }
 
   private drawWorld(level: Level, s: FlightState, camX: number, time: number): void {
@@ -157,16 +160,22 @@ export class WorldView {
       const top = c - h.gapH / 2;
       const bottom = c + h.gapH / 2;
       const r = objectRadius(theme, h.w, h.w);
-      g.roundRect(x, -20, h.w, top + 20, r).roundRect(x, bottom, h.w, GROUND_Y - bottom + 20, r);
-      g.fill(COLORS.wall);
-      if (theme.shape.outline > 0) g.stroke({ color: theme.colors.ink, width: theme.shape.outline });
+      artRect(g, theme, x, -20, h.w, top + 20, r, COLORS.wall, { fill: 0.2 });
+      artRect(g, theme, x, bottom, h.w, GROUND_Y - bottom + 20, r, COLORS.wall, { fill: 0.2 });
     }
 
     for (const h of level.hazards) {
       if (h.kind !== "bar") continue;
       if (h.x + h.halfLength < left || h.x - h.halfLength > right) continue;
       const [x1, y1, x2, y2] = barEnds(h, s.t);
-      g.moveTo(x1 - camX, y1).lineTo(x2 - camX, y2).stroke({ color: COLORS.bar, width: TUNING.barThickness, cap: "round" });
+      // The bar is a capsule as thick as its hit area, drawn as a neon outline so what glows is what hurts.
+      const bx1 = x1 - camX;
+      const bx2 = x2 - camX;
+      const len = Math.hypot(bx2 - bx1, y2 - y1) || 1;
+      const nx = (-(y2 - y1) / len) * (TUNING.barThickness / 2);
+      const ny = ((bx2 - bx1) / len) * (TUNING.barThickness / 2);
+      artPoly(g, theme, [bx1 + nx, y1 + ny, bx2 + nx, y2 + ny, bx2 - nx, y2 - ny, bx1 - nx, y1 - ny], COLORS.bar, { fill: 0.3 });
+      artLine(g, theme, [bx1, y1, bx2, y2], COLORS.bar, 3);
       g.circle(h.x - camX, h.y, 7).fill(COLORS.pivot);
     }
 
@@ -183,7 +192,7 @@ export class WorldView {
 
     // Ground.
     g.rect(0, GROUND_Y, this.width, this.height - GROUND_Y).fill(COLORS.ground);
-    g.rect(0, GROUND_Y, this.width, 5).fill(COLORS.grass);
+    artLine(g, theme, [0, GROUND_Y, this.width, GROUND_Y], COLORS.grass, 4);
   }
 
   private drawKite(level: Level, s: FlightState, camX: number, crashed: boolean, bob: number, k: number): void {
@@ -202,7 +211,14 @@ export class WorldView {
         if (i === 0) g.moveTo(x, y);
         else g.lineTo(x, y);
       });
-      g.stroke({ color: COLORS.tail, width: 3 * k, alpha: 0.9, cap: "round", join: "round" });
+      g.stroke({ color: COLORS.tail, width: 6 * k, alpha: 0.14, cap: "round", join: "round" });
+      this.trail.forEach((p, i) => {
+        const x = p.x - camX - 14 * k - (n - i) * 2;
+        const y = p.y + Math.sin(i * 0.9) * 3;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      });
+      g.stroke({ color: COLORS.tail, width: 3 * k, alpha: 0.95, cap: "round", join: "round" });
     }
 
     const angle = crashed ? 1.2 : Math.atan2(s.vy, level.speed) * 0.8;
@@ -212,7 +228,7 @@ export class WorldView {
       [-16, 0],
       [0, 15],
     ].flatMap(([px, py]) => rotate(px! * k, py! * k, angle, kx, ky));
-    g.poly(pts, true).fill(crashed ? COLORS.kiteCrashed : this.kiteColor).stroke({ color: COLORS.kiteEdge, width: 2 * k });
+    artPoly(g, theme, pts, crashed ? COLORS.kiteCrashed : this.kiteColor, { fill: 0.35, width: 3 * k });
     const [ax, ay] = rotate(24 * k, 0, angle, kx, ky);
     const [bx, by] = rotate(-16 * k, 0, angle, kx, ky);
     const [cx, cy] = rotate(0, -15 * k, angle, kx, ky);

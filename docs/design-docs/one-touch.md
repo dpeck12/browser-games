@@ -184,7 +184,9 @@ Text sizes: level line and percent 28, attempt count and demo captions 31, hint 
 
 ### 4.1 Identity
 
-Design brief (`scripts/design/briefs.mjs`): setting sky, mood calm, mode dark, energy medium, action hue shift -120. In `src/theme.ts`: deep dusk background (`#081822`), pink kite (`#ec92e5`), lime accent (`#ace767`), Quicksand and Nunito, ink outlines. The scene is a dusk sky with faint clouds, stone pillars, a grass ground strip and a pink kite with a trail (`src/render.ts`). Calm look against a punishing mechanic is the intended contrast. The look is drawn from the same state the simulation uses ("what the player sees is exactly what collides", comment in `src/render.ts`), which is what makes a death feel fair.
+Design brief (`scripts/design/briefs.mjs`): setting sky, mood calm, mode dark, energy medium, art direction **Dark neon** (#267, `docs/art-directions.md`), hue shift 20 and action shift 90. In `src/theme.ts`: near-black navy background (`#010922`), teal kite (`#09e3c8`), pink accent (`#ffb7e6`), Chakra Petch 700 for titles (upper case, 0.06 tracking) and Nunito 600 for body, 3 unit outlines. The scene is a night sky of faint outlined clouds over a line grid with scanlines, pillars drawn as glowing accent-pink outlines, a green ground line, spinning bars as red neon capsules and a teal kite with a glowing tail (`src/render.ts` through the `neon*` helpers in `packages/core/src/art-ink-neon.ts`). A glow is a wider, fainter copy of the same line (two rings, no blur filter), and each shape is an outline with a dim tint, so a shape's hit area and what glows are the same. Calm look against a punishing mechanic is the intended contrast. The look is drawn from the same state the simulation uses ("what the player sees is exactly what collides", comment in `src/render.ts`), which is what makes a death feel fair. Text stays at 31 units or more and buttons at 88; layout and first-minute flow are unchanged.
+
+Visual critique (`node scripts/design/critique-shots.mjs one-touch`, 29 Nov 2026, rubric in `docs/visual-quality-rubric.md`): hierarchy 2, depth 2, cohesion 3, thumbnail 1, total 8 of 12. Scored by the agent that drew the art, because no second agent was available. Screenshots and `critique.md` are kept in `test-results/critique/one-touch/` (not committed). Phone-size check at 852 x 393 and 315 x 250 done; text 31 units or more and 88 unit buttons come from the unchanged type scale and `Button`.
 
 ### 4.2 Juice and audio
 
@@ -319,7 +321,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Two wireframes from the UI code, priority list and the admitted 28 px text |
 | 3.3 | 2 | Table with done and not done, including no reduced-motion option and colour-only gust cue |
 | 3.4 | 1 | Device table complete, iframe results for this game not rerun |
-| 4.1 | 2 | Brief, hex colours, fonts and the calm-look versus punishing-mechanic reasoning |
+| 4.1 | 2 | Brief, hex colours, fonts, the Dark neon drawing rules, a passing visual critique and the calm-look versus punishing-mechanic reasoning |
 | 4.2 | 2 | Per-action table including actions with no feedback, audio sources, preset values and the Playgama and Poki caveats |
 | 4.3 | 1 | Admits no shareable-moment features; candidates and covers listed, untested |
 | 5.1 | 2 | Says why a custom sim instead of Box2D, which core parts, and why determinism serves the solver |
