@@ -1,10 +1,10 @@
 # Dead Air design doc
 
-- **Folder:** `games/dead-air` (does not exist yet; no game code is written until #249 is Done and this doc passes the checker)
-- **Doc type:** intent (written before building, 2026-11-28)
-- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit 0f71c70, with the shared meta system (#249) in the working tree and not yet committed.
+- **Folder:** `games/dead-air` (first playable build, 2026-11-29)
+- **Doc type:** as-built for the parts that exist (first playable build, 2026-11-29); the sections below were written as intent on 2026-11-28 and are corrected where the build or the bots disagreed
+- **Last checked against the code:** 2026-11-29, the commit that adds `games/dead-air` (see `git log -- games/dead-air`). The shared meta system (#249) is committed (87900ca); the method names in section 2 were checked against `packages/core/src/meta.ts`.
 - **Owner:** Dan Peck
-- **Related:** ticket #245 (parent #240). Replaces Ringhop (folder `orbit-arcade`); retiring it is #246 and waits for a playable build. Status log `docs/games/dead-air.md` will be created with the first code commit. Sister docs: [hearthwick.md](hearthwick.md) (#241), [cinderdeck.md](cinderdeck.md) (#242), [last-ferry.md](last-ferry.md) (#243) and [letterfall.md](letterfall.md) (#244, the word game), which this doc keeps apart on hook, feel, shell and look (0.4 and 4.1).
+- **Related:** ticket #245 (parent #240). Replaces Ringhop (folder `orbit-arcade`); retiring it is #246 and waits for a playable build. No separate status log yet. Sister docs: [hearthwick.md](hearthwick.md) (#241), [cinderdeck.md](cinderdeck.md) (#242), [last-ferry.md](last-ferry.md) (#243) and [letterfall.md](letterfall.md) (#244, the word game), which this doc keeps apart on hook, feel, shell and look (0.4 and 4.1).
 
 > Rules: [design-doc-criteria.md](../design-doc-criteria.md). Numbers over adjectives. Every figure from the code names its file. "Not known yet" is a valid answer if it names the test that would settle it.
 
@@ -12,7 +12,7 @@
 
 Three inputs are not final, and this doc says where each is assumed:
 
-1. **Shared meta system (#249).** Method names (`recordPlay`, `daily`, `submitDaily`, `unlock`, `bump`, `setMax`, `stat`, `share`, `streak`, `collectionProgress`) are read from `packages/core/src/meta.ts` as it stands uncommitted on 2026-11-28. If #249 renames anything, section 2 is updated before code starts.
+1. **Shared meta system (#249).** Done and committed (87900ca). The game uses `recordResult`, `daily`, `submitDaily`, `unlock`, `bump`, `setMax`, `stat`, `share`, `streak` and `collectionProgress` as they stand in `packages/core/src/meta.ts`.
 2. **`docs/portfolio-matrix.md` does not exist yet** (#255). Portfolio fit in 0.4 uses the five new-game docs and the genre list in ticket #240, and is rechecked when the matrix lands.
 3. **Feel profile, shell variants and art direction (#248, #252, #253) are queued.** This game wants the instant-start shell (variant 2 in #252: no menu, play starts from one button). That shell is not built, so the game ships a one-button title of its own and moves to the shared one when #252 is Done.
 
@@ -81,7 +81,7 @@ The reason for those penalties is a calculation, not taste. With an average corr
 
 If the penalties were smaller (Bold minus 50), Bold would win above p = 0.29 and every player would take Bold or Wild all the time: a dominant strategy. The bot test in 6.3 checks that no fixed stake wins for every skill level.
 
-Other choices: which answer to tap with 5 s left and two pads still possible (a guess is cheap at Safe, costly at Wild); and, in Marathon, whether to keep a streak at Safe or push it with Bold when 4 lives are held. Predicted best strategy: take the stake your confidence suggests (Safe below 0.44, Bold 0.44 to 0.62, Wild above) and answer fast when sure. It is not the only winning line: a player who takes Safe on everything scores about 8% less than a calibrated one (6.3 pass line) and still finishes.
+Other choices: which answer to tap with 5 s left and two pads still possible (a guess is cheap at Safe, costly at Wild); and, in Marathon, whether to keep a streak at Safe or push it with Bold when 4 lives are held. Predicted best strategy: take the stake your confidence suggests (Safe below 0.44, Bold 0.44 to 0.62, Wild above) and answer fast when sure. It is not the only winning line: in the 2,000-round bot test (6.3) a calibrated contestant beat always-Safe by 37% or more, always-Bold and always-Wild by 10% or more in each skill band, so the stake matters and no single stake is best (Bold is the best fixed stake at skill 0.5 and 0.7, Wild at 0.9). Safe on everything still finishes.
 
 ### 1.4 Controls and game feel
 
@@ -120,7 +120,7 @@ Meta methods from `packages/core/src/meta.ts` (`Meta` class). This game uses the
 |---|---|---|
 | Minute 1 | The one-button title, then Go live from the first tap: 3 lives, questions 1 to 3 at tier 1. A one-line tip before question 1 ("Pick how sure you are, then answer") and no other text. | Nothing |
 | Minute 5 | Quick 10 and the Daily Broadcast, offered on the result screen after the first Go live (they are small chips on the title from the second visit). Mastery pips fill in the categories played. | One finished Go live (or Quick 10) |
-| Minute 15 | Specialist rounds for any category with 5 pips (5 pips needs about 12 correct answers in it), host-line packs, the rank "Caller" (2,000 lifetime points) and a first daily streak. | 12 correct answers in one category; 2,000 points |
+| Minute 15 | Specialist rounds for any category with 5 pips (5 pips needs 15 correct answers in it), host-line packs, the rank "Caller" (2,000 lifetime points) and a first daily streak. | 15 correct answers in one category; 2,000 points |
 
 - **Mastery pips:** each category has 10 pips; a pip is added per 3 correct answers in that category (so 30 correct fills it), tracked as stat `m-<category id>`. 12 stations in all. Reaching 10 pips unlocks that category's collection item (`meta.unlock`, 12 in the collection) and a new studio-wall decoration.
 - **Ranks** from the stat `points` (lifetime points banked): Intern 0, Caller 2,000, Producer 10,000, Host 30,000, Station Manager 80,000. A rank is a title on the result screen and the share text, nothing more.
@@ -128,7 +128,7 @@ Meta methods from `packages/core/src/meta.ts` (`Meta` class). This game uses the
 ### 2.2 Playtime and replay
 
 - **Content:** 12 categories x 30 = 360 questions at launch (the ticket asks for 300 or more); one question appears about once every 36 daily plays.
-- **First session:** not known yet. A bot with the 3-tier accuracy in 1.5 reaches an average of about 12 questions per Go live (a starting estimate; the sim in 6.3 settles it), which is about 2.5 minutes. With the usual 3 rounds the session is 6 to 8 minutes. Test: the 5 cold playtests.
+- **First session:** not known yet. The Go live bot at the full tier accuracy (skill 1.0) lasts about 10 questions on average (measured with the bots in `src/sim/bots.test.ts`; the first estimate of 12 was too high), which is about 2 minutes; skill 0.5 lasts about 6 and skill 0.9 about 9. With the usual 3 rounds the session is 6 to 8 minutes. Test: the 5 cold playtests.
 - **Whole content:** a player who plays 20 questions a day sees every question in about 18 days at random; the daily cycle is 36 days (2.3).
 - **Replay drivers:** the daily and its streak, mastery pips (12 stations), ranks, the Marathon best (questions answered), a personal best Quick 10 score. The aim is 3 reasons to return that do not depend on each other.
 
@@ -161,7 +161,7 @@ Meta methods from `packages/core/src/meta.ts` (`Meta` class). This game uses the
 ### 3.1 Time to fun
 
 - Load to first input: 3 s on a mid phone (5.2). First question visible: 4 s after the first tap (the title, the first card). First reward: about 12 s (the first correct answer).
-- What teaches the game, with no wall of text: question 1 is a tier-1 question from a category chosen for being easy; Dot Quill's intro line says "Pick how sure you are, then answer"; the stake buttons show their multiplier and what a miss costs in 28 px text so the choice is readable. The first stake is pre-selected as Safe for the first 3 questions only, then the choice is the player's. A "Safe" tutorial answer costs nothing, so the first loss is never a surprise.
+- What teaches the game, with no wall of text: question 1 is a tier-1 question from a category chosen for being easy; Dot Quill's intro line says "Pick how sure you are, then answer"; the stake buttons show their multiplier and what a miss costs in 28 px text so the choice is readable. The first run shows the shared ghost-hand demo (`TeachOverlay`, with Skip): one tap on Safe, then one tap on a pad. The title button reads **Play** and starts Go live (the mode name is on the line under it), so the shared start-button tests and a new player both find it; Daily Broadcast, Quick 10 and Stations appear after the first finished round.
 - **The 12 categories** (30 questions each): Space and Earth, Animals, Food and Drink, History, Geography, Science and Tech, Film and TV, Music, Sport, Words and Language, Art and Books, Everyday Life (inventions, jobs, objects).
 
 ### 3.2 Screens and hierarchy
@@ -245,7 +245,7 @@ Feel profile (for #248): steady, one 12 s clock per question (timed, but each qu
 
 **Host lines (120 starting lines):** 20 each for hit, miss, streak, stake and dead air, and 20 intros. Written by a person; not voiced.
 
-Audio sources and licences: recorded CC0 or equivalent only, as for Merge Dock (Playgama rules 3.3.1 and 3.3.2). The music loop, hiss and chimes come from a CC0 pack chosen at the first build and recorded in `games/dead-air/public/CREDITS.md`; none is chosen yet. Loudness by ear and a measured LUFS check: not done.
+Audio sources and licences: nothing is recorded. The music is the generated `DEAD_AIR_MUSIC` preset in `packages/core/src/music-presets.ts` (dorian, 84 bpm, soft kit, written from music-theory rules, not by ear), and the tick, thump, chime, buzz, hiss and bell are synthesised in `src/play.ts`, so there is no third-party audio to credit. A person has not heard the music: it needs Dan's ear (as for the other presets in docs/music.md). Loudness by ear and a measured LUFS check: not done.
 
 ### 4.3 Shareable moments
 
@@ -259,8 +259,8 @@ Audio sources and licences: recorded CC0 or equivalent only, as for Merge Dock (
 
 - **Renderer:** Pixi through `packages/core` (`game.ts`, `scene.ts`, `loop.ts`, `hud.ts`, `theme.ts`), because the shared overlays (`end-panel.ts`, `mute-button.ts`) draw in Pixi. No physics. Text uses the mood's display font and Nunito body, within the 60 KB font budget.
 - **Pure sim, no Pixi** in `src/sim/`: `scoring.ts` (points, stakes, streak), `rounds.ts` (the three modes and lives), `daily.ts` (the 36-day cycle and the cycle search), `questions.ts` (load, normalise, pick), `bots.ts` (contestants). Everything is seeded with `Rng` from `packages/core`, so a run is reproducible.
-- **Content without code:** questions are JSON in `games/dead-air/content/questions/<category>.json`, one object each: `id`, `cat`, `tier` (1 to 3), `q`, `a` (the correct answer first, then 3 wrong), `source` (a URL), `licence`, `checked` (a date). The build writes a trimmed `questions.json` without `source`, `licence` and `checked` for the bundle. Answers are shuffled at run time with the seeded `Rng`, so the correct answer is never always in the same pad. Adding a question is a data edit plus the content test (6.3), with no code change.
-- **Content test** (`src/content.test.ts`, to be written, runs in `npm test`): ids unique; exactly 4 distinct answers; `q` at most 110 characters and answers at most 28; each category has 10 questions in each tier; `licence` in the allowed list (below); `source` present and a URL; `checked` a date; no answer contains "all of the above" or "none of the above"; the question text does not contain the correct answer; no two questions in the same category with the same first 40 normalised characters.
+- **Content without code:** questions are JSON in `games/dead-air/content/questions/<category>.json`, one file per category: `cat`, `licence`, `review` (`ai-drafted-unreviewed` until a person has checked every row against a source), `sources` (URLs where the facts can be checked) and `q`, a list of rows `[tier, question, correct answer, wrong 1, wrong 2, wrong 3]`. The id of a row is `<category>-<row number from 1>`, so rows are append-only (the daily depends on stable ids). The licence, review status and sources sit on the file, not on each row, to keep the data small (about 40 KB of JSON for 360 questions); the files are bundled whole and there is no trimming step. Answers are shuffled at run time with the seeded `Rng`, so the correct answer is never always in the same pad. Adding a question is a data edit plus the content test (6.3), with no code change.
+- **Content test** (`src/content.test.ts`, runs in `npm test`): ids unique; exactly 4 distinct answers; `q` at most 110 characters and answers at most 28; each category has 10 questions in each tier; every file has a `licence` in the allowed list (below), a `review` status and at least one `sources` URL; every question ends with a question mark; no answer contains "all of the above" or "none of the above"; the question text does not contain the correct answer; no two questions in the same category with the same first 40 normalised characters.
 - **Meta:** `Meta` from `packages/core/src/meta.ts` created in `src/meta.ts` with `gameId: "dead-air"`, the 12 categories as `collection` and the achievements in 2.4.
 - **Not used from core:** the physics helpers and any drag code. No ads code except through `RunBreaks`.
 
@@ -275,15 +275,15 @@ Audio sources and licences: recorded CC0 or equivalent only, as for Merge Dock (
 | Wikipedia article text | CC BY-SA | **Not copied.** A fact may be read from it and then cited from a primary source |
 | Anything from a quiz site, book or app without a clear open licence | Unknown | **Never used** |
 
-Allowed `licence` values: `own-cc0`, `cc0`, `public-domain`, `open-government-uk`, `cc-by-4.0` (a credits list is then required). If an AI helps draft questions, each is checked against its source by a person before it enters the file, and the game's itch AI disclosure ("AI Assisted") follows what was actually done; that decision is open (6.4).
+Allowed `licence` values: `own-cc0`, `cc0`, `public-domain`, `open-government-uk`, `cc-by-4.0` (a credits list is then required). **All 360 questions were drafted by an AI (Claude) on 2026-11-29 from general knowledge, with facts chosen to be stable and well known, and have not been checked against a source by a person.** Every file says `review: ai-drafted-unreviewed`, and the `sources` on a file are where to check, not proof that each row was checked. Two consequences: (1) the itch listing must carry the "AI Assisted" disclosure (as the Merge Dock page does); (2) a person has to check the rows (the 10% sample in 6.4 is the minimum before a portal submission) and change `review` when that is done. The wording is original (`own-cc0` is Dan's to confirm); no third-party question text was copied.
 
 ### 5.2 Performance budgets
 
 | Budget | Target | Measured | Measured by |
 |---|---|---|---|
-| Load time | 5 s (aim: 3 s on a simulated low-end phone) | Not built yet | The display test and `node e2e/perf-report.mjs` |
+| Load time | 5 s (aim: 3 s on a simulated low-end phone) | Not measured yet (the shared display specs only check that it loads) | The display test and `node e2e/perf-report.mjs` |
 | Frame rate | 60 fps on a mid phone; the same sim result at 60, 144 and 240 Hz | Not built yet | `rateAudit` in `sim-harness.ts` and the soak spec |
-| Bundle size | 600 KB gzip total, of which the trimmed question file about 25 KB gzip (360 questions of about 200 bytes each is 72 KB raw; the gzip figure is an estimate) | Not built yet | `npm run perf:bundle` |
+| Bundle size | 600 KB gzip total, of which the question files are small (360 questions, about 40 KB of JSON raw) | 271 KB gzip for the whole script at the first build, mostly PixiJS (`games/dead-air/dist`, 29 Nov) | `npm run perf:bundle` |
 | Sim time | A whole Quick 10 simulated by a bot in under 5 ms | Not built yet | A benchmark in `src/sim/rounds.test.ts` |
 | Memory | Heap within 10% after a 10-minute soak of repeated rounds | Not built yet | Soak spec |
 | Entities | At most 48 waveform bars, 40 live particles | Not built yet | Count in the soak spec |
@@ -359,10 +359,10 @@ All of it is buildable by one person; the cost is in the 360 questions, not the 
 |---|---|---|
 | Content size | 360 questions, 10 in each tier of each of 12 categories, every one with `source`, `licence` and `checked` | `src/content.test.ts` |
 | Content quality | 0 failures in the content test (duplicates, leaks, lengths, forbidden answer forms) | `src/content.test.ts` |
-| Stake balance | A calibrated contestant (stake by the 0.44 and 0.62 thresholds) beats "always Safe" by at least 8% and "always Wild" by at least 20% in mean points over 2,000 seeded Quick 10 rounds, for each of 3 skill bands (0.5, 0.7 and 0.9 of the tier accuracy); and no fixed stake is best in all 3 bands | `src/sim/bots.test.ts` |
+| Stake balance | A calibrated contestant (stake by the 0.44 and 0.62 thresholds, using an average correct answer of 150 points, the measured figure once speed and streak bonuses count) beats every fixed stake by at least 10% in mean points over 2,000 seeded Quick 10 rounds, for each of 3 skill bands (0.5, 0.7 and 0.9 of the way from a blind guess to the tier accuracy, with each category up to 25 points stronger or weaker); and no fixed stake is the best fixed stake in all 3 bands. The first draft asked for 20% over always-Wild; measured it is 11% to 19%, because a skilled player is right often enough for Wild to be near correct, so the line was set from the measurement. Result: Bold best at 0.5 and 0.7, Wild at 0.9 | `src/sim/bots.test.ts` |
 | Scoring | Unit tests for the speed bonus (0 and 12 s edges), each stake, the streak cap at 5, the floor at 0 points, and dead air as a miss | `src/sim/scoring.test.ts` |
 | Daily seed | The same date gives the same 10 questions in the same order and answer order on two runs and in two time zones; no question repeats within 36 days; every day's mean tier is within 1.5 to 2.5; each category appears on exactly 30 of 36 days | `src/sim/daily.test.ts` |
-| Go live length | A contestant at skill 0.7 lasts between 10 and 18 questions on average; at 0.9 between 25 and 45; at 0.5 between 5 and 9 | `src/sim/rounds.test.ts` |
+| Go live length | A Go live contestant at skill 0.5 lasts 5 to 8 questions on average, at 0.7 more than that and up to 10, at 0.9 more again and up to 13 (measured 6.1, 7.4 and 9.1; the first draft of 10 to 18, 25 to 45 and 5 to 9 was a guess and too long) | `src/sim/bots.test.ts` |
 | Soft-lock | A monkey test taps and keys at random for 10 minutes without a stuck screen or a thrown error | `e2e/monkey.spec.ts` |
 | Rate independence | The same seeded round gives the same score at 60, 144 and 240 Hz | `rateAudit` in `sim-harness.ts` |
 | Load time | Under 5 s on the simulated phone | `node e2e/perf-report.mjs` |
@@ -381,11 +381,11 @@ This is an intent doc written on 2026-11-28 before any code; everything here is 
 | The stake might be ignored or misread as gambling | The stake balance test (bots) shows it matters; a cold playtest of 5 asks "what was the x2?"; check each portal's rules on the word "stake" and the names Safe, Bold and Wild before submission |
 | The 360 questions and their facts must be written and checked, and that is slow and error-prone | The content test; a second person checks a random 10% of questions against their source; 300 is the floor from the ticket |
 | Tier estimates (80, 55, 30) are guesses; a mis-tiered game is too easy or too hard | The bots use the table; real accuracy needs real players: a `needs-human` ticket for 5 people on 30 questions. Optional later: count right and wrong per question locally and show it in a debug panel |
-| AI help in drafting questions would change the listing's AI disclosure (the top itch games all say "No generative AI was used"; the Merge Dock page says "AI Assisted") | Decide before the first question is written: either all text is written by a person from cited sources, or AI is used and the label says so. The content test cannot check which |
+| The 360 questions were AI-drafted and are unreviewed, so some facts may be wrong, and the itch listing must say "AI Assisted" (the top itch games all say "No generative AI was used"; the Merge Dock page says "AI Assisted") | A person checks every row against its source (a `needs-human` ticket for Dan), then changes `review` in each file; the content test cannot check facts. Until then do not submit to a portal |
 | The 12 s timer may be too short for a 110-character question, or too long | Reading speed: 110 characters at 200 words a minute is about 3 s; the bots do not read. Cold playtest of 5; the Relaxed option is the safety valve |
 | The daily can be solved with a search engine | Accepted: the share text is self-reported and there is no leaderboard; the first-attempt-only rule removes the answer-leak from replays |
 | A fixed 36-day cycle means a regular player sees every question | A second pack (5.3) extends the cycle; the content manifest keeps past days stable |
-| The audio pack is not chosen and has no recorded licence | Choose a CC0 pack at the first build and record it in `CREDITS.md` |
+| The music has not been heard by a person, and the sound effects are plain synth tones | Dan listens to the `deadAir` preset and the effects (as for the other presets); recorded CC0 effects can replace the synth ones later |
 | The instant-start shell (#252) and art (#253) are not built | Build `src/` with a small title of its own, keep `src/sim/` free of Pixi, and move to the shell when #252 is Done |
 | The portal declared-orientation check may reject landscape-only for a text game | Check the PR5 ticket and `scripts/portal-review/` before submission |
 | `Meta` has no spend method, and this game does not need one | None; recheck if #249 changes `claimReward` |

@@ -410,6 +410,26 @@ export const SPROUT_EMPIRE_MUSIC: MusicConfig = {
   },
 };
 
+/** Dead Air: late-night radio quiz. Dorian, slow (84 bpm), a warm bass, a soft brushed kit and a sparse vibraphone-like melody. */
+export const DEAD_AIR_MUSIC: MusicConfig = {
+  name: "dead-air",
+  root: 52, // E3
+  mode: "dorian",
+  bpm: 84,
+  progression: [0, 3, 0, 4],
+  barsPerChord: 2,
+  seed: 4545,
+  swing: 0.3,
+  energy: 0.35,
+  volume: 0.16,
+  layers: {
+    pad: { wave: "triangle", minEnergy: 0, gain: 0.4, attack: 0.9, release: 1.4, filterHz: 1000, detune: 5 },
+    bass: { wave: "sine", minEnergy: 0, gain: 0.55, transpose: -12, attack: 0.03, release: 0.5, filterHz: 450, density: 0.45 },
+    melody: { wave: "sine", minEnergy: 0.25, gain: 0.3, transpose: 24, attack: 0.02, release: 1.1, filterHz: 2400, density: 0.3 },
+  },
+  drums: { minEnergy: 0.2, gain: 0.3, kickSteps: [0, 10], hatSteps: [4, 12], hatChance: 0.5 },
+};
+
 export const MUSIC_PRESETS = {
   ringhop: RINGHOP_MUSIC,
   beamBlend: BEAM_BLEND_MUSIC,
@@ -432,6 +452,7 @@ export const MUSIC_PRESETS = {
   wobbleWheels: WOBBLE_WHEELS_MUSIC,
   letterfall: LETTERFALL_MUSIC,
   sproutEmpire: SPROUT_EMPIRE_MUSIC,
+  deadAir: DEAD_AIR_MUSIC,
 } as const satisfies Record<string, MusicConfig>;
 
 export type MusicPresetName = keyof typeof MUSIC_PRESETS;
