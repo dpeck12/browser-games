@@ -188,7 +188,9 @@ What the player must read, in priority order: (1) the board and the dragged piec
 
 ### 4.1 Identity
 
-Design brief (setting, mood, mode, energy): workshop, calm, dark, medium, action shift 15 (`scripts/design/briefs.mjs`, applied to `src/theme.ts`). Seven piece colours from theme materials (water, fire, grass, crystal, gold, primary, metal), rounded square cells with a highlight bar, a dark board panel. The picture supports the mechanic by keeping the turn visible: the whole grid is one container that rotates, and a second small board always shows the post-turn layout.
+Design brief (setting, mood, mode, energy): workshop, calm, dark, medium, art direction **Ink sketch** in its chalk-on-slate form (#268), hue shift 170 and action shift 120 (`scripts/design/briefs.mjs`, applied to `src/theme.ts`). This moves it out of the dark-purple cluster: a blue-green slate board (`#132a34`) with chalk text, pink chalk primary and Patrick Hand (display) with Nunito (body). Seven piece colours from theme materials (water, fire, grass, crystal, gold, primary, metal); every placed cell is a washed ink square with a wobbling outline and a hatched lower edge, the board has a chalk frame and a faint chalk grid, tray slots have a thin chalk outline, and a ghost of the piece is an outline only (`inkRect` in `packages/core/src/art-ink-neon.ts`, called from `src/play.ts`). The picture supports the mechanic by keeping the turn visible: the whole grid is one container that rotates, and a second small board always shows the post-turn layout. Text stays at 31 units or more and buttons at 88; layout, rules and first-minute flow are unchanged.
+
+Visual critique (`node scripts/design/critique-shots.mjs block-spin`, 29 Nov 2026, rubric in `docs/visual-quality-rubric.md`): hierarchy 2, depth 2, cohesion 3, thumbnail 2, total 9 of 12. Scored by the agent that drew the art, because no second agent was available. Screenshots and `critique.md` are kept in `test-results/critique/block-spin/` (not committed). Phone-size check at 852 x 393 and 315 x 250 done; text 31 units or more and 88 unit buttons come from the unchanged type scale and `Button`.
 
 ### 4.2 Juice and audio
 
@@ -339,7 +341,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Two wireframes from the layout code, priority list, text and tap sizes |
 | 3.3 | 2 | 3.3 table of done and not done, including no keyboard play, no reduced motion, no invalid-drop cue |
 | 3.4 | 2 | 3.4 table; thumb legibility and real phone not tested and said so |
-| 4.1 | 2 | Brief values, colours, and why the rotating container and mini board serve the mechanic |
+| 4.1 | 2 | Brief values, colours, Ink sketch rules, why the rotating container and mini board serve the mechanic, and a passing visual critique |
 | 4.2 | 2 | 4.2 table with sound parameters and shake values; unlistened audio stated |
 | 4.3 | 1 | Moments, asset paths and the exact daily share text and fallbacks listed; contents of assets still not checked (re-scored for #251: still 1) |
 | 5.1 | 2 | Pure sim, snapshots for animation, seed use, why determinism matters here |

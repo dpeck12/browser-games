@@ -1,4 +1,4 @@
-import { Button, MusicPlayer, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, ease, gameAudioHost, objectRadius, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, inkRect, mix, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, ease, gameAudioHost, objectRadius, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { SHAPES, SIZE, TRAY, fits, newGame, place, previewTurn, shapeSize, untilTurn, type GameState, type Grid, type PlaceResult, type Shape } from "./sim/board";
@@ -88,6 +88,8 @@ export class PlayScene extends Scene {
   private readonly hud = new Container();
   private readonly overlay = new Container();
   private readonly overlayDim = new Graphics();
+  /** Title decoration: a few ink-sketched pieces either side of the text, out of the way of the buttons. */
+  private readonly titleArt = new Graphics();
   private readonly scoreText = new Text({ text: "0", style: displayStyle(theme, 84, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline } }) });
   private readonly scoreLabel = new Text({ text: "score", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
   private readonly bestText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted }) });
@@ -568,7 +570,7 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.miniLabel, this.scoreText, this.scoreLabel, this.bestText, this.turnText, this.notice, this.hudMenu.root, this.trayG, this.teach.root);
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root, this.dailyButton.root, this.shareButton.root, this.againButton.root, this.menuButton.root);
+    this.overlay.addChild(this.overlayDim, this.titleArt, this.title, this.body, this.playButton.root, this.dailyButton.root, this.shareButton.root, this.againButton.root, this.menuButton.root);
     // Mute is the last child, so it is visible and tappable on every screen.
     this.hud.addChild(this.pauseButton.root);
     this.root.addChild(this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
@@ -578,6 +580,16 @@ export class PlayScene extends Scene {
     const vw = this.game.viewWidth;
     const bx = this.boardX();
     this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: T.overlay, alpha: 0.8 });
+    this.titleArt.clear();
+    if (this.mode === "title") {
+      const pieces: { cells: [number, number][]; x: number; y: number; colour: number }[] = [
+        { cells: [[0, 0], [0, 1], [0, 2], [1, 2]], x: 64, y: 150, colour: 1 },
+        { cells: [[0, 0], [1, 0], [0, 1], [1, 1]], x: 150, y: 380, colour: 0 },
+        { cells: [[0, 0], [1, 0], [2, 0], [1, 1]], x: vw - 64 - 168, y: 170, colour: 3 },
+        { cells: [[0, 0], [0, 1], [1, 1], [1, 2]], x: vw - 64 - 112, y: 360, colour: 4 },
+      ];
+      for (const p of pieces) this.drawShape(this.titleArt, { cells: p.cells } as unknown as Shape, p.x, p.y, 56, COLOURS[p.colour]!);
+    }
     this.title.position.set(vw / 2, 130);
     this.body.position.set(vw / 2, 330);
     // Play sits alone for a first-time player; a returning player has the daily board beside it.
@@ -605,23 +617,30 @@ export class PlayScene extends Scene {
   }
 
   private drawShape(g: Graphics, shape: Shape, left: number, top: number, cell: number, colour: string, alpha = 1): void {
+    // Ink sketch: a solid piece is a washed, hatched ink cell; a ghost (alpha under 0.9) is the same cell as a thin outline
+    // in a fainter ink, since a wash cannot be see-through.
+    const solid = alpha >= 0.9;
     for (const [dx, dy] of shape.cells) {
-      g.roundRect(left + dx * cell + 2, top + dy * cell + 2, cell - 4, cell - 4, objectRadius(theme, cell - 4, cell - 4)).fill({ color: colour, alpha });
+      const faint = mix(T.overlay, colour, alpha);
+      inkRect(g, theme, left + dx * cell + 2, top + dy * cell + 2, cell - 4, cell - 4, objectRadius(theme, cell - 4, cell - 4), colour, solid ? { seed: 11 + dx * 5 + dy * 3, hatch: cell > 40 ? 14 : 0 } : { wash: 0, ink: faint, width: 3, seed: 11 + dx * 5 + dy * 3 });
     }
   }
 
   private draw(pointer: { x: number; y: number }): void {
     const bx = this.boardX();
     const g = this.gridG.clear();
+    // The slate board with a chalk frame; empty cells are only a faint chalk grid, full cells are washed ink.
     g.roundRect(bx - 10, BOARD_Y - 10, SIZE * CELL + 20, SIZE * CELL + 20, theme.shape.panel).fill(T.overlay);
+    inkRect(g, theme, bx - 10, BOARD_Y - 10, SIZE * CELL + 20, SIZE * CELL + 20, theme.shape.panel, T.textMuted, { wash: 0, width: 3, seed: 5 });
+    for (let i = 1; i < SIZE; i++) g.moveTo(bx + i * CELL, BOARD_Y + 6).lineTo(bx + i * CELL, BOARD_Y + SIZE * CELL - 6).moveTo(bx + 6, BOARD_Y + i * CELL).lineTo(bx + SIZE * CELL - 6, BOARD_Y + i * CELL);
+    g.stroke({ color: T.textMuted, width: 1.5, alpha: 0.28 });
     const cellR = objectRadius(theme, CELL - 4, CELL - 4);
     for (let y = 0; y < SIZE; y++) {
       for (let x = 0; x < SIZE; x++) {
         const v = this.shownGrid[y]![x]!;
         const l = bx + x * CELL;
         const t = BOARD_Y + y * CELL;
-        g.roundRect(l + 2, t + 2, CELL - 4, CELL - 4, cellR).fill(v === 0 ? ((x + y) % 2 === 0 ? EMPTY_A : EMPTY_B) : COLOURS[(v - 1) % COLOURS.length]!);
-        if (v !== 0) g.roundRect(l + 16, t + 8, CELL - 32, 10, 5).fill({ color: T.text, alpha: 0.22 });
+        if (v !== 0) inkRect(g, theme, l + 2, t + 2, CELL - 4, CELL - 4, cellR, COLOURS[(v - 1) % COLOURS.length]!, { seed: x * 13 + y * 7 + v, hatch: 14 });
       }
     }
     for (const y of this.flashRows) {
@@ -636,6 +655,7 @@ export class PlayScene extends Scene {
     this.state.tray.forEach((piece, i) => {
       const r = this.slotRect(i);
       tr.roundRect(r.x, r.y, r.w, r.h, theme.shape.panel).fill({ color: T.overlay, alpha: piece.used ? 0.12 : 0.3 });
+      if (!piece.used) inkRect(tr, theme, r.x, r.y, r.w, r.h, theme.shape.panel, T.textMuted, { wash: 0, width: 2.5, seed: 31 + i });
       if (piece.used) return;
       const dragging = this.drag?.index === i;
       const { w, h } = shapeSize(piece.shape);
