@@ -18,6 +18,7 @@ export {
   displayFamily,
   displayStyle,
   drawPanel,
+  fitFontSize,
   loadThemeFonts,
   objectRadius,
   themeCase,
@@ -26,6 +27,8 @@ export {
   withAlpha,
   materialOf,
   outlineColour,
+  shadowInk,
+  snapTo,
   type ButtonKind,
   type GameTheme,
 } from "./theme";
@@ -46,6 +49,7 @@ export { ease, Tween, Tweens, Shake, HitStop, Particles, type Easing, type Burst
 export { median, rampReport, describeRamp, type RampOptions, type RampReport } from "./ramp";
 export { MOODS, SPACE, FIELD, SAFE, MATERIAL_BURSTS, moodOf, depthOf, depthShapeCost, motionOf, rectsOverlap, titleLayout, playLayout, endLayout, type Mood, type DepthTokens, type MotionTokens, type EasingName, type Material, type MaterialBurst, type Rect, type TitleLayout, type PlayLayout, type EndLayout } from "./tokens";
 export { verticalGradient, moodGradient, drawHighlight, drawGlow, drawRectGlow, drawShadow, drawVignette, drawLitRect, drawLitCircle, shadeOf } from "./depth";
+export { snapRect, steppedDiscRows, steppedDiamondRows, steppedRingRows, polyRows, fillPixelDisc, drawPixelRing, drawPixelPoly, drawPixelRect, drawPixelDisc, drawPixelDiamond, drawPixelLine, drawPixelScenery, drawToyScenery, drawToyBlock, drawToyDisc } from "./art-draw";
 export { Backdrop, BACKDROP_SETTINGS, backdropLayers, backdropShapeCount, type BackdropLayer, type BackdropOptions, type BackdropSetting, type Shape } from "./backdrop";
 export { easeNamed, squashScale, pressTween, scorePop, enterTween, materialBurst, ScreenTransition, type TransitionKind } from "./motion";
 export { drawIcon, ICON_NAMES, HUD_HEIGHT, ScorePill, Lives, ProgressBar, Toast, type IconName } from "./hud";

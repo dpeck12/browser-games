@@ -1,3 +1,5 @@
+import { ART_DIRECTIONS } from "../../packages/core/src/art-directions.ts";
+
 // Draft theme derivation for docs/design-system.md (section 3 and 4).
 // Usage: node scripts/design/derive-theme.mjs            -> prints example themes and checks
 //        import { deriveTheme, contrast } from "./derive-theme.mjs"
@@ -57,7 +59,22 @@ export const FONTS = {
   heroic: { family: "Oswald", weight: 700, kb: 12, package: "oswald", titleCase: "upper", tracking: 0.03 },
   mechanical: { family: "Chakra Petch", weight: 700, kb: 9, package: "chakra-petch", titleCase: "upper", tracking: 0.06 },
 };
+// Fonts of the art directions (docs/art-directions.md, #253). kb is measured from the @fontsource latin file.
+export const ART_FONT_KB = { "chakra-petch": 9, "patrick-hand": 23.4, lora: 21.4, "press-start-2p": 12.2, nunito: 16, "baloo-2": 18, fredoka: 15, oswald: 12 };
+// Title case and letter spacing per direction's display font.
+export const ART_FONT_STYLE = {
+  paper: { titleCase: "none", tracking: 0 },
+  neon: { titleCase: "upper", tracking: 0.06 },
+  sketch: { titleCase: "none", tracking: 0.01 },
+  pixel: { titleCase: "upper", tracking: 0 },
+  toy: { titleCase: "none", tracking: 0 },
+  poster: { titleCase: "upper", tracking: 0.03 },
+};
 export const FONT_BUDGET_KB = 60; // display + body per game; the whole build budget is 1536 KB gzip
+
+// Type scale per art direction. Press Start 2P is 1 em wide per glyph, so its title, heading and button sizes are smaller
+// than the 88 / 52 / 40 of the other fonts; body and caption (Nunito) are unchanged.
+export const ART_SCALE = { pixel: { title: 64, heading: 40, button: 32 } };
 
 // Type scale in design units (the game canvas is 1280 x 720). Nothing the player must read goes below 31: that is 14 px on a
 // 852 x 393 phone (scale about 0.47), the smallest size the display test measures (#27). The legal line is on the page, not the canvas.
@@ -186,13 +203,13 @@ const wrap = (h) => ((h % 360) + 360) % 360;
 const ENERGY_SCALE = { low: 0.75, medium: 1, high: 1.2 };
 
 /** Colour for one material in a theme: harmonised hue, scaled chroma, lightness fitted to 3:1 against bg. */
-function materialColour(name, seed, energy, dark, bg) {
+function materialColour(name, seed, energy, dark, bg, artId) {
   const m = MATERIALS[name];
   if (!m) throw new Error("Unknown material " + name);
   const diff = ((m.hue - seed + 540) % 360) - 180; // shortest signed angle from seed to material hue
   const hue = wrap(m.hue - diff * 0.15);
-  const chroma = Math.min(0.22, m.chroma * ENERGY_SCALE[energy]);
-  let L = dark ? 0.72 : 0.58;
+  const chroma = Math.min(0.22, m.chroma * ENERGY_SCALE[energy] * (artId === "neon" ? 1.15 : 1));
+  let L = dark ? (artId === "neon" ? 0.8 : 0.72) : 0.58;
   const dir = dark ? 0.02 : -0.02; // move away from the background until contrast is enough
   let hex = oklch(L, chroma, hue);
   for (let i = 0; i < 40 && contrast(hex, bg) < 3; i++) { L += dir; hex = oklch(L, chroma, hue); }
@@ -204,14 +221,14 @@ function materialColour(name, seed, energy, dark, bg) {
  * its lightness is moved (smallest move first, either direction) until it is at least 0.07 away from all of them
  * and still has 3:1 contrast against bg.
  */
-function entityColours(names, seed, energy, dark, bg) {
+function entityColours(names, seed, energy, dark, bg, artId) {
   const out = [];
   for (const name of names) {
-    const base = materialColour(name, seed, energy, dark, bg);
+    const base = materialColour(name, seed, energy, dark, bg, artId);
     const m = MATERIALS[name];
     const diff = ((m.hue - seed + 540) % 360) - 180;
     const hue = wrap(m.hue - diff * 0.15);
-    const chroma = Math.min(0.22, m.chroma * ENERGY_SCALE[energy]);
+    const chroma = Math.min(0.22, m.chroma * ENERGY_SCALE[energy] * (artId === "neon" ? 1.15 : 1));
     const L0 = hexToOklab(base)[0];
     let pick = base;
     for (const off of [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2]) {
@@ -232,29 +249,55 @@ export function deriveTheme(brief) {
   const hues = SETTINGS[brief.setting] ?? mood.abstract;
   const seed = wrap(hues.seed + mood.nudge + (brief.hueShift ?? 0)); // hueShift: optional tuning knob, degrees, rotates the background hue
 
-  const bgL = dark ? mood.dark : mood.light;
+  const artId = brief.art ?? null;
+  // Art-direction palette: neon sits on near-black with bright lines; sketch is a pale wash with ink (light) or chalk (dark).
+  const bgL = artId === "neon" ? 0.15 : artId === "sketch" && dark ? 0.27 : dark ? mood.dark : mood.light;
+  const bgChroma = artId === "neon" ? 0.055 : artId === "sketch" && dark ? 0.035 : mood.chroma;
   const step = dark ? 0.07 : -0.06; // surface sits a step toward the text colour
-  const text = dark ? oklch(0.96, 0.015, seed) : oklch(0.2, 0.03, seed);
-  const bg = oklch(bgL, mood.chroma, seed);
+  const text = dark ? oklch(0.96, artId === "sketch" ? 0.01 : 0.015, seed) : oklch(0.2, 0.03, seed);
+  const bg = oklch(bgL, bgChroma, seed);
 
   // Action colours: primary uses the setting's action hue; accent sits 160 degrees from it. Secondary is a neutral tint of the seed hue (not a new hue), label in `text`.
   // Light mode uses darker action colours so a white label reaches 4.5:1.
   const primaryHue = wrap(hues.action + (brief.actionShift ?? 0)); // actionShift: optional tuning knob, degrees, rotates the action hue
   const accentHue = wrap(primaryHue + 160);
-  const actionL = dark ? 0.78 : 0.5;
-  const primary = oklch(actionL, energy.chroma, primaryHue);
-  const accent = oklch(dark ? 0.86 : 0.45, Math.min(0.2, energy.chroma + 0.02), accentHue);
-  const secondary = oklch(dark ? 0.4 : 0.8, mood.chroma + 0.03, seed);
+  const pale = artId === "sketch" && !dark; // a pale wash fill with an ink label
+  const actionL = pale ? 0.84 : artId === "neon" ? 0.82 : dark ? 0.78 : 0.5;
+  const actionC = artId === "neon" ? Math.max(energy.chroma, 0.16) + 0.03 : pale ? 0.07 : artId === "sketch" ? 0.08 : energy.chroma;
+  const primary = oklch(actionL, actionC, primaryHue);
+  const accent = oklch(dark ? 0.86 : pale ? 0.42 : 0.45, Math.min(0.2, actionC + 0.02), accentHue);
+  const secondary = oklch(dark ? (artId === "neon" ? 0.3 : 0.4) : 0.8, bgChroma + 0.03, seed);
 
   // Label colour on action buttons: whichever of dark bg or white-ish text contrasts more.
-  const pickOn = (fill) => (contrast(bg, fill) >= contrast("#ffffff", fill) ? bg : "#ffffff");
+  const pickOn = (fill) => (pale ? text : contrast(bg, fill) >= contrast("#ffffff", fill) ? bg : "#ffffff");
+  // A brief can swap the body font for Lora (The Last Ferry: long reading text, and it drops Nunito to stay under the font budget).
+  const bodyFont = brief.bodyFont === "lora" ? { family: "Lora", weight: 500, kb: ART_FONT_KB.lora, package: "lora" } : BODY_FONT;
+
+  // Art direction: its display font, shape language and rendering tokens replace the mood's. Colour still comes from the brief.
+  let font = { display: FONTS[brief.mood], body: BODY_FONT, scale: TYPE_SCALE, kb: FONTS[brief.mood].kb + BODY_FONT.kb };
+  let shape = { ...SHAPES[brief.mood], buttonHeight: MIN_TAP_TARGET };
+  let art;
+  if (brief.art) {
+    const ad = ART_DIRECTIONS[brief.art];
+    if (!ad) throw new Error(`Unknown art direction ${brief.art}`);
+    if (!ad.modes.includes(brief.mode)) throw new Error(`Art direction ${brief.art} does not support ${brief.mode} mode`);
+    const kb = ART_FONT_KB[ad.display.package];
+    if (kb === undefined) throw new Error(`No font size for ${ad.display.package}`);
+    const display = { family: ad.display.family, weight: ad.display.weight, kb, package: ad.display.package, ...ART_FONT_STYLE[ad.id] };
+    font = { display, body: bodyFont, scale: { ...TYPE_SCALE, ...(ART_SCALE[brief.art] ?? {}) }, kb: kb + bodyFont.kb };
+    const r = ad.render;
+    shape = { radius: r.buttonRadius, panel: r.panelRadius, outline: r.outline, lip: r.lip, shadow: r.hardShadow, object: r.objectRounding, buttonHeight: MIN_TAP_TARGET };
+    art = { id: ad.id, pixelGrid: r.pixelGrid, texture: r.texture, lighting: r.lighting, wobble: r.wobble };
+  }
 
   return {
+    mood: brief.mood,
+    art,
     brief,
     seedHue: Math.round(seed),
     bg,
-    surface: oklch(bgL + step, mood.chroma, seed),
-    overlay: oklch(dark ? Math.max(0.05, bgL * 0.45) : 0.18, mood.chroma, seed), // use at alpha 0.75
+    surface: oklch(bgL + (artId === "neon" ? 0.05 : step), bgChroma, seed),
+    overlay: oklch(dark ? Math.max(0.05, bgL * 0.45) : 0.18, bgChroma, seed), // use at alpha 0.75
     text,
     textMuted: oklch(dark ? 0.78 : 0.42, 0.03, seed),
     primary,
@@ -262,20 +305,20 @@ export function deriveTheme(brief) {
     secondary,
     accent,
     // Type and shape come from the mood alone (colour comes from setting, mood, mode and energy).
-    font: { display: FONTS[brief.mood], body: BODY_FONT, scale: TYPE_SCALE, kb: FONTS[brief.mood].kb + BODY_FONT.kb },
-    shape: { ...SHAPES[brief.mood], buttonHeight: MIN_TAP_TARGET },
+    font,
+    shape,
     // Object colours by material. materials has every material; entities is the four this game uses.
     // The four this game uses are kept at least 0.07 apart (see entityColours), in `materials` too, so code that reads
     // theme.materials.wood and theme.materials.brick cannot end up with two near-identical reds (#136).
     materials: (() => {
       const names = brief.materials ?? SETTING_MATERIALS[brief.setting];
-      const entities = entityColours(names, seed, brief.energy, dark, bg);
-      const all = Object.fromEntries(Object.keys(MATERIALS).map((n) => [n, materialColour(n, seed, brief.energy, dark, bg)]));
+      const entities = entityColours(names, seed, brief.energy, dark, bg, artId);
+      const all = Object.fromEntries(Object.keys(MATERIALS).map((n) => [n, materialColour(n, seed, brief.energy, dark, bg, artId)]));
       names.forEach((n, i) => { all[n] = entities[i]; });
       return all;
     })(),
     entityNames: brief.materials ?? SETTING_MATERIALS[brief.setting],
-    entities: entityColours(brief.materials ?? SETTING_MATERIALS[brief.setting], seed, brief.energy, dark, bg),
+    entities: entityColours(brief.materials ?? SETTING_MATERIALS[brief.setting], seed, brief.energy, dark, bg, artId),
     positive: oklch(actionL, 0.16, 145),
     danger: oklch(dark ? 0.7 : 0.58, 0.19, 25),
   };

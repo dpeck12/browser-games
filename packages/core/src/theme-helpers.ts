@@ -63,6 +63,28 @@ export interface GameTheme {
   };
   /** Type scale in design units. Nothing the player must read goes below `caption`. */
   scale: { title: number; heading: number; button: number; body: number; caption: number; legal: number };
+  /**
+   * The brief's mood, set when the display font no longer identifies it (a game on an art direction uses that
+   * direction's display font). Depth and motion tokens read it first (`moodOf`).
+   */
+  mood?: "calm" | "tense" | "playful" | "cosy" | "eerie" | "heroic" | "mechanical";
+  /**
+   * Rendering style from the game's art direction (#253, docs/art-directions.md). Absent on a game that keeps the
+   * classic look. `pixelGrid` is 0 for smooth edges, otherwise the unit everything snaps to (see `snapTo`).
+   */
+  art?: {
+    id: "paper" | "neon" | "sketch" | "pixel" | "toy" | "poster";
+    pixelGrid: number;
+    texture: "none" | "grain" | "halftone" | "scanline" | "hatch";
+    lighting: "flat" | "lit" | "glow";
+    wobble: number;
+  };
+}
+
+/** Rounds `v` to the theme's pixel grid (a multiple of `art.pixelGrid`); returns `v` unchanged when the theme has no grid. */
+export function snapTo(theme: GameTheme, v: number): number {
+  const grid = theme.art?.pixelGrid ?? 0;
+  return grid > 0 ? Math.round(v / grid) * grid : v;
 }
 
 const SYSTEM_FALLBACK = "system-ui, -apple-system, Segoe UI, sans-serif";
@@ -132,6 +154,16 @@ export function withAlpha(hex: string, a: number): string {
  */
 export function lightColour(theme: GameTheme): string {
   return theme.mode === "dark" ? theme.colors.text : "#ffffff";
+}
+
+/**
+ * Colour of a drop shadow. Classic themes use black. Paper uses its warm ink (a softer shadow on card). Poster uses black
+ * on a light theme and, on a dark theme where black would vanish into the ground, a lifted slab of the ground colour.
+ */
+export function shadowInk(theme: GameTheme): string {
+  if (theme.art?.id === "paper") return theme.colors.ink;
+  if (theme.art?.id === "poster" && theme.mode === "dark") return mix(theme.colors.bg, theme.colors.text, 0.16);
+  return "#000000";
 }
 
 /** A material colour by name. Throws if the theme has no such material, so a typo fails loudly instead of drawing "undefined". */

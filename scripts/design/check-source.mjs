@@ -29,7 +29,10 @@ for (const [folder, { brief }] of Object.entries(BRIEFS)) {
   const themeFile = join(dir, "src", "theme.ts");
   if (existsSync(themeFile)) {
     const src = readFileSync(themeFile, "utf8");
-    const want = `scale: { title: ${TYPE_SCALE.title}, heading: ${TYPE_SCALE.heading}, button: ${TYPE_SCALE.button}, body: ${TYPE_SCALE.body}, caption: ${TYPE_SCALE.caption}, legal: ${TYPE_SCALE.legal} }`;
+    // The brief's own scale: the shared one, or the art direction's (Pixel has smaller title, heading and button sizes).
+    const sc = t.font.scale;
+    const want = `scale: { title: ${sc.title}, heading: ${sc.heading}, button: ${sc.button}, body: ${sc.body}, caption: ${sc.caption}, legal: ${sc.legal} }`;
+    if (sc.caption < TYPE_SCALE.caption || sc.body < TYPE_SCALE.body) fail(`${folder}: art direction type scale goes below the readable minimum (caption ${TYPE_SCALE.caption}, body ${TYPE_SCALE.body})`);
     if (!src.includes(want)) fail(`${folder}: theme.ts type scale is not ${want} (run apply-briefs)`);
     if (!src.includes(`bg: "${t.bg}"`)) fail(`${folder}: theme.ts background is not ${t.bg}, the brief's (run apply-briefs)`);
   } else fail(`${folder}: no src/theme.ts`);

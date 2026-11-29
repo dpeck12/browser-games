@@ -66,7 +66,9 @@ ${files.map((f) => `      { family: ${q(f.family)}, weight: ${f.weight}, url: ${
     ],
   },
   shape: { radius: ${t.shape.radius}, panel: ${t.shape.panel}, outline: ${t.shape.outline}, lip: ${t.shape.lip}, shadow: ${t.shape.shadow}, object: ${t.shape.object}, buttonHeight: ${t.shape.buttonHeight} },
-  scale: { title: ${t.font.scale.title}, heading: ${t.font.scale.heading}, button: ${t.font.scale.button}, body: ${t.font.scale.body}, caption: ${t.font.scale.caption}, legal: ${t.font.scale.legal} },
+  scale: { title: ${t.font.scale.title}, heading: ${t.font.scale.heading}, button: ${t.font.scale.button}, body: ${t.font.scale.body}, caption: ${t.font.scale.caption}, legal: ${t.font.scale.legal} },${t.art ? `
+  mood: ${q(brief.mood)},
+  art: { id: ${q(t.art.id)}, pixelGrid: ${t.art.pixelGrid}, texture: ${q(t.art.texture)}, lighting: ${q(t.art.lighting)}, wobble: ${t.art.wobble} },` : ""}
 };
 `;
   writeFileSync(join(gameDir, "src", "theme.ts"), src);

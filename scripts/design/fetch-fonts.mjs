@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ART_DIRECTIONS } from "../../packages/core/src/art-directions.ts";
 import { BODY_FONT, FONTS } from "./derive-theme.mjs";
 
 const out = join(process.cwd(), "test-results", "design", "fonts");
@@ -12,6 +13,7 @@ mkdirSync(out, { recursive: true });
 
 const wanted = new Map([[BODY_FONT.package, BODY_FONT.weight]]);
 for (const f of Object.values(FONTS)) wanted.set(f.package, f.weight);
+for (const d of Object.values(ART_DIRECTIONS)) for (const f of [d.display, d.body, d.longText]) if (f) wanted.set(f.package, f.weight);
 
 for (const [pkg, weight] of wanted) {
   const target = join(out, `${pkg}-${weight}.woff2`);
