@@ -1,4 +1,4 @@
-import { BUTTON_LABEL, bodyStyle, displayStyle, drawLitRect, drawIcon, drawPanel, mix, type GameTheme } from "@bg/core";
+import { BUTTON_LABEL, bodyStyle, displayStyle, drawHalftone, drawHardShadowRect, drawLitRect, drawIcon, drawPanel, mix, type GameTheme } from "@bg/core";
 import { Container, Graphics, Text } from "pixi.js";
 import { theme } from "./theme";
 
@@ -54,12 +54,14 @@ export class Studio {
     const w = viewWidth + 80;
     const floor = mix(T.bg, T.ink, 0.45);
     this.wall.clear().rect(left, 0, w, 720).fill(T.bg).rect(left, 600, w, 120).fill(floor);
-    // The glass booth: a window frame behind the question, and a thin counter line.
+    // Poster wall: a halftone that thickens toward the floor, then the booth as a slab with a hard shadow.
+    drawHalftone(this.wall, left, 0, w, 600, mix(T.bg, T.primary, 0.22), { pitch: 22, maxRadius: 10, heavy: "bottom", maxDots: 800 });
+    drawHardShadowRect(this.wall, this.t, 40, 118, 1200, 500, 12, 10);
     this.wall
-      .roundRect(40, 118, 1200, 500, 24)
-      .fill({ color: T.ink, alpha: 0.28 })
-      .roundRect(40, 118, 1200, 500, 24)
-      .stroke({ color: mix(T.bg, T.text, 0.18), width: 4 })
+      .roundRect(40, 118, 1200, 500, 12)
+      .fill(mix(T.bg, T.ink, 0.35))
+      .roundRect(40, 118, 1200, 500, 12)
+      .stroke({ color: T.primary, width: 5 })
       .rect(left, 622, w, 4)
       .fill({ color: mix(T.bg, T.primary, 0.35), alpha: 0.7 });
     this.drawLamps();
@@ -72,7 +74,6 @@ export class Studio {
     for (let i = 0; i < 9; i++) {
       const x = 140 + i * 125;
       g.circle(x, 108, 9).fill({ color: T.primary, alpha: 0.95 });
-      g.circle(x, 108, 22).fill({ color: T.primary, alpha: 0.12 });
     }
   }
 

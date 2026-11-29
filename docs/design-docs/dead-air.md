@@ -230,6 +230,8 @@ The idea that ties look to mechanic: the **waveform is the clock and the lightin
 
 Feel profile (for #248): steady, one 12 s clock per question (timed, but each question starts fresh), session-based, conversational (a host who talks back); music about 84 bpm, a soft brushed-drum loop with a warm bass and a vibraphone, thinner when the waveform is low; sound character radio: hiss, tick, tape clunk. Fills the "steady, social" slot between Hearthwick and Cinderdeck (untimed) and Letterfall (frantic).
 
+**Art direction: Poster (#271, 29 Nov 2026).** Brief gains `art: "poster"`: Oswald 700 (already this game's mood font), shapes radius 4, panel 6, outline 4, hard shadow 8 (was 16 / 18 / 4 / lip 6). The studio wall becomes a halftone that thickens toward the floor; the glass booth is a flat slab with an orange keyline and a hard offset shadow; the lamp strip loses its soft glow rings (flat dots only); answer pads and buttons take the poster surface (hard shadow, keyline, halftone strip on buttons). The waveform and the dimming veil are unchanged, so the light-is-the-clock idea stands. Layout, tap targets, text sizes and sim unchanged. Critique 8 of 12 (`test-results/critique/dead-air/critique.md`, scored by the drawing agent).
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |
