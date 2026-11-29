@@ -1,14 +1,14 @@
 # The Last Ferry design doc
 
-- **Folder:** `games/last-ferry` (does not exist yet; no game code is written until #249 is Done and this doc passes the checker)
+- **Folder:** `games/last-ferry` (built 2026-11-29 as a playable vertical slice: the engine, 14 scene nodes, 8 endings, 20 notes and the full shell; the remaining writing is listed in 6.4)
 - **Doc type:** intent (written before building, 2026-11-28)
-- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit 87f78f4, with the shared meta system (#249) in the working tree and not yet committed.
+- **Last checked against the code:** 2026-11-29, against the working tree of the first code commit ("The Last Ferry: playable vertical slice", #243; status log in `docs/games/last-ferry.md`). The numbers below that name a file were read from it; the rest are still starting values.
 - **Owner:** Dan Peck
 - **Related:** ticket #243 (parent #240). Replaces Wobble Wheels; retiring it is #246 and waits for a playable build. Status log `docs/games/last-ferry.md` will be created with the first code commit. Sister docs: [hearthwick.md](hearthwick.md) (#241) and [cinderdeck.md](cinderdeck.md) (#242), which this doc keeps apart on feel and shell.
 
 > Rules: [design-doc-criteria.md](../design-doc-criteria.md). Numbers over adjectives. Every figure from the code names its file. "Not known yet" is a valid answer if it names the test that would settle it.
 
-"The Last Ferry" is a working title and has not been checked on itch.io search. No real player has played this game and no code exists. Every number below is a **starting value** set before building, to be settled by the walker and the playtests in 6.3, unless it names a source file. The story text is a person's call: the outline here (passengers, endings, scene counts) is fixed by this doc, but the final wording goes on the board as `needs-human` for Dan to read and approve before release.
+"The Last Ferry" is a working title and has not been checked on itch.io search. No real player has played this game; the first build exists (29 Nov 2026). Every number below is a **starting value** set before building, to be settled by the walker and the playtests in 6.3, unless it names a source file. The story text is a person's call: the outline here (passengers, endings, scene counts) is fixed by this doc, but the final wording goes on the board as `needs-human` for Dan to read and approve before release.
 
 Three inputs are not final, and this doc says where each is assumed:
 
@@ -44,15 +44,15 @@ A scene takes 25 to 60 s; 12 scenes take 5 to 10 minutes of play, plus reading t
 
 ### 1.2 Why one loop is fun on its own
 
-Intent: each scene gives a small piece of information and one decision with a visible price (a passenger's trust, or oil you will want in the fog). It is a good loop with no unlocks if a scene makes the player want the next one: that depends on writing, and a bot cannot judge writing. What can be checked is structure: that every choice leads somewhere different enough to matter. The walker (6.3) reports, for each choice, how many of the 8 endings stay reachable after it; a choice after which the reachable endings are the same as before is flagged as "no consequence" and must be fixed or cut. Evidence so far: none, since no code exists. Self-play is a poor test of a story you wrote. The test is 5 cold playtests, asking "did something you did earlier change what happened".
+Intent: each scene gives a small piece of information and one decision with a visible price (a passenger's trust, or oil you will want in the fog). It is a good loop with no unlocks if a scene makes the player want the next one: that depends on writing, and a bot cannot judge writing. What can be checked is structure: that every choice leads somewhere different enough to matter. The walker (6.3) reports, for each choice, how many of the 8 endings stay reachable after it; a choice after which the reachable endings are the same as before is flagged as "no consequence" and must be fixed or cut. Evidence so far: the structural checks pass (`src/sim/story.test.ts`: every taken choice can still reach an ending, and every choice that is not a free fallback has an effect, a branch or an ending). There is no player evidence. Self-play is a poor test of a story you wrote. The test is 5 cold playtests, asking "did something you did earlier change what happened".
 
 ### 1.3 Choices and risk versus reward
 
 - **What to say.** Each passenger has Trust from 0 to 5 (starts at 2). Honest, guarded and silent replies move it differently by passenger, so no reply is best for everyone.
 - **When to spend oil.** The player starts with 4 measures of oil. "Look closer" costs 1. Each of the 3 fog scenes (acts 2 and 3) needs 1 oil to cross safely, or the ferry drifts (the Lamp Out ending branch). Spending oil on clues early risks the fog; saving it means missing facts that unlock better endings.
 - **Whom to help.** Several scenes put two passengers' needs against each other (the cabin only fits one). Helping one lowers the other's Trust.
-- **Timed or not.** The 3 rush scenes can be timed (8 s). At the end of the timer the "say nothing" choice is taken, which is a real choice with its own result, not a penalty screen.
-- **Best known strategy (a prediction, untested):** spend 1 oil early to learn what the ferry carries, keep 3 for the fog, and keep Trust at 3 or more with four passengers. That leads to the best of the 8 endings. It is not the only strategy because three other endings reward other priorities (the smuggler's cargo, the bailiff's list, the captain's chair), and one ending needs the opposite (staying behind). Test: the walker (6.3) records which choice sets reach each ending, and fails if any ending is reachable only by one exact path (too brittle) or if one set of choices reaches more than 40% of endings (a dominant strategy).
+- **Timed or not.** The rush scenes can be timed (8 s). Two are written in this build (Vesper at the rail, the leak in the hold); a third is not written yet. At the end of the timer the "say nothing" choice is taken, which is a real choice with its own result, not a penalty screen.
+- **Best known strategy (a prediction, untested):** spend 1 oil early to learn what the ferry carries, keep 3 for the fog, and keep Trust at 3 or more with at least two passengers. That leads to the best of the 8 endings (Safe Harbour needs the quay, fewer than two drifts and two or more passengers at Trust 3 or more; `landing` in `src/data/scenes.ts`). It is not the only strategy because three other endings reward other priorities (the smuggler's cargo, the bailiff's list, the captain's chair), and one ending needs the opposite (staying behind). Test: the walker (6.3) records which choice sets reach each ending, and fails if any ending is reachable only by one exact path (too brittle); a random walker (10,000 crossings) fails if any ending is more than 40% of the runs. Both are in `src/sim/story.test.ts` and pass (numbers in 6.3).
 
 ### 1.4 Controls and game feel
 
@@ -81,7 +81,7 @@ The "challenge" is information and resource pressure, not reflexes.
 | Replay: later crossings | Unseen branches are counted on the title screen ("Roads not taken: 14 of 31 choices"); some lines change when a note has been found before | `src/data/scenes.ts` |
 | Daily crossing | 3 of the 5 passengers board (seeded), one weather modifier is drawn (fog scenes 2 or 4; oil 3 or 5) | `src/data/daily.ts` |
 
-Scenes are graph nodes with conditions (storylets), not a fixed tree: about 40 scene nodes exist and 12 are visited per crossing, chosen by state. That keeps the writing to about 7,500 words (40 scenes x 150 words, plus about 1,500 words of variants). What stops one path always working: endings read different state (Trust, oil, notes, flags), and the choice that lifts one passenger's Trust lowers another's.
+Scenes are graph nodes with conditions (storylets), not a fixed tree: 14 scene nodes exist today (`src/data/scenes.ts`) and 12 are visited per crossing, chosen by state. The first draft is about 1,700 words including the 8 endings and 20 notes; the target of about 40 nodes and 7,500 words is not written (6.4). What stops one path always working: endings read different state (Trust, oil, notes, flags), and the choice that lifts one passenger's Trust lowers another's.
 
 ## 2. Progression, retention and economy
 
@@ -183,7 +183,7 @@ In landscape the stage and portrait take the left 45% and the text and choices t
 | Text size | Three text sizes in settings (100%, 125%, 150%); the layout reflows because it is a DOM page | No dyslexia-friendly font option at launch |
 | Controls | Tap, keyboard (1 to 3) and screen reader (choices are `button` elements, the scene text is in an `aria-live` region); no precision input | No switch-device testing |
 | Audio cues | Every sound has a text or visual twin; the game is fully playable muted | No captions needed (no speech) |
-| Motion | Timed choices can be turned off, text can be instant, cross-fades and parallax can be turned off | The reduced-motion setting is not read from the system setting at launch |
+| Motion | Timed choices can be turned off, text can be instant, and the fog drift can be turned off; the default for reduced motion is the system setting, read once when the first save is made (`src/main.ts`) | Cross-fades are not built, so there is nothing else to turn off |
 
 ### 3.4 Input and devices
 
@@ -197,13 +197,13 @@ In landscape the stage and portrait take the left 45% and the text and choices t
 
 ### 4.1 Identity
 
-Design brief ([design-system.md](../design-system.md) five choices, proposed, confirmed by #253): **setting** a night ferry in river fog, set one night after a flood closed the old bridge; **mood** eerie (mood-assigned display font Cinzel for titles, a readable serif for body text); **mode** light (fog-white pages, ink figures); **energy** low; **shape language** flat paper cut-out scenery with ink outlines, layered in depth.
+Design brief ([design-system.md](../design-system.md) five choices, proposed, confirmed by #253): **setting** a night ferry in river fog, set one night after a flood closed the old bridge; **mood** calm (display font Quicksand, body font Nunito; the mood was eerie with Cinzel, but a light eerie theme fails the muted-text contrast check at every hue, 4.38 against 4.5 in `scripts/design/derive-theme.mjs`, so the portfolio check cannot pass; the eerie feel comes from the fog and the art); **mode** light (fog-white pages, ink figures); **energy** medium (low also failed the likeness check against the other light sea and ice games); **shape language** flat paper cut-out scenery with ink outlines, layered in depth.
 
 The tie between look and mechanic: the fog is the oil. As oil falls the backdrop fog deepens (opacity 0.1 per oil spent, to 0.4 at 0 oil) and the lamp's glow shrinks, so the resource reads without a number.
 
-Palette proposal: fog background `#dfe6e3`, ink text `#1d2b2e`, ferry-lamp signal red `#b8402f`, river teal `#4f7f86`. These are proposals; the final set comes from the design-system generator and must pass `scripts/design/check-portfolio.mjs`, including "no two of the games look alike" against Hearthwick (light, warm, snow) and the dark games.
+Palette (generated, `games/last-ferry/src/theme.ts`, brief in `scripts/design/briefs.mjs` with `hueShift -30` and `actionShift -150` to keep it apart from Merge Dock, Territory and Hearthwick): fog background `#d2efee`, ink text `#031a1a`, button blue `#0465af`, lamp accent `#873d02`, river from the theme's water material. It passes `scripts/design/check-portfolio.mjs` (25 of 25).
 
-Feel profile (for #248): calm moving to uneasy, untimed except 3 optional timed choices, session-based with long-form replay; music about 60 bpm, a low drone with water texture; sound character water, rope and bell. Fills the "calm untimed" and "long-form" targets in the ticket.
+Feel profile (for #248): calm moving to uneasy, untimed except the optional timed choices, session-based with long-form replay; music about 60 bpm, a low drone with water texture; sound character water, rope and bell. Fills the "calm untimed" and "long-form" targets in the ticket.
 
 ### 4.2 Juice and audio
 
@@ -232,8 +232,8 @@ Audio sources and licences: effects are generated in code through `packages/core
 
 ### 5.1 Engine and architecture
 
-- **Renderer:** none. A DOM page with CSS transitions (`opacity` and `transform` only, so they run on the compositor). Backdrops and portraits are inline SVG, layered, drawn from code or small files, so there are no raster images. A Pixi canvas is not needed and would add weight and a fixed aspect ratio that suits a text game badly.
-- **Core parts used:** `Rng` and `hashSeed` (`rng.ts`), `SafeStorage` (`storage.ts`), `Meta` (`meta.ts`, #249), the pixi-free audio entry (`audio-entry.ts`), `Analytics` (`analytics.ts`), `simulate` (`sim-harness.ts`). Not used: the Pixi overlays (`teach.ts`, `end-panel.ts`, `hud.ts`, `mute-button.ts`), because they draw in Pixi; this game builds small DOM equivalents under `src/ui/` and offers them to #252.
+- **Renderer:** a DOM page for all text and buttons, over one full-page 2D canvas (`src/ui/art.ts`) that draws the backdrop (7 kinds) and the speaker's silhouette from theme colours, so there are no raster images. The canvas is not a game engine: it is a picture, redrawn about 30 times a second for the fog drift, and the shared display tests expect one canvas filling the page. A Pixi stage is not needed and would add weight and a fixed aspect ratio that suits a text game badly.
+- **Core parts used:** `Rng` (`rng.ts`), `SafeStorage` (`storage.ts`) and `Meta` (`meta.ts`, #249), each through a new Pixi-free `exports` entry (`@bg/core/rng`, `/storage`, `/meta`), the pixi-free audio entry (`audio-entry.ts`: `GameAudio`, `MusicPlayer`), theme helpers, and the shared text shell from #252 (`@bg/core/shell`: `TextShell`, `mountTextShell`, `sessionSummary`), which this is the first game to use. Not used: the Pixi overlays (`teach.ts`, `end-panel.ts`, `hud.ts`, `mute-button.ts`, `pause-menu.ts`), because they draw in Pixi; the pause overlay, end screen, hint lines and mute button are DOM in `src/ui/app.ts`. Not used yet: `Analytics` and `simulate` (the walker and random walker in `src/sim/` cover the same ground).
 - **Separation:** `src/sim/story.ts` is pure logic: state (scene id, Trust per passenger, oil, flags, notes, history of choice ids) plus a choice returns the next state. `src/data/scenes.ts` and `src/data/endings.ts` are data. `src/ui/` renders. A crossing is plain data, so it can be saved at every scene and replayed.
 - **Determinism:** a normal crossing has no randomness. The daily uses `dailySeed("last-ferry", day)` from `meta.daily().seed` through `Rng` to pick which 3 passengers board and the weather. Same seed and same choices give the same crossing, which lets the walker check every path and makes the daily the same for everyone.
 - **The walker:** a depth-first search over `(scene id, flags relevant to later conditions, oil, Trust band)` with state hashing. It checks that every scene is reachable, every choice has a target, no state has zero choices that is not an ending, all 8 endings are reachable, and the numbers in 1.3 and 6.3. It also holds one recorded golden path per ending, replayed as a test, which is the ticket's "a test walks every ending".
@@ -244,11 +244,11 @@ Audio sources and licences: effects are generated in code through `packages/core
 |---|---|---|---|
 | Load time | 5 s (aim: 2 s on a simulated low-end phone) | Not built yet | `node e2e/perf-report.mjs` and the display test |
 | Frame rate | 60 fps during cross-fades on a mid phone | Not built yet | The display test frame-time log |
-| Bundle size | 400 KB gzip total: text about 16 KB gzip (7,500 words), SVG about 60 KB, script about 60 KB, fonts the rest (an estimate; portal limits are checked in `docs/portal-status.md` before upload) | Not built yet | `npm run perf:bundle` |
+| Bundle size | 400 KB gzip total (an estimate; portal limits are checked in `docs/portal-status.md` before upload) | Script 99.7 KB raw, 32.6 KB gzip (one chunk, `vite build` output, 2026-11-29), plus 2 font files of 15 KB and 17 KB | `npm run perf:bundle` |
 | Memory | Heap within 10% after 20 crossings in a soak | Not built yet | Soak spec (Test T8) |
 | Walker run time | Under 30 s for the full state search | Not built yet | The walker test |
 
-All "Measured" cells are empty because nothing exists to measure; they are filled in at the first playable build. For comparison, Wobble Wheels measured 155 KB transferred and 1.6 s to the first drawn screen with an engine loaded ([wobble-wheels.md](wobble-wheels.md) 3.1 and 5.2).
+Only the bundle size is measured (from the build output); load time, frame rate, memory and the walker run time are not measured yet and are filled in from the display and soak tests. For comparison, Wobble Wheels measured 155 KB transferred and 1.6 s to the first drawn screen with an engine loaded ([wobble-wheels.md](wobble-wheels.md) 3.1 and 5.2).
 
 ### 5.3 Scope: in, cut, next
 
@@ -259,7 +259,7 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 | 3 optional timed choices | In | The "timed choice" option in the ticket; off-switch in settings |
 | Journal (20 notes, 8 endings), "Roads not taken" count | In | Shared meta: `unlock`, `bump`, `setMax` |
 | Daily crossing (seeded passenger list and weather), streak, daily reward | In | Shared meta |
-| DOM shell, SVG backdrops (6) and portraits (5 x 3 expressions) | In | No engine, small bundle |
+| DOM shell, canvas backdrops (7 kinds) and portrait silhouettes (5, one expression each) | In | No engine, small bundle. Three expressions per passenger are Next |
 | Walker and golden-path ending tests | In | The ticket's done condition |
 | Settings: text size, timed choices, instant text, reduced motion, mute | In | 3.3 |
 | Second story ("another ferry") | Next | Only after real players finish crossings |
@@ -303,7 +303,7 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 | Resize or rotate | The layout switches between the portrait and landscape forms; the text position and the choices stay as they were, and a timed choice keeps its remaining time |
 | Double tap or key mash | A choice is taken once: the buttons lock on the first tap until the next scene; a double tap on a destructive choice is the confirmation, not two choices. Pressing 1 to 3 during the reveal completes the text first |
 | Soft-lock possible? | No: every scene has at least one choice that needs no oil, no Trust and no note ("say nothing" or an equivalent). The walker fails if any non-ending scene has no such choice |
-| Oil at 0 in a fog scene | The ferry drifts: that scene's "Lamp out" branch leads to the Lamp Out ending or a recovery scene, which is a defined path, not a dead end |
+| Oil at 0 in a fog scene | The lamp choice is greyed out ("no oil") and "Steer blind" is the way on; the ferry drifts. One drift is a late landing, two stop Safe Harbour, and steering blind in all three fog scenes goes to the Lamp Out scene (`adrift`): ring the bell (the Lamp Out ending) or burn the last oil and row for the shore (The Long Way Round). A defined path, not a dead end |
 | Clock moved back | The meta rule: the streak does not change and no second reward is paid. The daily keeps its seed for the day it was set |
 | Daily played twice | The best score is kept; the second attempt gives no second streak day or reward (`submitDaily` returns `first: false`) |
 | All 8 endings and 20 notes found | The Journal shows complete; "Roads not taken" shows 0; replay continues to work |
@@ -326,9 +326,11 @@ All "Measured" cells are empty because nothing exists to measure; they are fille
 | Choices felt | 4 of 5 say something they did earlier changed what happened | Ask after the session |
 | Desk score on [game-quality-framework.md](../game-quality-framework.md) | 28 of 40 or more (the ticket's line) | Scored before submission |
 
+Measured on 29 Nov 2026 (`src/sim/story.test.ts`, normal crossing, 4 oil): the walker visits about 77,000 states in a few seconds, reaches all 14 scenes and all 8 endings, finds no dead end, and every ending has more than one path. With 3, 5 and 6 oil there is no dead end either, and all 10 boarding lists of the daily play through at 3 and 5 oil. The random walker (seed 243, 10,000 crossings, 30% chance to look closer) ends in The Long Way Round 37%, The Quiet Shore 27%, Lamp Out 9%, Bailiff's Count 10%, Free Passage 7%, Safe Harbour 7%, The Captain's Chair 2%, The Far Bank 1%. No ending is over 40%, but the random walker is a poor model of a player (it steers blind half the time), so these shares say nothing about real play. The display tests (hook, pause, smoke, layout, resize, iframe) pass in Chromium.
+
 ### 6.4 Status, risks and open questions
 
-Status: intent, 2026-11-28. No code. #249 is open, so section 2 may change when it lands.
+Status: intent, 2026-11-28; first playable build 2026-11-29. The engine, the walker tests, the page, the meta layer and the save are built; what is left is the writing (14 of about 40 scene nodes, 1 or 2 more rush scenes) and the human items: Dan's read of the story text, music chosen by ear, and 5 cold playtests. #249 landed, and section 2 matches it.
 
 | Risk or question | Test that would answer it |
 |---|---|
@@ -337,8 +339,8 @@ Status: intent, 2026-11-28. No code. #249 is open, so section 2 may change when 
 | Interactive fiction is a crowded, low-click genre on portals | Hook check on the top 10 short interactive-fiction games; the cover test at 315 x 250 |
 | Reading a lot of text on a phone may lose players before the first ending | Log the scene on which sessions end; if more than 30% leave before scene 5, shorten the first scenes |
 | The timed choices may stress some players | Playtest question; they are off-able and default can be flipped if more than 2 of 5 turn them off |
-| `Meta` has no spend method, so oil uses `oilSpent` and `oilBanked` as stats | Raise on #249 before code; switch if a spend method is added |
-| #252 (DOM shell) and #253 (art) are not built | Build `src/ui/` small and offer it to #252; keep `src/sim/` free of the UI so it can be swapped |
+| `Meta` has no spend method, so oil uses `oilSpent` (a `Meta` stat) and `oilBanked` (`progress.ts`) | Built that way; switch if a spend method is added to `meta.ts` |
+| #253 (art directions) is not signed off, and the DOM pause overlay is the game's own | The look comes from the generator and the art is code, so a restyle is a theme change; offer the DOM pause overlay to #252 when a second text game needs it |
 | The portal declared-orientation check may reject "any" | Check the PR5 ticket and `scripts/portal-review/` before submission |
 | Whether Wobble Wheels players are the same audience (decides how to retire it, #246) | Portal stats at retirement; not a design question |
 
@@ -384,5 +386,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.2 | 2 | 11 failure situations with the intended behaviour, including soft-lock, oil at 0 and clock back |
 | 6.3 | 2 | 13 pass lines with how each is measured |
 | 6.4 | 2 | Status and date, 9 risks each with the test that answers it, plus 6.5 on Wobble Wheels as the ticket asks |
+
+**Re-scored 29 Nov 2026 after the first build:** no line changes. 1.2 stays 1 (structure is tested, no player evidence), 2.2 stays 1 (no timings), 4.2 stays 1 (loudness untuned, music not chosen), 5.2 stays 1 (only the bundle is measured). 0.3 stays 1 (no hook check yet).
 
 **Total:** 49 of 54 (91%). **Result:** pass. **Gaps to close:** 0.3 (run the hook check; recheck against `docs/portfolio-matrix.md`), 1.2 (the walker results and cold playtests), 2.2 (cold-playtest timings), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build).

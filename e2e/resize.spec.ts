@@ -17,6 +17,8 @@ import { analyseScreen, canvasInfo, openGame, LOAD_TIMEOUT } from "./helpers";
 const FIT = 3;
 const START_LABEL = /^(play|start|tap to (play|start)|new game|begin|go)\b/i;
 const NO_CORE = new Set(["wobble-wheels"]);
+/** Games declared for any orientation (HTML pages): portrait is a layout, not a "turn your device" notice. */
+const PORTRAIT_OK = new Set(["last-ferry"]);
 
 const games = discoverGames();
 const phone = selectDevices("iphone-15").find((d) => d.orientation === "landscape")!;
@@ -25,6 +27,7 @@ const sig = (texts: BgText[]) => texts.map((t) => t.text).join("|");
 
 for (const game of games) {
   const hasHook = !NO_CORE.has(game.folder);
+  const portraitBlocked = !PORTRAIT_OK.has(game.folder);
 
   test.describe(game.folder, () => {
     test("rotate phone: title and mid-play", async ({ playwright, browserName }) => {
@@ -59,7 +62,7 @@ for (const game of games) {
 
         // Title screen round trip.
         await rotate("portrait");
-        expect((await state()).blocked, "portrait shows the turn-your-device notice").toBe(true);
+        expect((await state()).blocked, "portrait shows the turn-your-device notice").toBe(portraitBlocked);
         await expectFitted("portrait");
         await rotate("landscape");
         expect((await state()).blocked, "landscape again is not blocked").toBe(false);
@@ -78,7 +81,7 @@ for (const game of games) {
           // Mid-play round trip.
           const playing = await state();
           await rotate("portrait");
-          expect((await state()).blocked, "portrait mid-play shows the notice").toBe(true);
+          expect((await state()).blocked, "portrait mid-play shows the notice").toBe(portraitBlocked);
           await rotate("landscape");
           const back = await state();
           expect(back.blocked, "landscape mid-play is not blocked").toBe(false);

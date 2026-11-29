@@ -10,6 +10,9 @@
     "./sim-harness": "./src/sim-harness.ts",
     "./audio": "./src/audio-entry.ts",
     "./shell": "./src/shell/index.ts",
+    "./rng": "./src/rng.ts",
+    "./storage": "./src/storage.ts",
+    "./meta": "./src/meta.ts",
     "./art-directions": "./src/art-directions.ts"
   },
   "dependencies": {
