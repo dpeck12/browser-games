@@ -1,5 +1,5 @@
 import { Container, Graphics } from "pixi.js";
-import { darken, objectRadius } from "@bg/core";
+import { artCircle, artRect, artTexture, darken, mix, objectRadius } from "@bg/core";
 import { BLUE, GREEN, PRIMARIES, RED } from "./sim/board";
 import { theme } from "./theme";
 import type { Board, Color, Dir, Level, Move, TraceResult } from "./sim/types";
@@ -28,9 +28,11 @@ const C = {
   wall: darken(colors.secondary, 0.35),
   piece: colors.text,
   splitter: materials.metal!,
-  tileLoose: colors.secondary,
-  tileRotate: colors.secondary,
+  // Neon lines are drawn bright: the dark secondary is lifted toward the text colour so a tile reads as a lit outline.
+  tileLoose: mix(colors.secondary, colors.text, 0.72),
+  tileRotate: mix(colors.secondary, colors.text, 0.72),
   fixed: colors.ink,
+  fixedLine: colors.textMuted,
   bolt: colors.textMuted,
   hint: colors.accent,
   ok: colors.positive,
@@ -106,16 +108,19 @@ export class BoardView {
   private drawCells(): void {
     const { level, cell: s } = this;
     const g = this.cells.clear();
-    g.roundRect(this.ox - 10, this.oy - 10, s * level.width + 20, s * level.height + 20, 24).fill(C.plate);
-    const floorR = objectRadius(theme, s - 2, s - 2) / 2;
+    const bw = s * level.width;
+    const bh = s * level.height;
+    // Dark neon: a near-black plate with a thin lit edge, a faint line grid for the floor, walls as outlined blocks.
+    g.roundRect(this.ox - 10, this.oy - 10, bw + 20, bh + 20, 24).fill(C.plate);
+    for (let x = 1; x < level.width; x++) g.moveTo(this.ox + x * s, this.oy).lineTo(this.ox + x * s, this.oy + bh);
+    for (let y = 1; y < level.height; y++) g.moveTo(this.ox, this.oy + y * s).lineTo(this.ox + bw, this.oy + y * s);
+    g.stroke({ color: C.floorA, width: 2, alpha: 0.9 });
+    artRect(g, theme, this.ox - 10, this.oy - 10, bw + 20, bh + 20, 24, theme.colors.primary, { fill: 0, glow: 1, width: 2 });
+    artTexture(g, theme, this.ox, this.oy, bw, bh);
     const wallR = objectRadius(theme, s - 4, s - 4);
     for (let y = 0; y < level.height; y++)
       for (let x = 0; x < level.width; x++) {
-        const px = this.ox + x * s;
-        const py = this.oy + y * s;
-        if (level.walls[y * level.width + x]) {
-          g.roundRect(px + 2, py + 2, s - 4, s - 4, wallR).fill(C.wall);
-        } else g.roundRect(px + 1, py + 1, s - 2, s - 2, floorR).fill((x + y) % 2 ? C.floorA : C.floorB);
+        if (level.walls[y * level.width + x]) artRect(g, theme, this.ox + x * s + 4, this.oy + y * s + 4, s - 8, s - 8, wallR, C.tileLoose, { fill: 0.1, glow: 0, width: 2 });
       }
   }
 
@@ -173,7 +178,7 @@ export class BoardView {
       const { x, y } = this.centre(src.x, src.y);
       const sr = objectRadius(theme, s * 0.72, s * 0.72);
       g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, sr).fill(C.fixed);
-      g.roundRect(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, sr).stroke({ color: COLOR_HEX[src.color]!, width: 4 });
+      artRect(g, theme, x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, sr, COLOR_HEX[src.color]!, { fill: 0, width: 3 });
       drawArrow(g, x, y, src.dir, s * 0.26, COLOR_HEX[src.color]!);
       drawSymbols(g, x, y, src.color, src.color, s * 0.5, true, COLOR_HEX[src.color]!);
     }
@@ -185,9 +190,10 @@ export class BoardView {
       if (tr.lit[i]) {
         const pulse = 0.5 + 0.5 * Math.sin(o.time * 4);
         g.circle(x, y, r * (1.35 + 0.1 * pulse)).fill({ color: col, alpha: 0.2 });
-        g.circle(x, y, r).fill(col);
+        artCircle(g, theme, x, y, r, col, { fill: 1, width: 3 });
       } else {
-        g.circle(x, y, r).fill(colors.ink).circle(x, y, r).stroke({ color: col, width: 4, alpha: 0.75 });
+        g.circle(x, y, r).fill(colors.ink);
+        artCircle(g, theme, x, y, r, col, { fill: 0.06, glow: 1, width: 3 });
       }
       // Wrong colour arriving (an extra primary): a broken white ring.
       const extra = tr.received[i]! & ~l.color;
@@ -325,11 +331,14 @@ function drawArrow(g: Graphics, x: number, y: number, dir: Dir, len: number, col
 function drawPiece(g: Graphics, x: number, y: number, s: number, kind: "mirror" | "splitter", mobility: string, angle: number): void {
   const t = s * 0.42;
   if (mobility === "loose") {
-    g.roundRect(x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2)).fill(C.tileLoose);
+    g.roundRect(x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2)).fill(C.plate);
+    artRect(g, theme, x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2), C.tileLoose, { fill: 0.12, glow: 1, width: 3 });
   } else if (mobility === "rotate") {
-    g.circle(x, y, t).fill(C.tileRotate);
+    g.circle(x, y, t).fill(C.plate);
+    artCircle(g, theme, x, y, t, C.tileRotate, { fill: 0.12, glow: 1, width: 3 });
   } else {
     g.roundRect(x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2) / 2).fill(C.fixed);
+    artRect(g, theme, x - t, y - t, t * 2, t * 2, objectRadius(theme, t * 2, t * 2) / 2, C.fixedLine, { fill: 0, glow: 0, width: 2 });
     for (const [bx, by] of [
       [-1, -1],
       [1, -1],

@@ -185,11 +185,13 @@ Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`). The move counte
 
 ### 4.1 Identity
 
-Design brief (`scripts/design/briefs.mjs`): setting neon, mood calm, mode dark, energy low, action hue shifted by -60.
+Design brief (`scripts/design/briefs.mjs`): setting neon, mood calm, mode dark, energy low, art direction **Dark neon** (#267), hue shift -40 and action shift 60.
 
-Palette from `src/theme.ts`: background #1d111e, surface #2e212f, text #f7eff7, primary #9cc685, accent #d4c8fe. Beam colours are fixed pure primaries: red #ff5a5a, green #4dff8a, blue #5a8dff, yellow #ffe14d (`COLOR_HEX` in `src/render.ts`). Fonts Quicksand (display) and Nunito. Shapes: radius 44, no outline.
+Palette from `src/theme.ts`: background #0a0621 (violet black), surface #1b1536, text #f0f1fc, primary #9dc7fe, accent #ffc29a. Beam colours are fixed pure primaries: red #ff5a5a, green #4dff8a, blue #5a8dff, yellow #ffe14d (`COLOR_HEX` in `src/render.ts`). Fonts Chakra Petch (display, upper case) and Nunito. Shapes: radius 6, 3 unit outlines. The board is a near-black plate with a thin lit edge, a faint line grid and scanlines instead of a checkered floor; mirrors, splitters and lanterns are neon outlines (loose tiles squares, rotating tiles circles, fixed tiles square with bolts), and a lit lantern is a solid disc with a halo.
 
-How it serves the mechanic: a dark plum board makes the glowing beams the brightest things on screen, which is the only information that matters; the primaries are kept pure so that a mix visibly equals its parts; the calm mood and no timer suit a thinking game, and low energy means nothing moves unless the player moves it.
+How it serves the mechanic: a near-black board makes the glowing beams the brightest things on screen, which is the only information that matters; the primaries are kept pure so that a mix visibly equals its parts; the calm mood and no timer suit a thinking game, and low energy means nothing moves unless the player moves it. Text stays at 31 units or more and buttons at 88; layout, rules and levels are unchanged.
+
+Visual critique (`node scripts/design/critique-shots.mjs light-puzzle`, 29 Nov 2026, rubric in `docs/visual-quality-rubric.md`): hierarchy 2, depth 2, cohesion 3, thumbnail 1, total 8 of 12. Scored by the agent that drew the art, because no second agent was available. Screenshots and `critique.md` are kept in `test-results/critique/light-puzzle/` (not committed). Phone-size check at 852 x 393 and 315 x 250 done; text 31 units or more and 88 unit buttons come from the unchanged type scale and `Button`.
 
 ### 4.2 Juice and audio
 
@@ -328,7 +330,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Two wireframes with coordinates, select screen layout, priority list, 32 px move counter. |
 | 3.3 | 2 | Table states patterns, symbols, keyboard play and reduced motion done, and what is not (select screen by keyboard, piece easing, no screen-reader test). |
 | 3.4 | 2 | Device table with orientation, keys, iframe sizes and unchecked cell size at 800x450. |
-| 4.1 | 2 | Brief, hex palette, beam colours, fonts, shapes and the reason they serve the mechanic. |
+| 4.1 | 2 | Brief, palette, beam colours, fonts, Dark neon shapes, a passing visual critique and the reason they serve the mechanic |
 | 4.2 | 1 | Per-action table and licences, but loudness unknown and the mix never heard. |
 | 4.3 | 1 | Moments and the exact daily share text named; cover contents and thumbnail test not done (re-scored for #251: still 1). |
 | 5.1 | 2 | Why no physics or fixed step, deterministic solver and what it proves. |
