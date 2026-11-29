@@ -14,10 +14,12 @@ import {
   darken,
   displayFamily,
   displayStyle,
+  drawHalftone,
   gameAudioHost,
   itchLinks,
   mix,
   openLink,
+  shadowInk,
   themeCase,
   type AutoplayStep,
   type Game,
@@ -130,6 +132,8 @@ export class PlayScene extends Scene {
   private readonly particles = new Particles(200);
   private readonly world = new Container();
   private readonly g = new Graphics();
+  /** Static poster ground (halftone and the ember sun), redrawn only when the layout changes. */
+  private readonly ground = new Graphics();
   private readonly ent = new Graphics();
   private readonly enemyTexts: Array<{ name: Text; hp: Text; intent: Text; status: Text }> = [];
   private readonly handLayer = new Container();
@@ -1305,7 +1309,7 @@ Revive once at 20% HP and keep climbing.`;
   // --- layout and drawing --------------------------------------------------
 
   private build(): void {
-    this.world.addChild(this.g, this.ent, this.particles.root);
+    this.world.addChild(this.ground, this.g, this.ent, this.particles.root);
     for (let i = 0; i < 3; i++) {
       const name = new Text({ text: "", style: displayStyle(theme, 34, { fill: T.text, stroke: { color: T.ink, width: 4 }, align: "center" }) });
       const hp = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.text, stroke: { color: T.ink, width: 4 } }) });
@@ -1361,6 +1365,11 @@ Revive once at 20% HP and keep climbing.`;
 
   private layout(): void {
     const vw = this.game.viewWidth;
+    // Poster ground: halftone dots thicken toward the floor; the ember sun is a flat disc with a halftone rim.
+    this.ground.clear().rect(-640, 0, vw + 1280, H).fill(T.bg);
+    drawHalftone(this.ground, -640, 405, vw + 1280, H - 405, mix(T.bg, M.fire ?? T.danger, 0.3), { pitch: 22, maxRadius: 10, heavy: "bottom", maxDots: 900 });
+    this.ground.circle(vw / 2, 250, 250).fill(mix(T.bg, M.fire ?? T.danger, 0.22));
+    drawHalftone(this.ground, vw / 2 - 330, 60, 660, 380, mix(T.bg, M.fire ?? T.danger, 0.4), { pitch: 20, maxRadius: 8, heavy: "edges", maxDots: 500 });
     if (vw !== this.pauseMenuW) {
       // The menu is sized when built, so a changed view width needs a new one in the same place.
       const old = this.pauseMenu;
@@ -1373,7 +1382,12 @@ Revive once at 20% HP and keep climbing.`;
       if (was) this.pauseMenu.show(this.run ? `Fight ${this.run.fightNo} of ${FIGHT_COUNT}` : "");
     }
     const solid = this.mode === "title" || this.mode === "vault";
-    this.overlayDim.clear().rect(-640, 0, vw + 1280, H).fill(solid ? T.bg : { color: T.overlay, alpha: this.mode === "over" ? 0.85 : 0.78 });
+    const od = this.overlayDim.clear().rect(-640, 0, vw + 1280, H).fill(solid ? T.bg : { color: T.overlay, alpha: this.mode === "over" ? 0.85 : 0.78 });
+    // Poster screens: the ember sun and a halftone floor behind the title and menus.
+    if (solid) {
+      od.circle(vw / 2, 250, 250).fill(mix(T.bg, M.fire ?? T.danger, 0.22));
+      drawHalftone(od, -640, 405, vw + 1280, H - 405, mix(T.bg, M.fire ?? T.danger, 0.3), { pitch: 22, maxRadius: 10, heavy: "bottom", maxDots: 900 });
+    }
     this.title.position.set(vw / 2, this.mode === "over" ? 56 : this.mode === "vault" ? 66 : 120);
     this.heading.position.set(vw / 2, this.mode === "vault" ? 140 : this.mode === "reward" || this.mode === "upgrade" ? 80 : 130);
     this.body.position.set(vw / 2, this.mode === "over" ? 222 : this.mode === "rest" ? 260 : 262);
@@ -1432,9 +1446,8 @@ Revive once at 20% HP and keep climbing.`;
     if (showWorld) {
       // The room's light is the player's HP: warm and bright near full, dim and cold when low.
       const ratio = f ? Math.max(0, f.hp / f.maxHp) : 1;
-      g.rect(-640, 0, vw + 1280, H).fill(T.bg);
-      g.ellipse(vw / 2, 230, 760, 330).fill({ color: mix(T.bg, M.fire ?? T.danger, 0.55), alpha: 0.1 + 0.12 * ratio });
-      g.ellipse(vw / 2, 230, 480, 220).fill({ color: mix(T.bg, M.gold ?? T.accent, 0.5), alpha: 0.05 + 0.11 * ratio });
+      // A flat disc in the middle of the sun: brighter while the player is healthy (no gradient, no blur).
+      g.circle(vw / 2, 250, 150).fill({ color: mix(T.bg, M.gold ?? T.accent, 0.45), alpha: 0.12 + 0.2 * ratio });
       // Tower windows: a row of lit slits, more lit the more fights are won.
       const won = run?.stats.fightsWon ?? 0;
       for (let i = 0; i < FIGHT_COUNT; i++) {
@@ -1499,7 +1512,8 @@ Revive once at 20% HP and keep climbing.`;
       const rr = i % 2 === 0 ? rad : rad * 0.72;
       pts.push(cx + Math.cos(a) * rr, by + Math.sin(a) * rr * 0.9);
     }
-    e.poly(pts).fill({ color: flash ? T.text : col, alpha }).stroke({ color: T.ink, width: 4, alpha });
+    e.poly(pts.map((v, i) => v + (i % 2 ? 8 : 8))).fill({ color: shadowInk(theme), alpha });
+    e.poly(pts).fill({ color: flash ? T.text : col, alpha }).stroke({ color: T.ink, width: 5, alpha });
     if (def.kind === "elite" || def.kind === "boss") e.circle(cx, by, rad + 10).stroke({ color: M.gold ?? T.accent, width: 4, alpha: 0.8 * alpha });
     if (!en.dead) {
       e.circle(cx - rad * 0.28, by - rad * 0.1, 7).fill(T.ink).circle(cx + rad * 0.28, by - rad * 0.1, 7).fill(T.ink);

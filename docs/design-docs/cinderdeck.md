@@ -205,6 +205,8 @@ Palette, generated from the brief (`fire`, `tense`, `dark`, `medium`, `actionShi
 
 Feel profile (for #248): tense, untimed (turn-based, pressure from telegraphed attacks), session-based (a run), dark; music about 90 bpm, low strings and a muted drum; sound character metal, wood and flame. Pairs with Hearthwick (calm, light) so the two new games sit at opposite ends.
 
+**Art direction: Poster (#271, 29 Nov 2026; supersedes the Barlow Condensed font above).** Brief gains `art: "poster"`: Oswald 700 (upper case), shapes radius 4, panel 6, outline 4, hard shadow 8. The room is a flat ember-sun disc with a halftone rim and a halftone floor; the soft glow ellipses are gone, and the inner disc brightens with the player's HP (the light-follows-HP idea, now in flat shapes). Enemies and every card carry a hard offset shadow (8 units); card frames keep their silhouette cue (notched, round, slab). Buttons use the poster surface. Layout, tap targets, text sizes and sim unchanged. Critique 8 of 12 (`test-results/critique/cinderdeck/critique.md`, scored by the drawing agent).
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |

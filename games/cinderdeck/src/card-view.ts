@@ -1,4 +1,4 @@
-import { bodyStyle, darken, displayStyle, withAlpha } from "@bg/core";
+import { bodyStyle, darken, displayStyle, shadowInk, withAlpha } from "@bg/core";
 import { Container, Graphics, Text } from "pixi.js";
 import { cardDef, describe, faceLabel, type CardInst } from "./sim/cards";
 import { theme } from "./theme";
@@ -65,6 +65,10 @@ export class CardView {
     const w = CARD_W;
     const h = CARD_H;
     const cut = 26;
+    // Poster hard shadow: the card's own silhouette, offset down and right, drawn first.
+    const sh = shadowInk(theme);
+    if (def.type === "attack") g.poly([cut, 0, w - cut, 0, w, cut, w, h - cut, w - cut, h, cut, h, 0, h - cut, 0, cut].map((v) => v + 8)).fill(sh);
+    else g.roundRect(8, 8, w, h, def.type === "skill" ? 34 : 0).fill(sh);
     if (def.type === "attack") {
       g.poly([cut, 0, w - cut, 0, w, cut, w, h - cut, w - cut, h, cut, h, 0, h - cut, 0, cut]).fill(T.surface).stroke({ color: edge, width: 5 });
     } else if (def.type === "skill") {
