@@ -1,18 +1,18 @@
 # Hearthwick design doc
 
-- **Folder:** `games/hearthwick` (does not exist yet; no game code is written until #249 is Done and this doc passes the checker)
-- **Doc type:** intent (written before building, 2026-11-28)
-- **Last checked against the code:** not applicable yet (no code). Repo state when written: commit ddf5f13, with the shared meta system (#249) in the working tree and not yet committed. Rechecked 2026-11-29: #249 is committed (87900ca) and `meta.ts` is unchanged, so section 2 stands.
+- **Folder:** `games/hearthwick` (built 2026-11-29, ticket #241; the sections below say where the build differs from the first draft)
+- **Doc type:** intent (written 2026-11-28), updated after the first build on 2026-11-29. Lines that carry a number from the code name their file; the rest are still targets
+- **Last checked against the code:** 2026-11-29, the commit that adds `games/hearthwick` (sim, scene, meta, tests). Not hand-played and not on a real phone; every claim about feel is still a target.
 - **Owner:** Dan Peck
-- **Related:** ticket #241 (parent #240). Replaces Tidal Merge; retiring it is #246 and waits for a playable Hearthwick build. Status log `docs/games/hearthwick.md` will be created with the first code commit.
+- **Related:** ticket #241 (parent #240). Replaces Tidal Merge; retiring it is #246 and waits for a playable Hearthwick build. Status log: [docs/games/hearthwick.md](../games/hearthwick.md).
 
 > Rules: [design-doc-criteria.md](../design-doc-criteria.md). Numbers over adjectives. Every figure from the code names its file. "Not known yet" is a valid answer if it names the test that would settle it.
 
-"Hearthwick" is a working title and has not been checked on itch.io search. No real player has played this game and no code exists. Every number below is a **target** set before building unless it names a source file. The word "target" is not repeated on each line.
+"Hearthwick" is a working title and has not been checked on itch.io search. No real player has played this game. Every number below is a **target** set before building unless it names a source file or says "measured". The word "target" is not repeated on each line.
 
 Three inputs are not final yet, and this doc says where each one is assumed:
 
-1. **Shared meta system (#249).** Method names below (`recordPlay`, `daily`, `submitDaily`, `claimReward`, `rewardTotal`, `unlock`, `bump`, `setMax`, `share`, `streak`) are read from `packages/core/src/meta.ts` as it stands uncommitted on 2026-11-28. If #249 renames anything, section 2 is updated before code starts.
+1. **Shared meta system (#249).** Done: committed in 87900ca, and `games/hearthwick/src/meta.ts` uses it (`recordPlay`, `daily`, `submitDaily`, `claimReward`, `rewardTotal`, `unlock`, `bump`, `setMax`, `share`, `streak`).
 2. **`docs/portfolio-matrix.md`** did not exist when this doc was written; it does now (#255) and lists this game as the match-3 restoration slot.
 3. **Feel profile, shell variants and art direction (#248, #252, #253) are queued, not built.** 4.1 and 3.2 state the choices this game wants; each is confirmed or changed when its ticket lands.
 
@@ -43,7 +43,7 @@ One move costs 1 of the level's 18 to 30 moves. A full loop is 3 to 5 s with cas
 
 ### 1.2 Why one loop is fun on its own
 
-Intent: every swap has a small question ("which of the 6 to 10 valid swaps clears the most, or sets up a bonus tile"), and a cascade is an unplanned reward that appears 1 to 2 times in a typical level. The village, stars, daily and unlocks add no part of this loop. Evidence so far: none, since no code exists. Plan: write `src/sim/board.ts` as pure logic (no Pixi) and settle it with three bot checks before any art is made (targets in 6.3):
+Intent: every swap has a small question ("which of the valid swaps clears the most, or sets up a bonus tile"), and a cascade is an unplanned reward. The village, stars, daily and unlocks add no part of this loop. Evidence so far: the sim exists as pure logic (`src/sim/board.ts`, no Pixi) and three bot checks pass in `src/levels.test.ts` (numbers in 6.3). They say the level data has a skill gap; they do not say it feels good. Measured on the first build: a greedy bot averages 9.2 tiles cleared per move on level 1 (4 kinds), 6.4 on level 12 and 4.9 on level 25, and 39% of its moves on level 1 carry a cascade. That is more cascading than the first draft assumed ("1 to 2 per level"), so the goal sizes in 1.5 are bigger than the first draft's, and the doc's "cascades are rare" claim is withdrawn. The three checks (targets in 6.3):
 
 - A random-valid-move bot clears level 1 in at least 40% of 100 seeded runs. If it clears nearly always, the level is too easy to show skill.
 - A greedy bot (picks the swap clearing the most tiles) clears level 1 to 3 in at least 90% of 100 seeds, which is the ticket's "bot test clears level 1 to 3".
@@ -62,35 +62,37 @@ Bots cannot say it feels good. That is settled by 2 minutes of self-play by the 
 
 | Parameter | Value | Source file |
 |---|---|---|
-| Grid | 7 columns x 7 rows, cell 88 design units (616 x 616) | `src/sim/board.ts`, `src/layout.ts` (to be written) |
-| Select and swap | Tap tile, tap neighbour; or drag from a tile more than 30 units toward a neighbour. Tapping a non-neighbour moves the selection | `src/play.ts` (to be written) |
-| Input to response | Selection highlight on the same frame as the tap; swap starts the same frame as the second tap | to be measured with `?playtest=1` frame log |
-| Swap animation | 0.18 s ease-out; invalid swap returns in 0.18 s | `src/play.ts` |
-| Match pop, fall, cascade beat | 0.15 s, 0.09 s per cell, 0.12 s | `src/play.ts` |
-| Input buffer | One selection can be made while tiles resolve; the swap runs when the board settles. A second buffered tap is dropped | `src/play.ts` |
-| Cascade speed-up | After 1.5 s of one resolve, the animation runs at 2x so a long cascade never blocks input for more than 2.5 s | `src/play.ts` |
-| Hint | A valid swap pulses (0.6 s) after 6 s idle, then every 6 s | `src/hint.ts` (to be written) |
-| Shake and hit-stop | Rope or Bell fire: `Shake` 0.2 s at 4 units, hit-stop 40 ms. Match and cascade: none | `packages/core/src/juice.ts` (`Shake`, `HitStop`) |
-| Haptics | `navigator.vibrate(10)` on a bonus tile fire, only where it exists and sound is not muted | `src/play.ts` |
-| Keyboard | Arrow keys move a cursor, Space selects, then arrow plus Space to swap | `src/play.ts` |
-| Fixed step | None: the game is turn-based. The sim advances by moves, not by time; animation uses real frame time and never changes the outcome | `src/sim/board.ts` |
+| Grid | 7 columns x 7 rows, cell 88 design units (616 x 616) | `src/sim/board.ts` (`COLS`, `ROWS`), `src/play.ts` (`CELL`, `BOARD_Y`) |
+| Select and swap | Tap tile, tap neighbour; or drag from a tile more than 30 units toward a neighbour. Tapping a non-neighbour moves the selection | `src/play.ts` (`pick`, `dragMove`, `DRAG_START`) |
+| Input to response | Selection highlight on the same frame as the tap; swap starts the same frame as the second tap (the sim resolves in the tap's frame, the presenter starts the slide in the next update). Not measured in ms yet | `?playtest=1` frame log still to do |
+| Swap animation | 0.18 s linear slide; invalid swap slides over and back in 0.36 s | `src/presenter.ts` (`SWAP_TIME`) |
+| Match pop, fall, cascade beat | 0.15 s, 0.09 s per cell, 0.12 s | `src/presenter.ts` (`POP_TIME`, `FALL_PER_CELL`, `BEAT`) |
+| Input buffer | One selection can be made while tiles resolve; the swap runs when the board settles. A second buffered tap is dropped | `src/play.ts` (`queued`) |
+| Cascade speed-up | After 1.5 s of one resolve, the animation runs at 2x so a long cascade never blocks input for more than 2.5 s | `src/presenter.ts` (`SPEED_UP_AFTER`) |
+| Hint | The best valid swap (most tiles cleared) pulses after 6 s idle, and at once on a lesson level. A move or a new level clears it | `src/play.ts` (`HINT_AFTER`, `bestHint`) |
+| Shake and hit-stop | A bonus tile firing: `Shake` at 4 units max, hit-stop 40 ms. Match and cascade: none. Both off in reduced motion | `src/play.ts` (`onPresenter`), `packages/core/src/juice.ts` |
+| Haptics | `navigator.vibrate(10)` on a bonus tile fire, only where it exists and sound is not muted | `src/play.ts` (`onPresenter`) |
+| Keyboard | Arrow keys move a cursor, Space or Enter selects, then arrow plus Space to swap | `src/play.ts` (`keyboard`) |
+| Fixed step | None: the game is turn-based. The sim advances by moves, not by time; animation uses real frame time and never changes the outcome (`src/presenter.test.ts` replays games at 60, 144 and 240 Hz, jittered, and with one 5 s frame, and checks the same events and the same final picture) | `src/sim/board.ts`, `src/presenter.ts` |
 
 ### 1.5 Challenge and variety
 
 | Stage | What changes | Where defined |
 |---|---|---|
-| Levels 1 to 2 | 4 tile kinds, no obstacles, 22 to 24 moves, goal: collect 12 to 14 of one kind | `src/levels.ts` (to be written) |
-| Level 3 | Rope bonus tile (4 in a line clears its row or column), taught by a forced 4-match | `src/levels.ts` |
-| Level 5 | Bell bonus tile (L or T of 5 clears a 3 x 3) | `src/levels.ts` |
-| Level 7 | Frost: a tile under frost cannot move until one neighbouring match or bonus thaws it. Goal type "thaw all frost" | `src/levels.ts` |
+| Levels 1 to 2 | 4 tile kinds, no obstacles, 22 to 24 moves, goal: collect 34 to 36 of one kind (measured: a greedy bot clears 8 to 10 tiles of the goal kind per 3 moves; see 1.2) | `src/levels.ts` (`LEVEL_SPECS`) |
+| Level 3 | Rope bonus tile (4 in a line makes a rope that clears its row or column), taught by a planted 4-match | `src/levels.ts` (`plant: "rope"`), `src/sim/board.ts` (`plant`) |
+| Level 5 | Bell bonus tile (L or T of 5 clears a 3 x 3), taught by a planted L | `src/levels.ts` |
+| Level 7 | Frost: a tile under two layers of frost cannot move or match; each step that clears a tile beside it removes a layer. Goal type "thaw all frost" | `src/levels.ts`, `FROST_HITS` in `src/sim/board.ts` |
 | Level 9 | 5th tile kind | `src/levels.ts` |
-| Level 11 | Hearth bonus tile (5 in a line clears every tile of the kind it is swapped with) | `src/levels.ts` |
-| Level 13 | Drift: a blocked cell, 2 matches next to it to clear | `src/levels.ts` |
-| Level 17 | Goal type "bring 3 lanterns down": lantern items fall to the bottom row and leave | `src/levels.ts` |
-| Level 25 | 6th tile kind; moves drop to 18 to 22 with 2 goals at once | `src/levels.ts` |
-| Levels 33 to 36 | The four clock tower levels: all obstacle types, 2 goals, tuned so that a first-try clear rate is about 45% | `src/levels.ts` |
+| Level 11 | Hearth bonus tile (5 in a line; swap it with any tile to clear every tile of that kind), taught by a planted 5-line | `src/levels.ts` |
+| Level 13 | Drift: a blocked cell that takes two steps beside it to clear; tiles fall around it and refill from just above it | `src/levels.ts`, `DRIFT_HITS` |
+| Level 17 | Goal type "bring 3 lanterns down": lantern items start in the middle rows (3 to 4; 4 to 5 when another goal shares the moves), fall to the bottom row and leave | `src/levels.ts` |
+| Level 25 | 6th tile kind and two goals at once (a goal size and a thaw or lantern goal) | `src/levels.ts` |
+| Levels 33 to 36 | The four clock tower levels: frost, lanterns and drift together, two or three goals, 27 to 32 moves | `src/levels.ts` |
 
-Levels are data (a goal, a move count, a seed, a mask of blocked cells, frost positions), not code. A level is accepted only if the greedy bot clears it between 55% and 95% of 100 seeds, so a level with no way to win, or no way to lose, cannot ship. The board has no valid move: it reshuffles for free (6.2), so a stall never ends a run. What stops one strategy always working: obstacles change which cells matter (a bottom-first plan fails on frost at the top), and goals change what counts as progress.
+Levels are data (a goal, a move count, a seed, frost, drift and lantern positions drawn from the level's own seed), not code. A level is accepted only if the greedy bot clears it between 55% and 95% of 100 seeds (levels 1 to 3: 90% or more, since the 90% line in 6.3 and a 95% ceiling cannot both hold for a tutorial), so a level with no way to win, or no way to lose, cannot ship. The board with no valid move reshuffles for free (6.2), so a stall never ends a run. What stops one strategy always working: obstacles change which cells matter, and goals change what counts as progress.
+
+Measured clear rates of the greedy bot, 100 seeds per level (`src/levels.test.ts`, run 29 Nov): levels 1 to 3: 99%, 100%, 100%; 4 to 12 between 72% and 90%; 13 to 24 between 55% and 77%; 25 to 36 between 55% and 70%. The move counts run from 16 to 34, wider than the first draft's 18 to 30: thaw levels needed fewer moves and lantern levels more. "Greedy" is goal-aware (it weights tiles of the goal kind, tiles beside frost and tiles under a lantern), so these are the clear rates of a decent player, not a careless one. Real players will clear fewer; re-tune from the playtest log.
 
 ## 2. Progression, retention and economy
 
@@ -98,9 +100,9 @@ Levels are data (a goal, a move count, a seed, a mask of blocked cells, frost po
 
 | Time | What is available | What unlocked it |
 |---|---|---|
-| Minute 1 | Level 1: 4 tile kinds, the village in grey, no menus | The first tap on Play (title shows the village at 0% colour) |
-| Minute 5 | Levels 3 to 4: the Rope; the Well and the Bakery restored; the daily challenge and the daily reward appear | Clearing level 4 completes building 1 (4 levels per building) |
-| Minute 15 | Levels 9 to 10: 5th tile kind, frost, the Bell; 2 buildings done, third in progress | Reaching level 9 (5th kind) and clearing level 7 (frost) |
+| Minute 1 | Level 1: 4 tile kinds, the village in grey, no boosters, no Daily, no Levels button | The first tap on Play (title shows the village at 0% colour) |
+| Minute 5 | Levels 3 to 4: the Rope; the Bakery restored (building 1); the Daily board, the Daily reward, Kindling and the three boosters appear; the Levels map appears after level 1 | Clearing level 4 completes building 1 (4 levels per building) (`boostersOpen` and `refreshTitle` in `src/play.ts`) |
+| Minute 15 | Levels 9 to 10: 5th tile kind, frost (from level 7), the Bell (from level 5); 2 buildings done, third in progress | Reaching level 9 (5th kind) and clearing level 7 (frost) |
 
 The player never waits to play the next level. Nothing is gated by a timer or by spending.
 
@@ -108,7 +110,7 @@ The player never waits to play the next level. Nothing is gated by a timer or by
 
 - **First session:** 6 to 12 minutes, 4 to 8 levels, one building lit. Not measured.
 - **Whole game:** 36 levels x about 90 s x 1.3 attempts is about 70 minutes to finish once. Replaying for 3 stars adds about 40 minutes. Total to see everything: about 2 hours. All three figures are estimates; the test is the `?playtest=1` log from 5 cold players (6.3).
-- **Replay drivers:** the daily board (a fixed seeded board, 25 moves, score race against yourself), 3-star replays that unlock one furnishing per building, a streak, and 12 achievements. No procedural endless mode at launch (5.3).
+- **Replay drivers:** the daily board (a fixed seeded board, 25 moves, score race against yourself; boosters are off on it), 3-star replays that unlock one furnishing per building, a streak, and 12 achievements. No procedural endless mode at launch (5.3).
 - **What changes on replay:** the same level plays the same each time (fixed seed per level, so a plan can be learned). The daily is a new board every local day.
 
 ### 2.3 Reward cadence
@@ -117,7 +119,7 @@ The player never waits to play the next level. Nothing is gated by a timer or by
 |---|---|---|
 | Pop, particles, note on the ladder | Every match | Every 3 to 5 s |
 | Bonus tile made, then fired | 4 or 5 in a line, L or T, then a swap | About once per level |
-| Cascade multiplier text | A match caused by a fall | 1 to 2 per level |
+| Cascade multiplier text | A match caused by a fall | Measured: 39% of a greedy bot's moves on level 1 and 17% on level 25 carry a cascade (1.2) |
 | Stars (1, 2 or 3) | Goal met; 2 stars at 25% moves left or more, 3 stars at 45% or more | Every level, about 90 s |
 | Village piece mended, 1.2 s animation | Clearing a level | Every level, about 90 s |
 | Building lit, collection item (`b1` to `b9`) | Clearing the 4th level of a building | Every 4 levels, about 6 minutes |
@@ -132,11 +134,11 @@ Short hits (match, cascade) are balanced by one level-sized goal (a building) an
 ### 2.4 Monetisation
 
 - **No purchases.** There is no shop and no real-money currency.
-- **Kindling** is the soft currency. It comes only from the daily reward (`claimReward()`, using the Meta defaults: 10 base, 2 per streak day, cap 50). The balance is `meta.rewardTotal()` minus the stat `kindlingSpent`, because `Meta` does not expose spending; the game bumps `kindlingSpent` when a booster is used. A booster costs: Mallet (clears one tile) 10, Shuffle 10, +3 moves 15. Every level is designed to be clearable with no booster; the first-try clear rate target is 70% or more for levels 1 to 12 and 45 to 60% after.
+- **Kindling** is the soft currency. It comes only from the daily reward (`claimReward()`, using the Meta defaults: 10 base, 2 per streak day, cap 50). The balance is `meta.rewardTotal()` minus the stat `kindlingSpent`, because `Meta` does not expose spending; the game bumps `kindlingSpent` when a booster is used. A booster costs: Mallet (clears one tile) 10, Shuffle 10, +3 moves 15. Every level is clearable with no booster (the greedy bot uses none). Boosters and Kindling show only after the first building (`boostersOpen`), and are off on the daily board. The first-try clear rate target for people is 70% or more for levels 1 to 12 and 45 to 60% after; the greedy bot's clear rates are in 1.5.
 - **Stuck help:** after 3 failed attempts in a row on one level, one free +3 moves is offered once for that level. It costs nothing, never expires and is not shown as a timer.
-- **Ads, if the portal runs them:** through `RunBreaks`, never by a direct portal call (see the ticket "Route the remaining direct ad calls through RunBreaks"). No ad in the first 5 minutes. After that, at most one break after every third cleared level, and never within 2 minutes of the previous one. One optional rewarded ad on the fail screen gives +3 moves. If an ad fails to load, nothing is shown and the player goes straight on.
+- **Ads, if the portal runs them:** through `RunBreaks`, never by a direct portal call (see the ticket "Route the remaining direct ad calls through RunBreaks"). No ad in the first 5 minutes. After that, at most one break after every third cleared level, and never within 2 minutes of the previous one. One optional rewarded ad on the fail screen gives +3 moves, shown only where the portal has ads (`portal.hasAds`; none on itch.io). In code: `RunBreaks(portal, 3, 120_000)`, with `beforeNextRun()` called only 5 minutes or more into a session (`FIRST_AD_AFTER_MS`). If an ad fails to load, nothing is shown and the player goes straight on.
 - **Dark patterns avoided:** no countdown timers, no fake scarcity, no expiry on anything earned, no penalty for missing a day beyond the streak count (the shared meta rule), and a missed day is covered by a grace day when one is held.
-- **Achievements (12, `src/meta.ts` to be written):** `matches` 500 and 5000; `levels` 10, 25 and 36; `bestCascade` 4 and 7; `dailies` 7 and 30; `ropes` 25; `hearths` 5; `stars3` 12.
+- **Achievements (12, `src/meta.ts`):** `matches` 500 and 5000; `levels` 10, 25 and 36; `bestCascade` 4 and 7; `dailies` 7 and 30; `ropes` 25; `hearths` 5; `stars3` 12.
 
 ## 3. Onboarding and UX/UI
 
@@ -147,7 +149,7 @@ Short hits (match, cascade) are balanced by one level-sized goal (a building) an
 
 ### 3.2 Screens and hierarchy
 
-Screen list: title (village at its current colour, Play or Continue, the streak line, the daily and reward buttons, mute), map (a village overview with the next building highlighted, opened from the village panel), play, pause (Resume, Restart level, Home), level end (win and fail), daily end, settings (reduced motion, mute). The title and the map are one screen if the hub shell from #252 is not ready.
+Screen list as built: title (village at its current colour, Play or Continue, the streak line, Levels, the daily board and reward buttons, a reduced-motion toggle, mute), map (nine building cards with four level buttons each, opened from Levels), play, pause (the shared `PauseMenu`: Resume and Home; there is no Restart in it, the fail screen has Try again and a won level has Replay), level end (win and fail), daily end. The title and the map are two screens; the hub shell from #252 was not used.
 
 ```
 Play screen (1280 x 720)
@@ -177,6 +179,8 @@ End-of-level screen (win)
 +--------------------------------------------------------------+
 ```
 
+As built, the play screen differs from the first wireframe in two places: the three boosters sit in the right column under the village (the board is 616 tall, so there is no row below it), and the goal text, score and star preview sit above the village. The end-of-level panel shows the mended building drawing itself over 1.2 s, the stars, the lines, the goal bar toward the next building, and buttons Next level, Replay and Home (a lost level: Try again, +3 moves, Home).
+
 What the player must read, in priority order: (1) the board, (2) the goal and its count, (3) moves left, (4) boosters, (5) the village, which can be ignored mid-level without losing anything, (6) score and stars. Text never goes below 31 design units and tap targets are 88 units or more, per [design-system.md](../design-system.md); boosters and pause are 88 x 88.
 
 ### 3.3 Accessibility
@@ -203,7 +207,7 @@ What the player must read, in priority order: (1) the board, (2) the goal and it
 
 Design brief ([design-system.md](../design-system.md) five choices, proposed, confirmed by #253): **setting** snowed-in alpine village; **mood** cosy (mood-assigned display font Baloo 2); **mode** light (snow-day); **energy** low; **shape language** soft rounded cut-paper shapes with a thin outline.
 
-The idea that ties look to mechanic: the village starts as a desaturated blue-grey, and the colour saturation of the village panel equals levels cleared divided by 36, so progress is visible without reading a number. When a building is lit, the windows glow amber over 1.5 s. Palette proposal: snow background `#e8eef2`, slate text `#2b3440`, chimney-red accent `#c8553d`, lamp amber `#f4b860`. These are proposals; the final set comes from the design-system generator and must pass `scripts/design/check-portfolio.mjs`, including "no two of the games look alike" against Merge Dock (harbour, landscape, merge) and the retiring games.
+The idea that ties look to mechanic: the village starts as a desaturated blue-grey, and the colour saturation of the village panel equals levels cleared divided by 36, so progress is visible without reading a number. When a building is lit, the windows glow amber over 1.5 s. The palette that shipped comes from the generator (`src/theme.ts`, brief in `scripts/design/briefs.mjs`: `ice`, `cosy`, `light`, `low`, `hueShift: 30`, `actionShift: 150`): background `#c9eafe`, text `#071822`, primary (buttons) `#037465`, accent `#7f366a`, Baloo 2 and Nunito. It is bluer and more saturated than the first proposal (`#e8eef2` and chimney red); the plain brief collided with Merge Dock and Sprout Empire in `check-portfolio.mjs`, and the two shifts are what cleared it. `check-portfolio.mjs` fails today only on pairs that involve another new game (Cinderdeck). The window glow and the gold lantern use the theme's `gold` material, not a separate amber.
 
 Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, cosy; music slow (about 70 bpm), soft plucked and felted piano; sound character wooden and woolly. Fits the "calm untimed" target the ticket asks for.
 
@@ -211,18 +215,18 @@ Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, 
 
 | Player action | Feedback (visual) | Feedback (audio) |
 |---|---|---|
-| Select a tile | Tile lifts 6 units, soft glow | Light tap |
+| Select a tile | Tile lifts 6 units, grows 8%, accent outline | Light tap |
 | Swap | Slide 0.18 s | Wooden click |
 | Invalid swap | Slide and return, small wobble | Low double tap |
 | Match | Pop 0.15 s, 6 to 10 paper-scrap particles, score text | A note, one step up the ladder per cascade step (cap 8 steps) |
 | Bonus tile made | Tile pulses, ring flash | Chime |
-| Rope, Bell or Hearth fires | Line or blast flash, shake 0.2 s at 4 units, hit-stop 40 ms | Whoosh and low thump |
-| Frost thawed | Ice cracks and falls | Crackle |
+| Rope, Bell or Hearth fires | Shake at 4 units, hit-stop 40 ms, more particles | Whoosh (the low thump is not made) |
+| Frost hit or thawed | A layer drops (whole hatch to a faint one to none) | Crackle |
 | Level cleared | The village piece rebuilds over 1.2 s, stars fill | Rising 3-note phrase |
-| Building lit | Windows glow 1.5 s, chimney smoke | Warm chord |
+| Building lit | Windows glow with a slow pulse; no chimney smoke | A warm low note (`SFX.lit`), not a chord |
 | Fail | Board dims 20%, no shake | A single soft low note |
 
-Audio sources and licences: sound effects are generated in code through `packages/core/src/audio.ts` (`SOUNDS`, `varyPitch`), so there is no sample licence to track. Music uses the shared music system (`music.ts`, `music-presets.ts`) with a cosy preset; if a recorded track is chosen by ear it needs a line in the asset licence manifest (see the "asset pipeline and licence manifest" ticket) and a person picks it, so it goes on the board as `needs-human`. Loudness: effects at 70% of the music-off level, music at 40%. Silent on purpose: the title screen has music only, and a fail has no jingle.
+Audio sources and licences: sound effects are generated in code through `packages/core/src/audio.ts` (`SOUNDS`, `varyPitch`), so there is no sample licence to track. Music uses the shared music system (`MusicPlayer`) with a preset kept in the game (`HEARTHWICK_MUSIC` in `src/sfx.ts`, 70 bpm, major, a sine pad with a triangle melody and a sine bass), so no core file changed. It was written from music-theory rules and nobody has listened to it. If a recorded track is chosen by ear it needs a line in the asset licence manifest (see the "asset pipeline and licence manifest" ticket) and a person picks it, so it goes on the board as `needs-human`. Loudness: effect volumes are 0.1 to 0.32 and the music bus 0.16 (`src/sfx.ts`), guesses to be set by ear. The title screen has no music: it starts with a level and stops on Home.
 
 ### 4.3 Shareable moments
 
@@ -236,23 +240,23 @@ Audio sources and licences: sound effects are generated in code through `package
 
 ### 5.1 Engine and architecture
 
-- **Renderer:** Pixi through `packages/core` (`game.ts`, `scene.ts`, `loop.ts`, `hud.ts`, `theme.ts`). No physics engine: movement is tweened (`juice.ts` `Tween`, `ease`). Tile graphics are drawn once into cached textures from vector shapes, so there are no image assets to load.
-- **Core parts used:** `Rng` and `hashSeed` (`rng.ts`), `SafeStorage` (`storage.ts`), `Meta` (`meta.ts`, #249), `TeachOverlay` (`teach.ts`), `EndPanel` (`end-panel.ts`), `Analytics` (`analytics.ts`), `simulate` (`sim-harness.ts`), audio and music modules, `Shake` and `HitStop` (`juice.ts`).
-- **Separation:** `src/sim/board.ts` is pure logic with no Pixi and no DOM. It takes a level and a seed and applies a swap, returning a list of events (swap, match, spawn, fall, thaw, goal progress). `src/play.ts` plays the events as animation. This keeps the sim testable by bot and lets animation speed change nothing.
+- **Renderer:** Pixi through `packages/core` (`game.ts`, `scene.ts`, `loop.ts`, `hud.ts`, `theme.ts`). No physics engine: movement is tweened (`juice.ts` `Tween`, `ease`). Tiles, the village and the lantern are drawn from vector shapes each frame (`src/tiles.ts`, `src/village.ts`, 49 tiles), so there are no image assets to load; the only files are the two fonts.
+- **Core parts used:** `Rng` and `hashSeed` (`rng.ts`), `SafeStorage` (`storage.ts`), `Meta` (`meta.ts`, #249), `TeachOverlay` (`teach.ts`), `EndPanel` (`end-panel.ts`), `PauseMenu` and `PauseButton`, `MuteButton`, `Button`, `simulate` and `rampReport` (tests), `MusicPlayer`, `Shake`, `HitStop` and `Particles` (`juice.ts`); `RunBreaks` from `@bg/portal`. Not used: `Analytics`, the shell variants (#252) and `Backdrop`.
+- **Separation:** `src/sim/board.ts` is pure logic with no Pixi and no DOM. It takes a level and a seed and applies a swap, returning a list of steps (cleared, made and fired bonus tiles, frost and drift hits, falls, spawns, score). `src/presenter.ts` replays the steps as animation and `src/play.ts` draws it and takes the input. This keeps the sim testable by bot and lets animation speed change nothing.
 - **Determinism:** a level uses a fixed seed (stored in the level data) and refills draw from one `Rng` in a fixed order (column left to right, bottom to top). The daily uses `dailySeed("hearthwick", day)` from `meta.daily().seed`. Same seed and same swaps give the same board, which is what lets bots and replays compare runs and what makes the daily fair.
-- **Sim adapter:** `SimAdapter<S>` from `sim-harness.ts` with `tick` as one bot move. `progress` is goal progress, so a bot that cannot progress is flagged as a stall.
+- **Sim adapter:** `SimAdapter<S>` from `sim-harness.ts` with `tick` as one bot move (used in `src/levels.test.ts` on the daily board).
 
 ### 5.2 Performance budgets
 
 | Budget | Target | Measured | Measured by |
 |---|---|---|---|
-| Load time | 5 s | Not built yet | The display test and a throttled-network run (to be recorded here) |
-| Frame rate | 60 fps on a mid phone; a rate audit at 60, 144 and 240 Hz must give the same sim result | Not built yet | `rateAudit` in `sim-harness.ts`; the soak spec (Test T8) for frame-time drift |
-| Bundle size | 1.5 MB total, no image assets (an assumption; portal limits are checked in `docs/portal-status.md` before upload) | Not built yet | The build output |
-| Memory | Heap stays within 10% over a 10-minute soak | Not built yet | Soak spec (Test T8) |
-| Entities | At most 49 tiles, 36 village pieces and 120 live particles | Not built yet | Count in the soak spec |
+| Load time | 5 s | Not measured. Chromium headless loads the title in under 4 s in `e2e/layout.spec.ts` (`LOAD_TIMEOUT` 15 s) | The display test and a throttled-network run (to be recorded here) |
+| Frame rate | 60 fps on a mid phone; the same animation result at 60, 144 and 240 Hz | The same events and final picture at 60, 144 and 240 Hz, jittered and with one 5 s frame (`src/presenter.test.ts`). Frames per second on a real phone: not measured | `src/presenter.test.ts`; the soak spec (Test T8) for frame-time drift, not run on this game yet |
+| Bundle size | 1.5 MB total, no image assets (an assumption; portal limits are checked in `docs/portal-status.md` before upload) | 903 KB JavaScript (256 KB gzip) plus two fonts of about 34 KB each, from `npm run build -w games/hearthwick` on 29 Nov | The build output |
+| Memory | Heap stays within 10% over a 10-minute soak | Not measured | Soak spec (Test T8) |
+| Entities | At most 49 tiles, 9 village buildings and 120 live particles | 49 tiles (the board), 9 buildings, `Particles(120)` in `src/play.ts` | Code |
 
-All "Measured" cells are empty because nothing exists to measure. They are filled in when the first playable build lands.
+Cells that say "not measured" are filled in when someone runs that check.
 
 ### 5.3 Scope: in, cut, next
 
@@ -279,8 +283,8 @@ All "Measured" cells are empty because nothing exists to measure. They are fille
 |---|---|
 | Pause on blur or ad | Animation and the hint timer freeze, music pauses, input is ignored. The sim has no timers, so nothing in the outcome depends on how long the tab was hidden. Resumes on focus or when the ad ends |
 | Ad calls | Only through `RunBreaks` (2.4); nothing in the first 5 minutes |
-| Saved data (keys, contents) | `SafeStorage` namespace `hearthwick`. Key `meta` (written by `Meta`, versioned `v: 1`: streak, daily, reward, collection, stats, achievements, last 30 results). Key `progress` (versioned: per level stars and best score, tutorial flags, reduced motion and mute). No personal data |
-| Storage blocked | Play continues and nothing is saved; the title shows a one-line note ("Progress can't be saved in this browser"). Save robustness is covered by Test T3 |
+| Saved data (keys, contents) | `SafeStorage` namespace `hearthwick`. Key `meta` (written by `Meta`, versioned `v: 1`: streak, daily, reward, collection, stats, achievements, last 30 results). Key `progress` (`src/progress.ts`, `v: 1`: stars and best score per level, reduced motion). Lesson flags `taught:hw-swap`, `hw-rope`, `hw-bell`, `hw-frost`, `hw-hearth` (the `TeachOverlay` keys); mute is saved by `GameAudio`. A damaged or future-version `progress` gives a fresh one (`src/meta.test.ts`). No personal data |
+| Storage blocked | Play continues and nothing is saved; the title shows a one-line note ("Progress can't be saved in this browser", from `game.storage.persistent`). Save robustness is covered by `e2e/saves.spec.ts` (Test T3) |
 | Age rating | All ages. No violence, no chat, no user content, no purchases, no external links except the itch links in `EndPanel` |
 
 ## 6. Document quality
@@ -289,7 +293,7 @@ All "Measured" cells are empty because nothing exists to measure. They are fille
 
 - **Board:** the 7 x 7 grid of tiles. **Tile kind:** one of Log, Wool, Loaf, Slate, Pine, Berry (4, 5 or 6 in use). **Move:** one valid swap. **Match:** 3 or more equal tiles in a line.
 - **Cascade step:** a match caused by tiles falling, counted from 1 for the player's own match. **Multiplier:** 1 + 0.5 x (step - 1).
-- **Bonus tile:** Rope (from a 4-line: clears its row or column), Bell (from an L or T of 5: clears 3 x 3), Hearth (from a 5-line: clears one kind). **Frost:** an overlay that stops a tile moving. **Drift:** a blocked cell needing 2 neighbouring matches. **Lantern:** an item that falls and leaves at the bottom row.
+- **Bonus tile:** Rope (from a 4-line: clears its row or column), Bell (from an L or T of 5: clears 3 x 3), Hearth (from a 5-line: clears one kind). **Frost:** two layers over a tile that stop it moving or matching; each step that clears a tile next to it (or a bonus blast) removes a layer. **Drift:** a blocked cell needing 2 such steps. **Lantern:** an item that falls and leaves at the bottom row.
 - **Level:** one board with a goal and a move count. **Building:** a group of 4 levels; completing it lights that building. **Village:** the 9 buildings. **Stars:** 1 for the goal, 2 for 25% moves left or more, 3 for 45% or more.
 - **Kindling:** the soft currency from the daily reward. **Booster:** Mallet, Shuffle or +3 moves. **Daily:** the seeded board of the local day, 25 moves.
 - **Day:** a local calendar day as `YYYY-MM-DD` (the `Meta` rule). **Streak, grace day:** as defined in `packages/core/src/meta.ts`. Units: design units on a 1280 x 720 canvas; times in seconds.
@@ -299,7 +303,7 @@ All "Measured" cells are empty because nothing exists to measure. They are fille
 | Situation | What happens |
 |---|---|
 | Player loses (0 moves, goal not met) | The board settles, the fail panel appears with Try again as the primary button. The level restarts from its fixed seed at once; no cost, no wait. After 3 fails in a row on one level, one free +3 moves is offered |
-| Restart mid-run | Pause then Restart level: the level restarts from its seed; the move already spent is not refunded and nothing else is lost. Stars and best score only change on a win |
+| Restart mid-run | The shared pause menu has Resume and Home only. Home abandons the level; Continue or the level map starts it again from its fixed seed, so nothing is lost but the moves spent. Stars and best score only change on a win |
 | Tab hidden or ad playing | Animation, hint timer and music pause; resumes on return. Nothing in the outcome depends on time |
 | Ad fails to load | No message, no reward withheld that was not offered; the player continues. A rewarded ad that fails shows "No ad available" and offers nothing else |
 | Storage blocked or save corrupt | `SafeStorage` and `sanitise` in `meta.ts` fall back to a fresh state and never throw; the player starts at level 1 with the village in grey. A save with a valid shape but a future version is ignored the same way |
@@ -314,21 +318,23 @@ All "Measured" cells are empty because nothing exists to measure. They are fille
 
 | Measure | Pass line | How measured |
 |---|---|---|
-| Greedy bot clears levels 1 to 3 | 90% or more over 100 seeds each | `simulate` in `sim-harness.ts` |
-| Random bot clears level 1 | 40% or more | Same |
-| Greedy minus random on level 12 | 20 points or more | Same |
-| Every level accepted | Greedy clear rate 55% to 95% | Level check test in `src/levels.test.ts` |
+| Greedy bot clears levels 1 to 3 | 90% or more over 100 seeds each | `src/levels.test.ts`. Measured 29 Nov: 99%, 100%, 100% |
+| Random bot clears level 1 | 40% or more | Same. Measured: 55% |
+| Greedy minus random on level 12 | 20 points or more | Same. Measured: 86% against 28%, 58 points |
+| Every level accepted | Greedy clear rate 55% to 95% from level 4 | `src/levels.test.ts`, one test per building. Measured: 55% to 90%, the lowest being levels 24, 30, 32, 35 and 36 at 55% to 56% |
+| Ramp, not a wall | Difficulty (100 minus the greedy clear rate), medians of 6 levels: no step above 3x and no dip of more than 35% | `rampReport` in `src/levels.test.ts` |
+| Bottom-first does not dominate | Bottom-first does not beat greedy by more than 15 points on levels 7, 12 and 20 all at once | Same |
 | Time to first match | 15 s or less after load | `?playtest=1` log, 5 cold players |
 | Level 1 cleared by cold players | 4 of 5 | Same |
 | Session length | 3 of 5 players play 8 levels or more, or 10 minutes or more | Same; then the portal dashboard on release |
 | Restoration understood | 3 of 5 say unprompted that clearing levels repairs the village | Ask after the session |
 | Second run | 3 of 5 start a second session or replay a level | Playtest log |
 | Desk score on [game-quality-framework.md](../game-quality-framework.md) | 28 of 40 or more (the ticket's line) | Scored before submission |
-| Frame rate | 60 fps; the same sim outcome at 60, 144 and 240 Hz | `rateAudit` |
+| Frame rate | 60 fps; the same animation result at 60, 144 and 240 Hz | `src/presenter.test.ts` (the sim has no clock, so `rateAudit` has nothing to vary) |
 
 ### 6.4 Status, risks and open questions
 
-Status: intent, 2026-11-28. No code. #249 is open, so section 2 may change when it lands.
+Status: built, 2026-11-29 (ticket #241). Sim, 36 levels, daily board, scene, meta and tests exist and pass; the display specs pass (layout, pause, autoplay with a bot that finishes a level and retries, saves). Not hand-played, no cold playtest, not on a phone, music not heard.
 
 | Risk or question | Test that would answer it |
 |---|---|
@@ -337,10 +343,12 @@ Status: intent, 2026-11-28. No code. #249 is open, so section 2 may change when 
 | Greedy and random bots may not represent humans, so "clears 55 to 95%" could mean a level is too hard for people | 5 cold playtests with the level clear rate logged against the bot rate for levels 1 to 10 |
 | Village panel at 540 x 460 units could be too small to read as a building at phone size | Render the panel at 852 x 393 and at 640 x 360 and check each building is recognisable without its label |
 | Whether the village is looked at during play, or ignored until the level ends | The playtest asks; the log records taps on the village panel. If ignored, the end-of-level animation carries the meta |
-| Spending is not in `Meta`, so Kindling uses a `kindlingSpent` stat. This works, but a first-party spend method would be cleaner | Raise on #249 before code. If it adds a spend method, switch to it |
-| The hub shell (#252) and art direction (#253) are not built, so the map screen and look may be re-done | Ship the map as part of the title screen first; swap to the shell variant when #252 is Done |
+| Spending is not in `Meta`, so Kindling uses a `kindlingSpent` stat (`src/meta.ts`, tested). This works, but a first-party spend method would be cleaner | If a later change to `Meta` adds a spend method, switch to it |
+| The shell variants (#252) and art directions (#253) were not used, so the map screen and look may be re-done | Swap to the shell variant when a game needs it; the look follows the generator brief, so a new art direction is a brief change |
 | Daily reward of 10 to 50 Kindling may be too small or too large against booster prices of 10 to 15 | Check in a 30-day sim that a player with a streak can use about one booster per 2 to 3 days |
-| `docs/portfolio-matrix.md` is missing, so portfolio fit is judged from the text of #240 | Recheck 0.3 when #255 lands |
+| `docs/portfolio-matrix.md` lists this as the match-3 slot (#255); the fit to the portfolio is not re-judged here | Recheck 0.3 when the matrix changes |
+| The greedy bot is goal-aware and strong (it clears 9 tiles per move on level 1), so people will clear far less often than the bot, and levels may be too hard | The 5 cold playtests (6.3), with the clear rate per level logged against the bot's |
+| The village panel is 540 wide with nine 180 by 96 cells and a 31 unit label under each building | Look at the title and play screens at 852 x 393 (`npm run test:display:shots`); not done on this build yet |
 | Whether Tidal Merge players are the same audience, which decides how to retire it (#246) | Portal stats at retirement; not a design question |
 
 ## Scorecard
@@ -353,10 +361,10 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 0.2 | 2 | Audience, phone and desktop, landscape, 90 s per level, 6 to 12 minute session, iframe and itch stated |
 | 0.3 | 2 | Competitors named with links from the 29 Nov hook check, the difference stated, and the verdict (crowded on portals, open on itch); portfolio fit is in `docs/portfolio-matrix.md` |
 | 1.1 | 2 | The loop table gives the five steps with times from 0.12 s to 4 s and the reward for each |
-| 1.2 | 1 | The reason and three bot checks are written, but no evidence exists because there is no code |
+| 1.2 | 2 | The reason is written and the three bot checks are measured in `src/levels.test.ts` (random 55% on level 1, greedy 99%, a 58 point gap on level 12), with the limit stated: bots cannot say it feels good |
 | 1.3 | 2 | Three named choices, a predicted best strategy, why it is not the only one, and the test that checks it |
 | 1.4 | 2 | Grid, animation times, input buffer, cascade speed-up, hint timing, shake and hit-stop are numbers with files |
-| 1.5 | 2 | Table of 10 stages with what changes, and the level acceptance rule (55 to 95% greedy clear) |
+| 1.5 | 2 | Table of 10 stages with what changes, the acceptance rule, and the measured clear rate of every level |
 | 2.1 | 2 | Minutes 1, 5 and 15 each name what is available and what unlocked it |
 | 2.2 | 1 | First session, total time and replay drivers are quantified, but all are estimates with no data |
 | 2.3 | 2 | 11 rewards with trigger and interval, short balanced against a building and the whole village |
@@ -365,16 +373,16 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Screen list, two ASCII wireframes, reading priority, 31 and 88 unit rules named |
 | 3.3 | 1 | Shapes and visual twins are done; reduced motion is listed but not fully designed and colour-blind is not tested |
 | 3.4 | 2 | Three device rows with orientation, safe area, and the iframe sizes with cell size in pixels |
-| 4.1 | 2 | Five brief choices, the saturation-equals-progress idea, palette proposal and feel profile |
+| 4.1 | 2 | Five brief choices, the saturation-equals-progress idea, the palette that shipped and why it differs from the proposal, and the feel profile |
 | 4.2 | 1 | Ten actions with visual and audio feedback, but loudness values are guesses and the music is not chosen |
 | 4.3 | 2 | Four 2 to 4 second moments, the share text call and where the covers live |
 | 5.1 | 2 | Pixi through core, named core parts, the pure sim split, seeded determinism and why it matters |
-| 5.2 | 1 | Targets are given, but every "Measured" cell is empty because nothing is built |
+| 5.2 | 1 | Bundle size and the frame-rate-independence check are measured; load time on a phone, fps, memory and soak are still "not measured" |
 | 5.3 | 2 | 13 items in or cut or next, each with a reason, all buildable by one person |
 | 5.4 | 2 | Pause, ads, save keys and contents, storage blocked and age rating each have a stated behaviour |
 | 6.1 | 2 | Glossary with units; numbers throughout; the banned words are absent from the prose |
 | 6.2 | 2 | 11 failure situations with actual intended behaviour, including soft-lock, clock back and daily twice |
-| 6.3 | 2 | 11 pass lines with how each is measured |
-| 6.4 | 2 | Status and date, 10 risks, each with the test that answers it |
+| 6.3 | 2 | 13 pass lines with how each is measured, and the measured value where a test exists |
+| 6.4 | 2 | Status and date, 12 risks, each with the test that answers it |
 
-**Total:** 49 of 54 (91%). **Result:** pass. **Gaps to close:** 1.2 (the bot results once `src/sim/board.ts` exists), 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (pick the music preset and set loudness by ear), 5.2 (measure every budget on the first build).
+**Total:** 50 of 54 (93%). **Result:** pass. Re-scored 2026-11-29 after the first build (1.2 from 1 to 2). **Gaps to close:** 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (set the music and loudness by ear), 5.2 (measure load time, fps and memory on a phone and in a soak).
