@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PlaytestLog, attachPlaytest, playtestEnabled } from "./playtest";
 import { PASS, analyse, median, toMarkdown, type LogSummary } from "./playtest-analysis";
 
@@ -52,8 +52,14 @@ describe("playtestEnabled / attachPlaytest", () => {
 
   it("records nothing and returns null without the flag (and without a window, as in this test run)", () => {
     const portal = { onGameplay: () => { throw new Error("should not subscribe"); } };
-    expect(attachPlaytest("g", portal, "?x=1")).toBeNull();
-    expect(attachPlaytest("g", portal, "?playtest=1")).toBeNull();
+    // vitest runs with isolate:false, so another test file may have left a `window` global behind: remove it here.
+    vi.stubGlobal("window", undefined);
+    try {
+      expect(attachPlaytest("g", portal, "?x=1")).toBeNull();
+      expect(attachPlaytest("g", portal, "?playtest=1")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
