@@ -7,8 +7,8 @@ import { replay } from "./sim/walker";
 const day = (d: string) => () => new Date(`${d}T12:00:00`);
 const make = (d = "2026-11-29") => createMeta(new SafeStorage("last-ferry-meta-test", null), STORY, day(d));
 
-const SAFE = ["help-maren", "thank", "vouch", "ilse-cabin", "burn", "truth", "coat", "bail", "burn", "take-wheel", "burn", "quay"];
-const LAMP_OUT = ["help-maren", "thank", "vouch", "ilse-cabin", "blind", "truth", "coat", "bail", "blind", "take-wheel", "blind", "ring"];
+const SAFE = ["help-maren", "thank", "keep-token", "ilse-cabin", "burn", "truth", "play", "bail", "burn", "take-wheel", "burn", "quay"];
+const LAMP_OUT = ["help-maren", "thank", "keep-token", "ilse-cabin", "blind", "truth", "play", "bail", "blind", "push", "blind", "ring"];
 
 describe("the collection", () => {
   it("is the 8 endings and the 20 notes", () => {
@@ -64,7 +64,7 @@ describe("recording a crossing", () => {
     const meta = make();
     recordCrossing(meta, STORY, replay(STORY, SAFE));
     expect(meta.stat(STAT.oilSpent)).toBe(3);
-    expect(meta.stat(STAT.rushChoices)).toBe(2);
+    expect(meta.stat(STAT.rushChoices)).toBe(3);
     expect(meta.stat(STAT.trustMax)).toBeGreaterThanOrEqual(3);
   });
 

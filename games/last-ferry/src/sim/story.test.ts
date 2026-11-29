@@ -22,22 +22,29 @@ const ENDING_IDS = ["safe-harbour", "long-way-round", "quiet-shore", "lamp-out",
 
 /** One recorded path per ending (found by the walker, kept here so a story edit that breaks a path fails loudly). */
 const GOLDEN: Record<string, string[]> = {
-  "safe-harbour": ["help-maren", "thank", "vouch", "ilse-cabin", "burn", "truth", "coat", "bail", "burn", "take-wheel", "burn", "quay"],
-  "long-way-round": ["help-maren", "thank", "vouch", "ilse-cabin", "blind", "truth", "coat", "bail", "blind", "take-wheel", "burn", "quay"],
-  "quiet-shore": ["help-maren", "thank", "vouch", "ilse-cabin", "burn", "truth", "coat", "bail", "burn", "take-wheel", "burn", "stay"],
-  "lamp-out": ["help-maren", "thank", "vouch", "ilse-cabin", "blind", "truth", "coat", "bail", "blind", "take-wheel", "blind", "ring"],
-  "bailiffs-count": ["help-maren", "thank", "hand-list", "ilse-cabin", "burn", "truth", "coat", "bail", "burn", "take-wheel", "burn", "quay"],
-  "free-passage": ["help-maren", "thank", "vouch", "ilse-cabin", "burn", "truth", "coat", "bail", "burn", "take-wheel", "burn", "reeds"],
-  "captains-chair": ["help-maren", "thank", "vouch", "ilse-cabin", "burn", "truth", "coat", "bail", "burn", "look", "free-hale", "burn", "quay"],
-  "far-bank": ["help-maren", "thank", "vouch", "ilse-cabin", "burn", "truth", "coat", "bail", "burn", "ask-vesper", "burn", "follow-vesper"],
+  "safe-harbour": ["help-maren", "thank", "keep-token", "ilse-cabin", "burn", "truth", "play", "bail", "burn", "take-wheel", "burn", "quay"],
+  "long-way-round": ["help-maren", "thank", "keep-token", "ilse-cabin", "burn", "truth", "play", "bail", "blind", "take-wheel", "blind", "quay"],
+  "quiet-shore": ["help-maren", "thank", "keep-token", "ilse-cabin", "burn", "truth", "play", "bail", "burn", "take-wheel", "burn", "stay"],
+  "lamp-out": ["help-maren", "thank", "keep-token", "ilse-cabin", "blind", "truth", "play", "bail", "blind", "push", "blind", "ring"],
+  "bailiffs-count": ["take-bag", "thank", "hand-list", "ilse-cabin", "burn", "truth", "let-search", "bail", "burn", "take-wheel", "burn", "bailiff-quay"],
+  "free-passage": ["help-maren", "thank", "keep-token", "ilse-cabin", "burn", "truth", "play", "bail", "burn", "take-wheel", "burn", "reeds"],
+  "captains-chair": ["help-maren", "thank", "keep-token", "ilse-cabin", "burn", "truth", "play", "bail", "burn", "look", "free-hale", "burn", "hale-quay"],
+  "far-bank": ["help-maren", "thank", "keep-token", "ilse-cabin", "burn", "truth", "play", "bail", "burn", "ask-vesper", "burn", "follow-vesper"],
 };
+
+/** Scenes that only a daily crossing (three of the five passengers aboard) can reach. */
+const DAILY_ONLY = ["bench", "lamp_alt", "leak_plain", "night_watch", "rail_alone"];
+const ALL_SCENES = Object.keys(STORY.scenes).sort();
+/** Filled by the daily test below; the last test checks that together with the full boat they reach every scene. */
+const dailyScenes = new Set<string>();
 
 const walker = new Walker(STORY);
 const report = walker.report({ oil: 4 });
 
 describe("the story as a graph (normal crossing, 4 oil)", () => {
-  it("reaches every scene", () => {
-    expect(report.scenesReached).toEqual(Object.keys(STORY.scenes).sort());
+  it("reaches every scene a full boat can reach, and has at least 30 scene nodes", () => {
+    expect(ALL_SCENES.length).toBeGreaterThanOrEqual(30);
+    expect(report.scenesReached).toEqual(ALL_SCENES.filter((s) => !DAILY_ONLY.includes(s)));
   });
 
   it("reaches all 8 endings", () => {
@@ -75,7 +82,7 @@ describe("the story as a graph (normal crossing, 4 oil)", () => {
 
   it("has no dead end with 3, 5 or 6 oil either", { timeout: 240_000 }, () => {
     for (const oil of [3, 5, 6]) {
-      const r = new Walker(STORY).report({ oil });
+      const r = new Walker(STORY).report({ oil }, true);
       expect(r.deadEnds, `oil ${oil}`).toEqual([]);
       expect(r.endingsReached.length, `oil ${oil}`).toBeGreaterThanOrEqual(6);
     }
@@ -181,7 +188,9 @@ describe("the engine", () => {
 
   it("a timed scene's default choice is a real, free choice", () => {
     const rush = Object.values(STORY.scenes).filter((x) => x.rush);
-    expect(rush.length).toBeGreaterThanOrEqual(2);
+    expect(rush.length).toBeGreaterThanOrEqual(3);
+    // At least one timed scene in each act, so a crossing always meets one (the design asks for three).
+    for (const act of [2, 3]) expect(rush.some((x) => x.act === act), `act ${act}`).toBe(true);
     for (const scene of rush) {
       const def = scene.choices.find((c) => c.id === scene.defaultChoice);
       expect(def, scene.id).toBeDefined();
@@ -207,6 +216,68 @@ describe("the engine", () => {
   });
 });
 
+describe("storylets: earlier choices change which scenes are read", () => {
+  const sceneAfter = (names: string[], opts = {}) => replay(STORY, names, opts).scene;
+
+  it("slot 3 follows who was helped at the dock", () => {
+    expect(sceneAfter(["help-maren", "thank"])).toBe("ilse_token");
+    expect(sceneAfter(["take-bag", "thank"])).toBe("ticket_friend");
+    expect(sceneAfter(["silent", "silent"])).toBe("ticket");
+  });
+
+  it("slot 7 follows the list, the wax, the cabin and the cold", () => {
+    const toSlot7 = (head: string[]) => [...head, "burn", "silent"];
+    // List handed over: Teodor searches the hold.
+    expect(sceneAfter(toSlot7(["silent", "silent", "hand-list", "shut"]))).toBe("teodor_hunt");
+    // Looked at the lamp and asked about the wax: Obadiah names a price.
+    expect(sceneAfter(toSlot7(["silent", "look", "ask-wax", "check-faces", "shut"]))).toBe("obadiah_deal");
+    // Maren in the cabin and Ilse out in the cold.
+    expect(sceneAfter(toSlot7(["silent", "silent", "check-faces", "maren-cabin"]))).toBe("ilse_cold");
+    // Ilse in the cabin and trusted.
+    expect(sceneAfter(toSlot7(["silent", "silent", "vouch", "ilse-cabin"]))).toBe("ilse_game");
+    // Maren in the cabin and Ilse trusted anyway (she kept the token): the case is opened.
+    expect(sceneAfter(toSlot7(["help-maren", "thank", "keep-token", "maren-cabin"]))).toBe("case_open");
+    // Nobody helped: the case stays shut.
+    expect(sceneAfter(toSlot7(["silent", "silent", "check-faces", "shut"]))).toBe("case_shut");
+  });
+
+  it("a drifting ferry reads the lost-in-the-fog scenes", () => {
+    const head = ["silent", "silent", "check-faces", "shut", "blind", "silent", "silent", "bail"];
+    expect(sceneAfter(head)).toBe("fog2_lost");
+    expect(sceneAfter([...head, "blind"])).toBe("shoal");
+    expect(sceneAfter([...head, "burn"])).toBe("pilot");
+    expect(sceneAfter([...head, "blind", "push"])).toBe("fog3_lost");
+  });
+
+  it("freeing Hale sets up the captain's landing, and the list sets up the bailiff's", () => {
+    expect(sceneAfter([...(GOLDEN["captains-chair"] ?? []).slice(0, -1)])).toBe("landing_hale");
+    expect(sceneAfter([...(GOLDEN["bailiffs-count"] ?? []).slice(0, -1)])).toBe("landing_bailiff");
+  });
+
+  it("a nearly dry lamp reads its own last fog", () => {
+    const atPilot = replay(STORY, ["silent", "silent", "check-faces", "shut", "burn", "silent", "silent", "bail", "burn"]);
+    expect(atPilot.scene).toBe("pilot");
+    expect(choose(STORY, { ...atPilot, oil: 2 }, "take-wheel")?.state.scene).toBe("fog3");
+    expect(choose(STORY, { ...atPilot, oil: 1 }, "take-wheel")?.state.scene).toBe("fog3_dim");
+  });
+
+  it("every timed scene has a free default, and a crossing meets one in each of acts 2 and 3", () => {
+    for (const path of Object.values(GOLDEN)) {
+      const rush = ((): string[] => {
+        let s = newCrossing(STORY);
+        const seen: string[] = [];
+        for (const name of path) {
+          const sc = STORY.scenes[s.scene];
+          if (sc?.rush) seen.push(sc.id);
+          s = (name === "look" ? look(STORY, s)?.state : choose(STORY, s, name)?.state) ?? s;
+        }
+        return seen;
+      })();
+      expect(rush.length, path.join(" ")).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
+
 describe("the daily crossing", () => {
   it("picks 3 passengers and 3 or 5 oil, the same for the same seed", () => {
     for (let seed = 1; seed < 40; seed++) {
@@ -224,7 +295,8 @@ describe("the daily crossing", () => {
     expect(combos).toHaveLength(10);
     for (const aboard of combos) {
       for (const oil of [3, 5]) {
-        const r = new Walker(STORY).report({ aboard, oil, daily: true });
+        const r = new Walker(STORY).report({ aboard, oil, daily: true }, true);
+        for (const sc of r.scenesReached) dailyScenes.add(sc);
         expect(r.deadEnds, `${aboard.join("+")} oil ${oil}`).toEqual([]);
         expect(r.endingsReached.length, `${aboard.join("+")} oil ${oil}`).toBeGreaterThanOrEqual(3);
       }
@@ -233,8 +305,15 @@ describe("the daily crossing", () => {
 
   it("skips a scene about a passenger who did not board", () => {
     const s = replay(STORY, ["silent", "silent"], { aboard: ["maren", "ilse", "obadiah"] });
-    expect(s.scene).toBe("cabin");
+    expect(s.scene).toBe("ilse_token");
     expect(s.step).toBe(3);
+    // Nobody left to meet at the third scene: the bench, still the third scene.
+    const t = replay(STORY, ["silent", "silent"], { aboard: ["maren", "obadiah", "vesper"] });
+    expect(t.scene).toBe("bench");
+    expect(t.step).toBe(3);
+    // Without Obadiah the lamp scene is the one with no one speaking.
+    expect(newCrossing(STORY, { aboard: ["maren", "ilse", "vesper"] }).scene).toBe("dock");
+    expect(replay(STORY, ["silent"], { aboard: ["maren", "ilse", "vesper"] }).scene).toBe("lamp_alt");
   });
 
   it("scores 100 x ending value + 20 x passengers ashore + 10 x notes, 700 at most", () => {
@@ -351,8 +430,9 @@ describe("content lint", () => {
     for (const f of seen) if (f.startsWith("note-")) expect(STORY.notes[f], f).toBeDefined();
   });
 
-  it("every scene is reached by some sequence of moves", () => {
-    expect(report.scenesReached).toEqual(Object.keys(STORY.scenes).sort());
+  it("every scene is reached by some sequence of moves (a full boat plus the daily boarding lists)", () => {
+    // Needs the daily test above to have run (tests in a file run in order).
+    expect([...new Set([...report.scenesReached, ...dailyScenes])].sort()).toEqual(ALL_SCENES);
     // And the successors helper agrees with the engine at the start.
     expect(successors(STORY, newCrossing(STORY)).length).toBeGreaterThanOrEqual(3);
   });

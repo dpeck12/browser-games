@@ -5,7 +5,7 @@
  * every scene and ending reachable, no dead ends, how many ways lead to each ending, and it can plan a path to
  * any ending, which is the bot the tests use.
  */
-import type { Cond, Next, PassengerId, Story } from "../data/types";
+import { PASSENGERS, type Cond, type Next, type PassengerId, type Story } from "../data/types";
 import {
   END_SCENE,
   canLook,
@@ -42,33 +42,56 @@ export function successors(story: Story, s: CrossingState): Step[] {
   return out;
 }
 
-const band = (t: number): number => (t >= 4 ? 2 : t >= 3 ? 1 : 0);
-
-/** Flag ids that any condition in the story reads. Other flags (notes, mostly) never change what can happen. */
-export function relevantFlags(story: Story): Set<string> {
-  const out = new Set<string>();
-  const cond = (c: Cond | undefined): void => {
-    if (!c) return;
-    if (c.t === "flag") out.add(c.id);
-    else if (c.t === "not") cond(c.c);
-    else if (c.t === "and" || c.t === "or") c.cs.forEach(cond);
-  };
+/** Every condition in the story, in one list (show, needs, branch and skip conditions). */
+function allConds(story: Story): Cond[] {
+  const out: Cond[] = [];
   const next = (n: Next | undefined): void => {
-    if (Array.isArray(n)) for (const b of n) cond(b.if);
+    if (Array.isArray(n)) for (const b of n) if (b.if) out.push(b.if);
   };
   for (const sc of Object.values(story.scenes)) {
     next(sc.skipTo);
     for (const c of sc.choices) {
-      cond(c.show);
-      cond(c.needs);
+      if (c.show) out.push(c.show);
+      if (c.needs) out.push(c.needs);
       next(c.to);
     }
   }
   return out;
 }
 
-export function stateKey(s: CrossingState, relevant: ReadonlySet<string>): string {
-  const trust = s.aboard.map((p: PassengerId) => band(s.trust[p])).join("");
+/** Flag ids that any condition in the story reads. Other flags (notes, mostly) never change what can happen. */
+export function relevantFlags(story: Story): Set<string> {
+  const out = new Set<string>();
+  const cond = (c: Cond): void => {
+    if (c.t === "flag") out.add(c.id);
+    else if (c.t === "not") cond(c.c);
+    else if (c.t === "and" || c.t === "or") c.cs.forEach(cond);
+  };
+  for (const c of allConds(story)) cond(c);
+  return out;
+}
+
+/**
+ * The trust thresholds the story actually tests, per passenger. Two trust values on the same side of every
+ * threshold behave the same, so the state key only needs the count of thresholds met, which keeps the search small.
+ * A `trusted` condition tests everyone at 3.
+ */
+export function trustThresholds(story: Story): Record<PassengerId, number[]> {
+  const sets = Object.fromEntries(PASSENGERS.map((p) => [p, new Set<number>()])) as Record<PassengerId, Set<number>>;
+  const cond = (c: Cond): void => {
+    if (c.t === "trust") sets[c.who].add(c.min);
+    else if (c.t === "trusted") for (const p of PASSENGERS) sets[p].add(3);
+    else if (c.t === "not") cond(c.c);
+    else if (c.t === "and" || c.t === "or") c.cs.forEach(cond);
+  };
+  for (const c of allConds(story)) cond(c);
+  return Object.fromEntries(PASSENGERS.map((p) => [p, [...sets[p]].sort((a, b) => a - b)])) as Record<PassengerId, number[]>;
+}
+
+export function stateKey(s: CrossingState, relevant: ReadonlySet<string>, thresholds?: Record<PassengerId, number[]>): string {
+  const trust = s.aboard
+    .map((p: PassengerId) => (thresholds ? thresholds[p].filter((t) => s.trust[p] >= t).length : s.trust[p] >= 4 ? 2 : s.trust[p] >= 3 ? 1 : 0))
+    .join("");
   const flags = s.flags
     .filter((f) => relevant.has(f))
     .sort()
@@ -101,13 +124,15 @@ export class Walker {
   private readonly choiceReach = new Map<string, Set<string>>();
 
   private readonly relevant: Set<string>;
+  private readonly thresholds: Record<PassengerId, number[]>;
 
   constructor(private readonly story: Story) {
     this.relevant = relevantFlags(story);
+    this.thresholds = trustThresholds(story);
   }
 
   private key(s: CrossingState): string {
-    return stateKey(s, this.relevant);
+    return stateKey(s, this.relevant, this.thresholds);
   }
 
   /** Endings reachable from a state (memoised). */
@@ -179,12 +204,13 @@ export class Walker {
     return null;
   }
 
-  report(opts: CrossingOptions = {}): WalkReport {
+  /** `lite` skips the path counts and the golden paths, which need a second and third pass over the states. */
+  report(opts: CrossingOptions = {}, lite = false): WalkReport {
     const start = newCrossing(this.story, opts);
     const endings = this.reach(start);
-    const paths = this.paths(start);
+    const paths = lite ? new Map<string, number>() : this.paths(start);
     const golden: Record<string, string[]> = {};
-    for (const e of endings) golden[e] = (this.plan(start, e) ?? []).map(actionName);
+    if (!lite) for (const e of endings) golden[e] = (this.plan(start, e) ?? []).map(actionName);
     return {
       states: this.reachMemo.size,
       scenesReached: [...this.scenes].sort(),

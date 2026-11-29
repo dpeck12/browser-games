@@ -320,7 +320,7 @@ export function createApp(d: AppDeps): App {
   function showHint(sceneId: string, rush: boolean): void {
     let text = "";
     if (sceneId === "dock" && store.showHint("choose")) text = "Tap a choice, or press 1 to 3.";
-    else if (sceneId === "lamp" && store.showHint("lamp")) text = `Spend oil to look closer. You have ${cur.oil}.`;
+    else if ((sceneId === "lamp" || sceneId === "lamp_alt") && store.showHint("lamp")) text = `Spend oil to look closer. You have ${cur.oil}.`;
     else if (rush && store.showHint("rush")) text = "Tap to choose before the bar runs out, or say nothing.";
     hint.textContent = text;
     hint.classList.toggle("hidden", text === "");
