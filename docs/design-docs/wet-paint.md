@@ -2,7 +2,7 @@
 
 - **Folder:** `games/wet-paint`
 - **Doc type:** as-built (written from the code on 2026-11-27; the game was built first)
-- **Last checked against the code:** 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-11-29, meta layer added for #251 (daily board, streak with grace days, paint chips, achievements and share text on the shared `Meta`, `src/meta.ts`). The rest of the doc was last checked on 2026-11-27, commit e9c712f
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/wet-paint.md](../games/wet-paint.md) (and the shared [third-set-games.md](../games/third-set-games.md), whose Wet Paint row is from 25 Nov and out of date)
 
@@ -79,11 +79,21 @@ There is no difficulty-curve test for this game ([difficulty-curves-2026-11-26.m
 
 There is no level select: Play always starts at the highest level reached (`startLevel(this.unlocked)` in `src/play.ts`).
 
+Meta layer (#251, `src/meta.ts` on the shared `Meta` in `packages/core/src/meta.ts`): a first-time player sees the title and the Play button exactly as before, and Play goes straight to level 1. After the first board is painted (`isReturning`), the title shows a second button, Daily board, beside Play and one extra line ("3-day streak · Daily board open"). The daily board is `generateLevel(seed)` with the date seed (`Meta.daily().seed % 1,000,000`), so it is the same for everyone on a date; `generateLevel` only returns boards the solver has proved solvable (`levels.test.ts`), and `meta.test.ts` re-proves 30 consecutive daily seeds. Its score is the undo count (fewest counts), the same star rule as the campaign.
+
+| Time | Meta layer |
+|---|---|
+| Minute 1 | Nothing new. Title, Play, level 1 as before |
+| Minute 5 | After the first board: the Daily board button and the streak line on the title; a result line when a chip or achievement is earned (the first achievement, "Eight boards painted", needs 8 boards) |
+| Day 2 to 7 | The streak grows by painting any board on consecutive days; each flawless (no undo) campaign level collects its paint chip (8 in all) |
+| Day 7 | One grace day is earned at every 7th streak day, at most 2 held: a single missed day keeps the streak and the result says "(grace day used)" |
+
 ### 2.2 Playtime and replay
 
 - First session: not known yet. The whole campaign is 151 minimum steps (12 + 14 + 16 + 15 + 19 + 22 + 22 + 31, arithmetic from `CAMPAIGN`), plus thinking and undos.
 - Replay drivers: stars per level (saved, but never shown again after the win screen; there is no level select to see them), and endless boards, which are deterministic by index (board n is always the same) but whose progress is not saved: winning level 8 does not raise `unlocked` above 7 (`onWon` in `src/play.ts`), so Play after quitting an endless run restarts at level 8.
 - Hours to see everything: the campaign is short; endless is unbounded (board seeds 1000 and up) but unsaved. How long players stay: not known yet.
+- Replay drivers added by the meta layer: one daily board per date (unbounded: a new seed every day), a streak with grace days, eight paint chips (a flawless clear of each campaign level), six achievements (8 and 50 boards, 10 without an undo, 10 endless boards, 7 and 30 dailies) and a spoiler-free share text. Counters cannot be farmed: the daily counts once per date for "boards" and "dailies"; the chip needs 0 undos; the daily result is not stored with the level stars (a new id each day would grow the save). The chips are a progress display only: there is no cosmetic they unlock yet. Since there is still no level select, a chip can only be chased on the level the game opens on (a Retry, or the Menu then Play) — see 6.4.
 
 ### 2.3 Reward cadence
 
@@ -94,6 +104,9 @@ There is no level select: Play always starts at the highest level reached (`star
 | Win burst, "Every tile dry", stars | Level complete | Once per level, 12 to 31 steps apart in the campaign |
 | Stars saved | Better star count than the saved one | Per level |
 | Long-term | Highest level reached (`unlocked`) | Per level |
+| Paint chip, achievement line | A flawless campaign level; a counter reaches its target | One line shown per win; 8 chips and 6 achievements in total |
+| Streak line | A board painted on consecutive days | Once per day |
+| Daily share text | Share button after the daily board | Per daily |
 
 ### 2.4 Monetisation
 
@@ -187,7 +200,7 @@ Audio sources and licences: four recorded effects in `games/wet-paint/public/sfx
 
 ### 4.3 Shareable moments
 
-Intended: the win burst over a fully blue board, and the last step into a tight route. Covers exist in `release/itch-covers/` in four sizes (`wet-paint-cover-16x9-1280x720.png`, `1x1-1080x1080`, `2x3-1080x1620`, `630x500`, seen in a directory listing on 2026-11-27; the status log's "no covers" is out of date). Whether they show the wet-paint twist: not looked at. No GIF cover or preview video exists. Test: capture an `?autopilot` run (dev build only) of level 8.
+Intended: the win burst over a fully blue board, and the last step into a tight route. The daily board has a share text, built by `dailyShare` in `src/meta.ts` through `Meta.share`: `Wet Paint daily 2026-12-03`, `Score: ★★☆`, `1 undo`, plus `Streak: N days` above 1. It shows stars and undos and never the route. The Share button replaces Next on the daily win screen (Share left, Menu right); on a phone it opens the Web Share sheet, elsewhere it copies and reads "Copied!" for 1.8 s, and if both fail it reads "Not copied". Covers exist in `release/itch-covers/` in four sizes (`wet-paint-cover-16x9-1280x720.png`, `1x1-1080x1080`, `2x3-1080x1620`, `630x500`, seen in a directory listing on 2026-11-27; the status log's "no covers" is out of date). Whether they show the wet-paint twist: not looked at. No GIF cover or preview video exists. Test: capture an `?autopilot` run (dev build only) of level 8.
 
 ## 5. Technical feasibility and scope
 
@@ -210,6 +223,8 @@ Pixi 2D drawing with Graphics only (no sprites), using `packages/core` (`Game`, 
 | Item | Status | Reason |
 |---|---|---|
 | 8-level campaign, endless boards, undo, stars, stuck and win screens, pause, teach demo, juice, mute, music | In | Built (status log, code) |
+| Daily board, streak with grace days, paint chips, achievements, share text (`src/meta.ts`, 11 tests) | In (#251) | A reason to come back; no first-minute change |
+| Daily reward currency, cosmetics for the chips | Not built | Nothing to spend or unlock yet |
 | Level select, saved endless progress, star display after winning | Cut so far | Not built; `unlocked` caps at level 8 |
 | A real par or move-based stars | Cut | Every full route is the same length, so undo count is the only measure (comment in `src/play.ts`) |
 | Run-end ad break on portal builds | Cut so far | Not wired; itch needs none |
@@ -224,8 +239,8 @@ Pixi 2D drawing with Graphics only (no sprites), using `packages/core` (`Game`, 
 |---|---|
 | Pause on blur or ad | Tab hidden and wrong orientation pause a playing level; window blur alone does not. An ad sets `game.paused` and mutes audio (`src/main.ts`). Resume needs a tap, Esc or P with no delay |
 | Ad calls | None for breaks. `gameplayStart` and `gameplayStop` around each level. After Undo from the stuck screen the level plays on but `gameplayStart` is not called again (`doUndo` in `src/play.ts`) |
-| Saved data (keys, contents) | `wet-paint:unlocked` (number), `wet-paint:stars` (object of level id to stars), `wet-paint:taught:first-move` (boolean), `wet-paint:muted` (`SafeStorage`, `packages/core/src/storage.ts`) |
-| Storage blocked | Falls back to memory for the session; progress and stars are lost on reload; no message |
+| Saved data (keys, contents) | `wet-paint:unlocked` (number), `wet-paint:stars` (object of level id to stars), `wet-paint:taught:first-move` (boolean), `wet-paint:meta` (the shared versioned `Meta` record: streak, grace days, daily best, chips, counters, achievements, a 30-entry history), `wet-paint:muted` (`SafeStorage`, `packages/core/src/storage.ts`) |
+| Storage blocked | Falls back to memory for the session; progress, stars, the streak and the chips are lost on reload; no message |
 | Age rating | Not recorded for this game. Abstract tiles, no violence or text input; to be set on the portal form |
 
 ## 6. Document quality
@@ -248,6 +263,7 @@ Pixi 2D drawing with Graphics only (no sprites), using `packages/core` (`Game`, 
 | Tab hidden or ad playing | Hidden tab pauses and music stops; an ad sets `game.paused`. The pause screen waits for a tap |
 | Ad fails to load | Not applicable: no ads are called |
 | Storage blocked or save corrupt | Blocked: memory only. A corrupt `unlocked` of the wrong type is replaced by 0 and a corrupt `stars` by an empty object (`SafeStorage.get` type check) |
+| Clock moved | `Meta` ignores a clock earlier than the last played day (no streak change, no second daily); a jump forward past the grace days resets the streak and the win screen says "(was N)". The daily board follows the device date |
 | Resize or rotate | The board is laid out from the current board size at fixed design x (see 3.2); portrait on touch pauses the run |
 | Double tap or key mash | One step per tile entered (`dragTile`); a repeated tap on the same tile does nothing, a tap on a wet or non-adjacent tile is ignored; arrow keys step once per press. Undo mashing is allowed and each press costs a star until the start tile |
 | Soft-lock possible? | No hard lock: unlimited undo returns to the start. A doomed position (remaining floor cut off, painter not yet stuck) is not announced; the player keeps walking until stuck or until they undo |
@@ -272,6 +288,8 @@ These are proposed pass lines from the Stage 3 table in [game-quality-framework.
 | The mechanic is the standard one-visit grid path; the hook is weak (status log, one mechanic only) | Hook check against live portal games; a cold playtest |
 | Stars depend on undo count only, and Retry resets the count, so a stuck player can restart and still earn 3 stars | Decide whether Retry should keep the count; playtest |
 | Stars are saved but never shown again, and there is no level select | Playtest: do players come back for stars |
+| The daily score is the undo count and Retry resets it, so a daily can be "improved" by restarting; paint chips can only be chased on the current level | Playtest; if it matters, keep the undo count across Retry for the daily, or add a level select |
+| The Daily board button sits beside Play on the title only for returning players; whether they notice it is not known | Cold playtest, second session: count taps on Daily board |
 | Endless progress is not saved: after level 8, Play restarts at level 8 | Fix `unlocked` handling, or accept |
 | Endless boards (random 4 to 6 squared, at least 12 tiles) may be easier than level 8 (32 tiles), so the ramp may fall after level 8 | Average solver nodes per endless board against levels 1 to 8; playtest |
 | Campaign ramp dips at level 4 and jumps at level 8 (tile counts only; tile count is not difficulty) | A solver-search-size measure per level, as Beam Blend has |
@@ -298,9 +316,9 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 1.3 | 1 | Choices and the strategy are stated and the weak star stake is admitted, but there is one strategy to test |
 | 1.4 | 2 | The feel table gives input, tile size, drag lock, shake, pool and delays, and says no buffer exists |
 | 1.5 | 1 | The ramp table has exact tile counts and notes the dip, but no difficulty-curve test exists |
-| 2.1 | 1 | Table is concrete (level 1, level 8, endless) but minute 5 depends on solve speed not measured |
-| 2.2 | 1 | Gives 151 minimum steps and the unsaved endless issue; session length is not known yet |
-| 2.3 | 2 | The reward table has trigger and interval for each reward, with step and level counts |
+| 2.1 | 1 | Table is concrete (level 1, level 8, endless) plus the meta rows, but minute 5 depends on solve speed not measured (re-scored for #251: still 1) |
+| 2.2 | 1 | Gives 151 minimum steps, the unsaved endless issue and the daily, chip and anti-farming rules; session length is not known yet (re-scored for #251: still 1) |
+| 2.3 | 2 | The reward table has trigger and interval for each reward, with step and level counts, now with chips, streak and share |
 | 2.4 | 2 | No ads on itch, none wired for portals (stated), no purchases, and where a break would sit |
 | 3.1 | 2 | Load 2.7 s measured with source, first input and reward stated, teach steps exact |
 | 3.2 | 2 | Three wireframes follow `showOverlay` and `boardLayout` coordinates; priority list given; layout flaw recorded |

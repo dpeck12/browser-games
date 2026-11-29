@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyLevel, dayKey, dayNumber, liveStreak, recordDaily } from "./daily";
+import { dailyLevel, dayKey, dayNumber, recordDaily } from "./daily";
 import { DAILY_POOL } from "./daily-pool";
 import { loadProgress, type Progress } from "./progress";
 import { initialBoard, isSolved } from "./sim/board";
@@ -51,41 +51,25 @@ describe("dayKey and dayNumber", () => {
   });
 });
 
-describe("daily streak and saves", () => {
-  it("counts consecutive days, restarts after a gap, and ignores a replay of the same day", () => {
+describe("daily saves", () => {
+  it("keeps the fewest moves per date and ignores a worse replay", () => {
     const p = fresh();
     expect(recordDaily(p, "2026-12-01", 8)).toBe(true);
-    expect(p.dailyStreak).toBe(1);
-    recordDaily(p, "2026-12-02", 9);
-    expect(p.dailyStreak).toBe(2);
-    expect(recordDaily(p, "2026-12-02", 9)).toBe(false);
-    expect(recordDaily(p, "2026-12-02", 7)).toBe(true);
-    expect(p.dailyStreak).toBe(2);
-    recordDaily(p, "2026-12-05", 6);
-    expect(p.dailyStreak).toBe(1);
-  });
-
-  it("shows a live streak only if the last solve was today or yesterday", () => {
-    const p = fresh();
-    recordDaily(p, "2026-12-01", 8);
-    recordDaily(p, "2026-12-02", 8);
-    expect(liveStreak(p, "2026-12-02")).toBe(2);
-    expect(liveStreak(p, "2026-12-03")).toBe(2);
-    expect(liveStreak(p, "2026-12-04")).toBe(0);
+    expect(recordDaily(p, "2026-12-01", 9)).toBe(false);
+    expect(recordDaily(p, "2026-12-01", 7)).toBe(true);
+    expect(p.dailyDone["2026-12-01"]).toBe(7);
   });
 
   it("keeps only the newest 30 days", () => {
     const p = fresh();
     for (let d = 1; d <= 40; d++) recordDaily(p, dayKey(new Date(2027, 0, d)), 7);
     expect(Object.keys(p.dailyDone)).toHaveLength(30);
-    expect(p.dailyStreak).toBe(40);
   });
 
-  it("loads an old save (no daily fields) with empty daily state", () => {
-    const p = loadProgress({ get: () => ({ unlocked: 3, best: { a: 2 } }) } as never);
+  it("loads an old save (no daily fields, or the old streak fields) with the daily state that remains", () => {
+    const p = loadProgress({ get: () => ({ unlocked: 3, best: { a: 2 }, dailyStreak: 4, dailyLast: "2026-12-01" }) } as never);
     expect(p.unlocked).toBe(3);
     expect(p.dailyDone).toEqual({});
-    expect(p.dailyStreak).toBe(0);
-    expect(p.dailyLast).toBe("");
+    expect(p).not.toHaveProperty("dailyStreak");
   });
 });

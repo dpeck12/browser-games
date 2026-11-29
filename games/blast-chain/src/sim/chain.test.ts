@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COLS, ROWS, cleared, coverage, generatePuzzle, greedySparks, newBoard, par, reaches, solve, spark, sparkWaves, stars, weekdayOfDayNumber, WEEKDAY_TUNING, type Bomb } from "./chain";
-import { dailyPuzzle, dayKey, dayNumber, emptyDaily, liveStreak, puzzleNumber, recordDaily, shareText } from "../daily";
+import { dailyPuzzle, dayKey, dayNumber, emptyDaily, puzzleNumber, recordDaily } from "../daily";
 
 const b = (x: number, y: number, r: number): Bomb => ({ x, y, r });
 const all = (n: number) => new Set(Array.from({ length: n }, (_, i) => i));
@@ -183,39 +183,20 @@ describe("daily", () => {
     expect(dayKey(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
   });
 
-  it("streak grows on consecutive days, resets after a gap, and re-solving does not add", () => {
+  it("keeps the fewest sparks per day, and re-solving with more does not replace it", () => {
     const s = emptyDaily();
     expect(recordDaily(s, "2026-12-01", 4)).toBe(true);
     expect(recordDaily(s, "2026-12-02", 3)).toBe(true);
-    expect(s.streak).toBe(2);
     expect(recordDaily(s, "2026-12-02", 3)).toBe(false);
     expect(recordDaily(s, "2026-12-02", 2)).toBe(true);
-    expect(s.streak).toBe(2);
+    expect(s.done["2026-12-02"]).toBe(2);
     expect(recordDaily(s, "2026-12-05", 3)).toBe(true);
-    expect(s.streak).toBe(1);
-  });
-
-  it("a streak is alive today or tomorrow, then lapses", () => {
-    const s = emptyDaily();
-    recordDaily(s, "2026-12-01", 3);
-    expect(liveStreak(s, "2026-12-01")).toBe(1);
-    expect(liveStreak(s, "2026-12-02")).toBe(1);
-    expect(liveStreak(s, "2026-12-03")).toBe(0);
   });
 
   it("the save keeps only the newest 30 days", () => {
     const s = emptyDaily();
     for (let d = 0; d < 40; d++) recordDaily(s, dayKey(new Date(2027, 0, 1 + d)), 3);
     expect(Object.keys(s.done)).toHaveLength(30);
-    expect(s.streak).toBe(40);
     expect(s.done[dayKey(new Date(2027, 0, 1))]).toBeUndefined();
-  });
-
-  it("share text shows sparks against par and no board spoilers", () => {
-    const text = shareText("2026-12-03", 4, 3, 5);
-    expect(text).toContain("Blast Chain #3");
-    expect(text).toContain("⭐⭐☆");
-    expect(text).toContain("4 sparks (par 3)");
-    expect(text).toContain("5-day streak");
   });
 });

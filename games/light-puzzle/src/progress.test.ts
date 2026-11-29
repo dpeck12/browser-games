@@ -20,8 +20,6 @@ describe("progress", () => {
       seconds: { a: 12 },
       seenHints: [],
       dailyDone: {},
-      dailyStreak: 0,
-      dailyLast: "",
     });
   });
 

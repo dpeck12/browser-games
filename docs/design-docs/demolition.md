@@ -2,7 +2,7 @@
 
 - **Folder:** `games/demolition` (in-game name Topple Crew, game id `topple-crew`; the folder keeps the old name)
 - **Doc type:** as-built (written from the code on 2026-11-27)
-- **Last checked against the code:** 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-11-29, meta layer added for #251 (daily job, streak with grace days, gold hats, achievements and share text on the shared `Meta`, `src/meta.ts`, and the daily generator `src/daily.ts`). The rest of the doc was last checked on 2026-11-27, commit e9c712f
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/demolition.md](../games/demolition.md)
 
@@ -92,11 +92,21 @@ Source: `src/levels.ts`. A block counts as on target only if its centre is insid
 
 The game opens on the furthest unlocked level (`src/play.ts`, constructor). There is no title screen and no level select.
 
+Meta layer (#251, `src/meta.ts` on the shared `Meta` in `packages/core/src/meta.ts`): a first-time player sees exactly what is above. There is no title screen to add a button to, so the daily job is a small "Daily job" button on the planning screen, top right beside the mute button, shown only to returning players (at least one job cleared) and never while the ghost-hand demo is up. Tapping it loads today's generated tower; the campaign position is kept, and "Campaign" on the result (or Home in the pause menu) goes back to the level the game opens on.
+
+| Time | Meta layer |
+|---|---|
+| Minute 1 | Nothing new. Level 1 and the demo as before |
+| Minute 5 | After the first clear: the Daily job button on the planning screen; the result may show one meta line (a gold hat for a three-star clear; the first achievement, "Ten jobs cleared", needs 10 clears) |
+| Day 2 to 7 | The streak grows by clearing any job on consecutive days; hats are collected for three-star clears; a 3-star daily share |
+| Day 7 | One grace day is earned at every 7th streak day, at most 2 held: a single missed day keeps the streak and the result says "(grace day used)" |
+
 ### 2.2 Playtime and replay
 
 - Content: 12 levels, 36 stars at most. First-session length, runs per session and hours to finish: not known yet (no playtest). The test is the cold playtest in 6.3.
 - Replay drivers: stars only (best stars per level are kept). A player cannot pick an earlier level. The only route back is to clear level 12, tap "Play again" (loads level 1), and clear each level in turn; or hand-edit the save. After a reload the game opens on the furthest unlocked level again, so earlier levels cannot be reached to chase stars.
-- No daily puzzle, no procedural levels, no modes.
+- Added by #251: a **daily job**, one generated tower per date, the same for everyone. `generateDaily(seed)` in `src/daily.ts` builds one of five patterns (tower, twins, wall, pyramid, mixed brick and wood) with 2 or 3 charges and a goal share of 0.2 to 0.5. Proving a board can be cleared takes a solver search of about 1.6 s per board, which is too slow to run on a phone at launch, so the proof is offline: `DAILY_SEEDS` holds 40 seeds (picked from seeds 1 to 63 by a scan), and `daily.test.ts` re-proves every one with `solve()` (cleared within the board's charges), checks each stands still before a charge goes off, and checks the target is right of the tower and the cottage left of it. The calendar walks the pool in order, so a board does not repeat within 40 days, then the cycle restarts. The daily score is stars (higher is better; best per date kept). Still no modes and no procedural campaign.
+- Also added by #251: a streak with grace days (one earned at every 7th streak day, at most 2 held, one spent per missed day), twelve gold hats (a three-star clear of each campaign level), eight achievements (10 and 50 jobs, 5 and 12 three-star jobs, 10 with the cottage untouched, all 12 levels cleared, 7 and 30 dailies) and a spoiler-free share text. Counters cannot be farmed: a daily counts once per date for the counters; the daily is not stored in the campaign save (`progress-v1` would grow a key a day). The hats still cannot be chased on earlier levels because there is no level select (see below): the daily and the streak are the new long-term drivers, the hats are a progress display with no cosmetic behind them.
 
 ### 2.3 Reward cadence
 
@@ -106,8 +116,10 @@ The game opens on the furthest unlocked level (`src/play.ts`, constructor). Ther
 | Star chimes | Each star earned on a clear | Up to 3 within about 1 s of the result panel |
 | Next level unlocks | A clear | Once per level, 12 in total |
 | 36-star total | All stars | Long-term; no screen shows the total or asks for it. The result panel is the only place stars appear. |
+| Gold hat, achievement line | A three-star campaign clear; a counter reaches its target | One line per result (at most two meta lines); 12 hats and 8 achievements in total |
+| Streak line, daily share text | A job cleared on consecutive days; the daily cleared | Once per day |
 
-Short-term hits are strong; the long-term goal is weak because stars cannot be chased (2.2).
+Short-term hits are strong; the long-term goal is the daily, the streak and the hats since #251, but none of it is measured and the campaign stars still cannot be chased (2.2).
 
 ### 2.4 Monetisation
 
@@ -227,6 +239,7 @@ Audio sources and licences: every effect is synthesised in code (`src/sfx.ts`, c
 
 - The tower toppling across the pad in the first second after the bang (ring, dust, shake), best at levels 7, 10 and 12 where many blocks fall.
 - A three-star result with all three chimes rising.
+- The daily job has a share text, built by `dailyShare` in `src/meta.ts` through `Meta.share`: `Topple Crew daily 2026-12-03`, `Score: ★★☆`, `2 of 3 charges · cottage dented`, plus `Streak: N days` above 1. It shows stars and charges and never where the charges went. The Copy result button is the middle of three buttons on a cleared daily result (Retry, Copy result, Campaign); on a phone it opens the Web Share sheet, elsewhere it copies and reads "Copied!" for 1.8 s, and if both fail it reads "Not copied".
 - Covers exist in `release/itch-covers/demolition-cover-*` (four sizes); what they show was not reviewed for this doc, and no preview video is recorded here. Not known yet; the test is the 150 px thumbnail test in the quality framework (Stage 3).
 
 ## 5. Technical feasibility and scope
@@ -254,6 +267,8 @@ Deterministic: yes. The sim has no random numbers and a fixed 1/60 s step, and `
 | 12 hand-built levels, 3 stars, results panel | In | the whole game |
 | Ghost-hand demo, sounds, music, mute, juice, ad cadence | In (26 Nov) | needed for any portal |
 | Sandbox mode, cutter and pusher charge types, 3 worlds, rewarded extra charge, skip level | Cut | in the original plan, never built (status log: no trace in code) |
+| Daily job (40 proved seeds), streak with grace days, gold hats, achievements, share text (`src/daily.ts`, `src/meta.ts`, 16 tests) | In (#251) | A reason to come back with no first-minute change |
+| Daily reward currency, cosmetics for the hats | Not built | Nothing to spend or unlock yet |
 | Level select or a way to replay for stars | Next (proposed in this doc) | stars cannot be chased now (2.2) |
 | Playtest log hook (`attachPlaytest`) | Next (proposed) | no evidence can be gathered without it |
 | Charge-count per level report from the solver | Next (proposed) | settles the dominant-strategy question in 1.3 |
@@ -268,8 +283,8 @@ These "proposed" items are not yet on the project board. Everything listed is wi
 |---|---|
 | Pause on blur or ad | Tab hidden pauses during planning, fuse and blast (`onVisibility` in `src/play.ts`). Esc, P or the button pause. A portrait touch device pauses. An ad sets `game.paused` and mutes audio (`src/main.ts`). |
 | Ad calls | `portal.gameplayStart()` on the first interaction of a level, `gameplayStop()` when results show and on pause; `commercialBreak` through `RunBreaks` when leaving results. No `playBreak`, no rewarded call. |
-| Saved data (keys, contents) | `progress-v1`: `{unlocked, stars}` (furthest level index, best stars by level id); `taught:first-topple` flag. Namespaced by game id `topple-crew` through `SafeStorage`. `src/main.ts` does not call `useSaveBackend`, so portals with their own save module (CrazyGames) would not receive saves. |
-| Storage blocked | `SafeStorage` falls back to memory for the session; progress is lost on reload and the player is not told. |
+| Saved data (keys, contents) | `progress-v1`: `{unlocked, stars}` (furthest level index, best stars by level id); `taught:first-topple` flag; `meta`, the shared versioned `Meta` record (streak, grace days, daily best, hats, counters, achievements, a 30-entry history). Namespaced by game id `topple-crew` through `SafeStorage`. `src/main.ts` does not call `useSaveBackend`, so portals with their own save module (CrazyGames) would not receive saves. |
+| Storage blocked | `SafeStorage` falls back to memory for the session; progress, the streak and the hats are lost on reload and the player is not told. |
 | Age rating | Not known yet; no portal form has been filled for this game. Content is cartoon block demolition with no text or people. |
 
 ## 6. Document quality
@@ -293,6 +308,8 @@ These "proposed" items are not yet on the project board. Everything listed is wi
 | Tab hidden or ad playing | Hidden tab pauses and silences audio; resuming returns to the same mode, but a fuse restarts from 0.6 s. An ad freezes the sim (`game.paused`). |
 | Ad fails to load | `RunBreaks` catches it; the next level loads at once. No "tap to continue" gate after an ad. |
 | Storage blocked or save corrupt | Blocked: memory only, progress lost on reload. Corrupt: invalid JSON or a wrong top-level type falls back to a fresh save. A valid object with a bad or missing `unlocked` (for example `{}`) is not validated field by field here (unlike Ringhop's `loadProgress`) and would make the level index NaN and fail on load. Never observed; a unit test on a malformed save would settle it. |
+| Clock moved | `Meta` ignores a clock earlier than the last played day (no streak change, no second daily count); a jump forward past the grace days resets the streak and the result says "(was N)". The daily board follows the device date |
+| Daily job abandoned half-planned | The Daily job button calls `gameplayStop` if gameplay had started, then loads the daily; nothing is saved for the abandoned attempt |
 | Resize or rotate | Layout re-places buttons; the demo restarts at the step the player was on. Upright touch device pauses with the notice. |
 | Double tap or key mash | Retry and Next set mode "busy" at once, so a second tap is ignored. Detonate with no charge does nothing. Mute press never also places or pauses. |
 | Soft-lock possible? | No. Every level is proved solvable by the solver, and Retry is always offered. A player can waste charges (for example dropping them far from the tower) but still gets Retry. |
@@ -315,7 +332,9 @@ This is an as-built doc written on 2026-11-27 from commit e9c712f.
 |---|---|
 | Dominant strategy: if most levels clear with one charge, the spare-charge star is free and the 2 to 3 charge budget is decoration | Print the charge count of `solve()` for every level; have a tester try a two-charge clear on level 7 |
 | Levels may be easy (status log); the curve is only hand-ordered | Cold playtest attempts per level once a log exists |
-| No replay: stars cannot be chased, so the long-term goal is weak | Add level select; compare second-run rate before and after |
+| No replay: stars cannot be chased, so the long-term goal is weak (the daily job and streak are the only replay drivers since #251; hats cannot be chased on earlier levels) | Add level select; compare second-run rate before and after |
+| Daily boards are generated from five simple patterns and proved only by the solver, so they may feel samey or easy (the solver picks the best of a coarse 0.6 m grid) | Print the charge count and star result of `solve()` per pool seed; cold playtest three dailies in a row |
+| The Daily job button (220 x 88) sits left of mute at the top and may be mis-tapped near the pause button on a phone | Phone check at 852 x 393; layout spec |
 | Ad can follow a failed attempt | Check the portal rules for each target portal; consider skipping after failures as Merge Dock does |
 | Charges are hard to pick up (30 px radius, below the 88 px rule) | Phone test of moving a placed charge |
 | Synthesised audio would be rejected by Playgama | Replace with recorded CC0 files as Merge Dock did |
@@ -339,8 +358,8 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 1.4 | 2 | 1.4 table lists step, gravity, blast, weld, shake and pick radius with files; latency marked not measured. |
 | 1.5 | 1 | Level table is complete but there is no curve test and no dominant-strategy check. |
 | 2.1 | 1 | Minute 1 is concrete; minutes 5 and 15 are "not known yet". |
-| 2.2 | 1 | States content size and the replay gap but no session figures. |
-| 2.3 | 1 | Cadence table is real, but the long-term goal is admitted to be weak and unmeasured. |
+| 2.2 | 1 | States content size, the daily pool and its offline proof, and the remaining replay gap, but no session figures (re-scored for #251: still 1). |
+| 2.3 | 1 | Cadence table is real and now has the meta rows, but the long-term goal is unmeasured and stars still cannot be chased (re-scored for #251: still 1). |
 | 2.4 | 2 | 2.4 gives the exact ad rule (every second attempt, 90 s gap) and the after-failure weakness. |
 | 3.1 | 1 | Load 2.3 s measured (stale) and the teach demo described, but first-reward time is not measured. |
 | 3.2 | 2 | Wireframes for play and results with coordinates, priority list and minimum sizes. |
@@ -348,7 +367,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.4 | 2 | Device table covers touch, mouse, keyboard, orientation, expand fit and iframe sizes. |
 | 4.1 | 2 | Brief, palette hex values, fonts and shape numbers, with the reason each serves the mechanic. |
 | 4.2 | 1 | Per-action table with real waveforms and volumes, but loudness is not measured and nobody has listened. |
-| 4.3 | 1 | Moments named; cover contents not reviewed and no preview video known. |
+| 4.3 | 1 | Moments and the exact daily share text named; cover contents not reviewed and no preview video known (re-scored for #251: still 1). |
 | 5.1 | 2 | Names Pixi and planck, the shared core used, determinism and the status-log discrepancy. |
 | 5.2 | 1 | Load, frame and bundle figures exist but are stale and idle-only; memory and blast frame time missing. |
 | 5.3 | 2 | In, cut and next with reasons; next items marked as proposals. |
@@ -356,6 +375,6 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.1 | 2 | Concrete values and names throughout; glossary defines every term. |
 | 6.2 | 2 | Eight situations with the actual behaviour, including the NaN-index risk and no exit after Detonate. |
 | 6.3 | 1 | Pass lines given, but no way to measure them yet because the playtest hook is absent. |
-| 6.4 | 2 | As-built status, ten risks each with a test. |
+| 6.4 | 2 | As-built status, twelve risks each with a test. |
 
 **Total:** 41 of 54 (76%). **Result:** pass. **Gaps to close:** Doc: 0.2, 0.3, 1.2, 1.3, 1.5, 2.1, 2.2, 2.3, 3.1, 4.2, 4.3, 5.2, 6.3 all need real player data, a hook check, a by-ear audio pass or a blast-phase profile. Game: add level select (stars cannot be chased), wire `attachPlaytest` so evidence can exist, and record the charge count per level to find out whether one charge is a dominant strategy.

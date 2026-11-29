@@ -38,6 +38,25 @@ const CASES: Case[] = [
     daily: /^daily run$/i,
     inDaily: null,
   },
+  // Puzzle set (#251). Saves from before the meta layer count as returning, so the old keys are enough.
+  {
+    folder: "wet-paint",
+    save: { key: "wet-paint:unlocked", value: 1 },
+    daily: /^daily board$/i,
+    inDaily: /painted/i,
+  },
+  {
+    folder: "block-spin",
+    save: { key: "block-spin:best", value: 120 },
+    daily: /^daily board$/i,
+    inDaily: null,
+  },
+  {
+    folder: "demolition",
+    save: { key: "topple-crew:progress-v1", value: { unlocked: 1, stars: { "d1-01": 2 } } },
+    daily: /^daily job$/i,
+    inDaily: null,
+  },
 ];
 
 const wanted = process.env.GAMES;

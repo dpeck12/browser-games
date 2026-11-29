@@ -3,7 +3,7 @@ import { LEVELS } from "./levels";
 import type { Progress } from "./progress";
 import { WORLD_GATES, WORLD_SIZE, gateFor, maxStars, nextGate, starsFor, totalStars, worldOpen } from "./stars";
 
-const prog = (best: Record<string, number>): Progress => ({ unlocked: 0, best, attempts: {}, hints: {}, seconds: {}, seenHints: [], dailyDone: {}, dailyStreak: 0, dailyLast: "" });
+const prog = (best: Record<string, number>): Progress => ({ unlocked: 0, best, attempts: {}, hints: {}, seconds: {}, seenHints: [], dailyDone: {} });
 
 describe("starsFor", () => {
   it("gives 3 at par or better, 2 within half of par, 1 for any solve, 0 for unsolved", () => {

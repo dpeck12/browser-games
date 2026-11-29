@@ -2,7 +2,7 @@
 
 - **Folder:** `games/blast-chain`
 - **Doc type:** as-built (written from the code on 2026-11-27)
-- **Last checked against the code:** 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-11-29, meta layer added for #251 (streak with grace days, weekday badges, achievements and share text now go through the shared `Meta`, `src/meta.ts`). The rest of the doc was last checked on 2026-11-27, commit e9c712f
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/blast-chain.md](../games/blast-chain.md)
 
@@ -74,19 +74,21 @@ Bomb numbers: 80% are 1, 17% are 2, 3% are 3 (`candidate`): big numbers flatten 
 
 ### 2.1 Pacing and unlocks
 
-Nothing unlocks. Everything is available at once; the daily board changes at local midnight.
+No board or mode unlocks: everything is available at once and the daily board changes at local midnight. What grows is the meta layer (`src/meta.ts`, on the shared `Meta` in `packages/core/src/meta.ts`): a streak, seven weekday badges and six achievements. A first-time player sees the same title as before and goes straight to a board; the streak line, badges and achievement lines appear only after the first clear.
 
 | Time | What is available | What unlocked it |
 |---|---|---|
 | Minute 1 | Today's puzzle, Practice board, Reset, Menu, mute, share after a daily clear | Nothing (no unlocks exist) |
-| Minute 5 | The same. A first-time player has probably cleared one board (not known yet) | Nothing |
+| Minute 5 | The same. A first-time player has probably cleared one board (not known yet). The result screen shows one meta line if an achievement or badge was earned (the first clear earns none: the first is "Ten boards cleared") | Nothing |
 | Minute 15 | The same, plus a streak of 1 and a saved best for today; further days need another calendar day | The date |
+| Day 2 to 7 | The streak line on the title ("N-day streak"); a Monday to Sunday badge row fills as each weekday's daily is cleared at par; "Beat a trap board at par" on a Friday to Sunday board | Clearing a daily on each date; par on that weekday |
+| Day 7 | One grace day is earned at every 7 streak days (at most 2 held): a single missed day keeps the streak and the result says "(grace day used)" | A 7-day streak |
 
 ### 2.2 Playtime and replay
 
 - **First session:** not known yet. One daily is 2 to 5 sparks at the proved minimum; add thinking and Reset retries. Test: `?playtest=1` is not wired for this game (see 6.3), so a person has to time sessions.
 - **Runs per session, hours to see everything:** a clear counts as a run for ad cadence. The daily is one board per date, so the designed daily playtime is a few minutes; Practice is unlimited. There is no "see everything".
-- **Replay drivers:** one daily per date, a streak (alive if the last clear was today or yesterday), best sparks per day (newest 30 days kept), stars against par, a spoiler-free share text, unlimited Practice boards.
+- **Replay drivers:** one daily per date, a streak with grace days (alive if the last clear was today or yesterday, or a missed day covered by an earned grace day), best sparks per day (newest 30 days kept in the board save), seven weekday badges (par on that weekday's daily), six achievements (10 and 50 boards cleared, 10 clears at par, a trap board at par, 7 and 30 dailies), stars against par, a spoiler-free share text, unlimited Practice boards. Retries cannot farm the counters: a daily counts once for "boards" and once for "par" per date; Practice clears count each time. The old streak fields in the `daily` save are dropped (`DailySave` is now `{ done }`); nobody has played a live build, so no migration.
 - **Puzzle numbering:** counts from 2026-12-01 (`LAUNCH_DAY`); on any earlier date the number shown is #1, so until launch every day's board is labelled "Puzzle #1" and shares as "#1" (today, 2026-11-27, is before that).
 
 ### 2.3 Reward cadence
@@ -98,6 +100,7 @@ Nothing unlocks. Everything is available at once; the daily board changes at loc
 | Stars (1 to 3), "Perfect!", win sound, burst | Board cleared | Per puzzle |
 | "Nobody can do better than that." | A new best for the day at 3 stars | Rare |
 | Streak line | A daily cleared on consecutive days | Once per day |
+| Weekday badge, achievement line | Par on that weekday's daily; a counter reaches its target | At most one line shown per clear; 7 badges, 6 achievements in total |
 | Share text | Share button after a daily clear | Per daily |
 
 Short-term hits are every spark; the long-term goal is the streak, shown on the title and the result screen.
@@ -202,7 +205,7 @@ Audio sources and licences: all effects are synthesised in `src/sfx.ts` (nothing
 ### 4.3 Shareable moments
 
 - A long chain: bombs going off in waves 0.17 s apart with expanding rings and rising pitch. This is the clip moment.
-- The share text, built by `shareText` in `src/daily.ts`, for example: `Blast Chain #3`, then `⭐⭐☆ 4 sparks (par 3)`, then one 💥 per spark (up to 8), then a streak line if the streak is above 1. It shows sparks against par and never where the bombs were. On a phone it opens the Web Share sheet; elsewhere it copies to the clipboard and the button reads "Copied!" for 1.8 s; if both fail the text is shown on screen.
+- The share text, built by `clearShare` in `src/meta.ts` through `Meta.share`, for example: `Blast Chain #3 2026-12-03`, then `Score: ⭐⭐☆ 4 sparks (par 3)`, then one 💥 per spark (up to 8), with `Streak: N days` added when the streak is above 1. It shows sparks against par and never where the bombs were. On a phone it opens the Web Share sheet; elsewhere it copies to the clipboard and the button reads "Copied!" for 1.8 s; if both fail the text is shown on screen.
 - Assets that exist: `release/itch-covers/blast-chain-cover-16x9-1280x720.png`, `-1x1-1080x1080.png`, `-2x3-1080x1620.png`, `-630x500.png`; preview videos `release/preview-videos/webm/blast-chain-16x9-1280x720.webm`, `-1x1-1080x1080.webm`, `-2x3-1080x1620.webm`; zips `release/blast-chain-itch-2026-11-26.zip` and `-polish.zip`. What the images and videos show was not checked for this doc. The status log quotes an earlier review that found no cover; the files exist now.
 
 ## 5. Technical feasibility and scope
@@ -225,7 +228,9 @@ PixiJS `Graphics` and `Text`, no physics. The sim (`src/sim/chain.ts`) is pure: 
 
 | Item | Status | Reason |
 |---|---|---|
-| Daily puzzle, streak, stars against proved par, share text, Practice | In | The retention and sharing loop |
+| Daily puzzle, streak with grace days, stars against proved par, share text, Practice | In | The retention and sharing loop |
+| Weekday badges and achievements on the shared `Meta` (`src/meta.ts`, 10 tests) | In (#251) | A reason to come back on a particular weekday, and a goal beyond the star count |
+| Daily reward currency | Not built | Nothing to spend it on; `Meta.claimReward` is unused |
 | Exact solver and weekday difficulty with trap boards | In | Gives par meaning and a difficulty curve across the week |
 | Touch preview (press, slide, lift) | In | Touch has no hover |
 | Ghost-hand demo | In | Replaces reading the rules |
@@ -234,7 +239,7 @@ PixiJS `Graphics` and `Text`, no physics. The sim (`src/sim/chain.ts`) is pure: 
 | Hook check and title check on itch.io | Not done | Needs a browser and a person |
 | Separate music toggle, `?playtest=1` wiring, rate test | Not done | Not planned yet |
 | Hint, undo, difficulty choice, pause | Not built | No evidence they are needed |
-| Daily streak code moved into `packages/core` | Not done | Beam Blend has its own copy |
+| Daily streak code moved into `packages/core` | Done (#251) | The streak is `Meta` from `packages/core/src/meta.ts`; the game's own copy is removed. Beam Blend's copy is removed too |
 
 ### 5.4 Portal and platform constraints
 
@@ -242,8 +247,8 @@ PixiJS `Graphics` and `Text`, no physics. The sim (`src/sim/chain.ts`) is pure: 
 |---|---|
 | Pause on blur or ad | No pause. The game is turn-based with no timer; an ad sets `game.paused` and mutes audio via `createPortal` in `src/main.ts`; the core audio also mutes while the tab is hidden. `gameplayStop` is called on the title and on a clear, not on blur, so the portal still thinks a puzzle is running while the tab is hidden |
 | Ad calls | `commercialBreak` through `RunBreaks` (see 2.4); `gameplayStart` on each puzzle start or Reset, `gameplayStop` on title and clear. No `playBreak`, no rewarded ad |
-| Saved data (keys, contents) | `game.storage` namespace `blast-chain`: `daily` holds `{ done: { "YYYY-MM-DD": best sparks }, streak, last }` (newest 30 days kept), `taught:first-spark` is the ghost-hand flag; mute setting saved by `GameAudio` (key not checked). On portals with an SDK the saves go through it |
-| Storage blocked | `SafeStorage` keeps the daily in memory for the session; the streak and bests are lost on reload with no message |
+| Saved data (keys, contents) | `game.storage` namespace `blast-chain`: `daily` holds `{ done: { "YYYY-MM-DD": best sparks } }` (newest 30 days kept), `meta` is the shared `Meta` record (versioned: streak, grace days, daily best, badges, counters, achievements, a 30-entry history), `taught:first-spark` is the ghost-hand flag; mute setting saved by `GameAudio` (key not checked). On portals with an SDK the saves go through it |
+| Storage blocked | `SafeStorage` keeps the daily and the `meta` record in memory for the session; the streak, badges and bests are lost on reload with no message |
 | Age rating | Not known yet. Content: cartoon bombs, no text chat, no purchases. Test: fill in each portal's questionnaire at upload |
 
 ## 6. Document quality
@@ -259,7 +264,7 @@ PixiJS `Graphics` and `Text`, no physics. The sim (`src/sim/chain.ts`) is pure: 
 - **Stars:** 3 at par or fewer, 2 at par + 1, 1 otherwise.
 - **Trap board:** a board on which "always spark the biggest blast" needs more than par sparks.
 - **Daily:** the board for a local calendar date (`dayKey`); **Practice:** a random board; **Puzzle number:** days since 2026-12-01, plus 1, never below 1.
-- **Streak:** consecutive calendar days with a daily cleared; shown if the last clear was today or yesterday.
+- **Streak:** consecutive calendar days with any board cleared (daily or Practice); shown if the last clear was today or yesterday, or the gap is covered by grace days. **Grace day:** earned at every 7th streak day, at most 2 held, spent one per missed day. **Badge:** one per weekday, earned by par on that weekday's daily.
 - **Design px:** the 1280 x 720 layout units.
 
 ### 6.2 Edge cases and failure states
@@ -270,7 +275,8 @@ PixiJS `Graphics` and `Text`, no physics. The sim (`src/sim/chain.ts`) is pure: 
 | Restart mid-run | Reset puts the board back, sparks to 0, no cost, no ad. Menu returns to the title and discards the board. Try again on the result screen restarts the same board (after a possible ad); Practice "Try again" repeats the same practice board |
 | Tab hidden or ad playing | Hidden: nothing is paused, audio mutes; a chain animation in progress only advances with frames. Ad: game paused and muted |
 | Ad fails to load | Play continues at once |
-| Storage blocked or save corrupt | Blocked: memory only. Corrupt: `loadDaily` takes `done`, `streak` and `last` with defaults if missing, and `SafeStorage` returns the empty daily if the shape is wrong |
+| Storage blocked or save corrupt | Blocked: memory only. Corrupt: `loadDaily` takes `done` with a default if missing, and `SafeStorage` returns the empty daily if the shape is wrong; `Meta` falls back to a fresh record for a missing, blocked or garbage `meta` save and drops unknown badge ids (tested) |
+| Clock moved back or forward | `Meta` ignores a clock earlier than the last played day (no streak change, no second reward); a jump forward of more than the grace days resets the streak and the result says "(was N)". The daily board itself still follows the device date |
 | Resize or rotate | `resize()` re-lays out the board and buttons; the ghost hand restarts if active. Upright phone shows the rotate notice |
 | Double tap or key mash | Taps during a chain are ignored. On the result screen buttons ignore taps for 0.5 s. Mute taps never fire a spark. Skip never fires a spark |
 | Soft-lock possible? | None found. The board always has a solution; Reset and Menu always work in the playing mode. A date change while a puzzle is open does not move the puzzle (the result is stored under the date the puzzle started) |
@@ -322,9 +328,9 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 1.3 | 2 | The choice, the reason for free placement, best strategy, and the admitted lack of risk (unlimited Reset) |
 | 1.4 | 2 | 1.4 table with cell size, lock time, shake, tap guard, touch rules; latency unmeasured and said so |
 | 1.5 | 2 | Weekday table with bombs, par band and trap flag, bomb number mix, generator fallback, tests |
-| 2.1 | 2 | States that nothing unlocks and gives the three time rows; honest about the absence |
-| 2.2 | 1 | Replay drivers and the puzzle-number issue are exact; first session and runs per session are not known |
-| 2.3 | 2 | 2.3 table with trigger and interval including the rare "Nobody can do better" |
+| 2.1 | 2 | States that no board unlocks, gives the time rows to day 7 and what the meta layer adds (re-scored for #251: still 2) |
+| 2.2 | 1 | Replay drivers, grace-day rule and anti-farming rule are exact; first session and runs per session are not known (re-scored for #251: still 1) |
+| 2.3 | 2 | 2.3 table with trigger and interval including the rare "Nobody can do better", badges and achievements |
 | 2.4 | 2 | 2.4 gives the exact run rule (every second clear, 90 s) and the missing tap after an ad |
 | 3.1 | 1 | Load time is not measured (estimate only); the first-input path and teaching devices are exact |
 | 3.2 | 2 | Two wireframes from the layout code, priority list, text and tap sizes |
@@ -332,7 +338,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.4 | 2 | 3.4 table; phone not tested and said so; layout test results cited |
 | 4.1 | 2 | Brief values and how the ring size teaches the blast radius |
 | 4.2 | 2 | 4.2 table with wave, pitch and volume figures; unlistened audio stated |
-| 4.3 | 2 | Exact share text, the long-chain clip moment, asset paths and the share fallbacks |
+| 4.3 | 2 | Exact share text (now through `Meta.share`), the long-chain clip moment, asset paths and the share fallbacks |
 | 5.1 | 2 | Pure sim, seed by date, why determinism matters, why the chain is resolved at once |
 | 5.2 | 1 | Bundle measured by hand; load, frame, memory not measured and no frame target |
 | 5.3 | 2 | 5.3 table with status and a reason per row |

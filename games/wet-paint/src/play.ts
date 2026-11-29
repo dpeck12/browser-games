@@ -1,7 +1,8 @@
-import { Button, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type SoundName } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, objectRadius, type Game, type GameAudio, type Meta, type SoundName } from "@bg/core";
 import type { Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { CAMPAIGN, generateLevel, type Level } from "./levels";
+import { createMeta, dailyBoardSeed, dailyShare, recordWin, starsForUndos, streakLine, titleLine, isReturning } from "./meta";
 import { move, neighbours, newState, openMoves, parseLevel, pos, undo, type WetState } from "./sim/grid";
 import { POOL, STUCK_TRAUMA, stepSplash, undoPop, winSplash } from "./fx";
 import { theme } from "./theme";
@@ -38,6 +39,11 @@ export class PlayScene extends Scene {
   private level: Level = CAMPAIGN[0]!;
   private state!: WetState;
   private unlocked: number;
+  private meta: Meta;
+  /** True while today's daily board is open (not a campaign or endless level). */
+  private isDaily = false;
+  /** Text the Share button copies, set when a daily is won. */
+  private shareText = "";
   private readonly mute: MuteButton;
   private readonly music: MusicBed;
   private readonly shake = new Shake(12, 0, 2.5, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
@@ -55,6 +61,9 @@ export class PlayScene extends Scene {
   private readonly overlayPanel = new Graphics();
   private readonly playButton = new Button(theme, "Loading…", "primary", 320);
   private readonly nextButton = new Button(theme, "Next", "primary", 300);
+  /** Title, for returning players only: today's daily board. */
+  private readonly dailyButton = new Button(theme, "Daily board", "secondary", 320);
+  private readonly shareButton = new Button(theme, "Share", "primary", 300);
   /** Undo during play (HUD, always visible in a level). */
   private readonly undoButton = new Button(theme, "Undo", "secondary", 220);
   /** Undo on the stuck screen (overlay). */
@@ -86,6 +95,7 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.unlocked = game.storage.get<number>("unlocked", 0);
+    this.meta = createMeta(game.storage);
     this.mute = new MuteButton(audio, 88);
     this.music = MusicBed.forAudio(audio, "wetPaint");
     this.teach = new TeachOverlay(game.storage, "first-move", { color: colors.text, textColor: colors.text, panelColor: colors.surface, fontFamily: displayFamily(theme) });
@@ -107,8 +117,11 @@ export class PlayScene extends Scene {
 
   /** Call once the portal SDK is initialised; enables the Play button. */
   markReady(): void {
+    // Saves may come from the portal's own backend, set just before this call.
+    this.meta = createMeta(this.game.storage);
     this.sdkReady = true;
     this.playButton.setText("Play");
+    if (this.mode === "title") this.toTitle();
   }
 
   update(dt: number): void {
@@ -140,6 +153,7 @@ export class PlayScene extends Scene {
     switch (this.mode) {
       case "title":
         if (this.sdkReady && ((tap && this.playButton.contains(p)) || auto)) this.startLevel(this.unlocked);
+        else if (this.sdkReady && tap && this.dailyButton.root.visible && this.dailyButton.contains(p)) this.startDaily();
         break;
 
       case "playing": {
@@ -164,7 +178,8 @@ export class PlayScene extends Scene {
 
       case "won":
         if (this.modeTime > 0.5 && tap) {
-          if (this.nextButton.contains(p)) this.nextLevel();
+          if (this.shareButton.root.visible && this.shareButton.contains(p)) void this.share();
+          else if (this.nextButton.root.visible && this.nextButton.contains(p)) this.nextLevel();
           else if (this.menuButton.contains(p)) this.toTitle();
         }
         if (auto && this.modeTime > 2) this.nextLevel();
@@ -173,7 +188,7 @@ export class PlayScene extends Scene {
       case "stuck":
         if (this.modeTime > 0.5 && tap) {
           if (this.stuckUndoButton.contains(p)) this.doUndo();
-          else if (this.retryButton.contains(p)) this.startLevel(this.levelIndex);
+          else if (this.retryButton.contains(p)) this.startLevel(this.levelIndex, this.isDaily);
           else if (this.menuButton.contains(p)) this.toTitle();
         }
         if (auto && this.modeTime > 1) this.doUndo();
@@ -258,20 +273,46 @@ export class PlayScene extends Scene {
     this.sfx("win", "win", 0.7);
     this.particles.burst(640, FIELD_TOP + FIELD_H / 2, winSplash(theme.materials.water!, [colors.accent, colors.positive, colors.onPrimary]));
     const stars = this.stars();
-    const saved = this.game.storage.get<Record<string, number>>("stars", {});
-    if ((saved[this.level.id] ?? 0) < stars) {
-      saved[this.level.id] = stars;
-      this.game.storage.set("stars", saved);
+    // The daily board is not saved with the level stars (a new id every day would grow the save).
+    if (!this.isDaily) {
+      const saved = this.game.storage.get<Record<string, number>>("stars", {});
+      if ((saved[this.level.id] ?? 0) < stars) {
+        saved[this.level.id] = stars;
+        this.game.storage.set("stars", saved);
+      }
+      if (this.levelIndex >= this.unlocked && this.levelIndex < this.levels.length - 1) {
+        this.unlocked = this.levelIndex + 1;
+        this.game.storage.set("unlocked", this.unlocked);
+      }
     }
-    if (this.levelIndex >= this.unlocked && this.levelIndex < this.levels.length - 1) {
-      this.unlocked = this.levelIndex + 1;
-      this.game.storage.set("unlocked", this.unlocked);
-    }
+    const kind = this.isDaily ? "daily" : this.levelIndex < this.levels.length ? "campaign" : "endless";
+    const rec = recordWin(this.meta, { kind, levelId: this.level.id, undos: this.state.undos });
+    this.shareText = this.isDaily ? dailyShare(this.meta, this.state.undos) : "";
+    const lines = [`${"★".repeat(stars)}${"☆".repeat(3 - stars)}   ${this.state.undos} undo${this.state.undos === 1 ? "" : "s"}`];
+    if (this.isDaily) lines.push(streakLine(this.meta, rec.streak));
+    // One line for the first chip or achievement won; the buttons below keep their room.
+    if (rec.lines[0]) lines.push(rec.lines[0]);
     this.mode = "won";
     this.modeTime = 0;
-    this.showOverlay("Every tile dry", `${"★".repeat(stars)}${"☆".repeat(3 - stars)}   ${this.state.undos} undo${this.state.undos === 1 ? "" : "s"}`);
+    this.showOverlay(this.isDaily ? "Daily board dry" : "Every tile dry", lines.filter((l) => l !== "").join("\n"));
     this.menuButton.place(810, 470);
-    this.showButtons([this.nextButton, this.menuButton]);
+    this.shareButton.place(470, 470);
+    this.shareButton.setText("Share");
+    this.showButtons(this.isDaily ? [this.shareButton, this.menuButton] : [this.nextButton, this.menuButton]);
+  }
+
+  /** Copy (or share) the daily result. Clipboard access can be blocked in a portal iframe: then the button says so. */
+  private async share(): Promise<void> {
+    try {
+      if (typeof navigator.share === "function" && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ text: this.shareText });
+      else {
+        await navigator.clipboard.writeText(this.shareText);
+        this.shareButton.setText("Copied!");
+      }
+    } catch {
+      this.shareButton.setText("Not copied");
+    }
+    setTimeout(() => this.shareButton.setText("Share"), 1800);
   }
 
   private onStuck(): void {
@@ -291,12 +332,18 @@ export class PlayScene extends Scene {
    * step per floor tile), so move count can't separate players; undos can.
    */
   private stars(): number {
-    return this.state.undos === 0 ? 3 : this.state.undos === 1 ? 2 : 1;
+    return starsForUndos(this.state.undos);
   }
 
-  private startLevel(index: number): void {
+  /** Today's daily board: the generator seeded by the date. Counts as an endless-sized level for the teach and save rules. */
+  private startDaily(): void {
+    this.startLevel(this.levels.length, true);
+  }
+
+  private startLevel(index: number, daily = false): void {
+    this.isDaily = daily;
     this.levelIndex = index;
-    this.level = index < this.levels.length ? this.levels[index]! : generateLevel(1000 + index);
+    this.level = daily ? generateLevel(dailyBoardSeed(this.meta)) : index < this.levels.length ? this.levels[index]! : generateLevel(1000 + index);
     this.state = newState(parseLevel([...this.level.rows]));
     this.mode = "playing";
     this.modeTime = 0;
@@ -319,8 +366,13 @@ export class PlayScene extends Scene {
     this.hud.visible = false;
     this.grid.clear();
     this.overlay.visible = true;
-    this.showOverlay("Wet Paint", "Walk every tile. Each tile you step on stays wet.\nYou can't step on wet paint. Undo costs you a star.");
-    this.showButtons([this.playButton]);
+    const returning = isReturning(this.meta, this.unlocked > 0);
+    const extra = titleLine(this.meta, this.unlocked > 0);
+    this.showOverlay("Wet Paint", `Walk every tile. Each tile you step on stays wet.\nYou can't step on wet paint. Undo costs you a star.${extra ? `\n${extra}` : ""}`);
+    // A first-time player sees Play alone; a returning player also gets the daily board beside it.
+    this.playButton.place(returning ? 470 : 640, 470);
+    this.dailyButton.place(810, 470);
+    this.showButtons(returning ? [this.playButton, this.dailyButton] : [this.playButton]);
   }
 
   private pause(): void {
@@ -355,7 +407,7 @@ export class PlayScene extends Scene {
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
     this.overlay.addChild(this.overlayDim, this.overlayPanel, this.title, this.body);
-    for (const b of [this.playButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) this.overlay.addChild(b.root);
+    for (const b of [this.playButton, this.dailyButton, this.shareButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) this.overlay.addChild(b.root);
     this.playButton.place(640, 470);
     this.nextButton.place(470, 470);
     // Stuck screen shows three buttons (Undo, Retry, Menu); Menu is moved to the right end there.
@@ -378,7 +430,7 @@ export class PlayScene extends Scene {
   }
 
   private showButtons(list: Button[]): void {
-    for (const b of [this.playButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) b.root.visible = list.includes(b);
+    for (const b of [this.playButton, this.dailyButton, this.shareButton, this.nextButton, this.retryButton, this.menuButton, this.stuckUndoButton]) b.root.visible = list.includes(b);
   }
 
   /** Layout: the board is centred in the field area. */
@@ -406,7 +458,7 @@ export class PlayScene extends Scene {
     const { size, x0, y0 } = this.layout();
     const open = new Set(openMoves(this.state));
     const cur = pos(this.state);
-    this.levelText.text = this.levelIndex < this.levels.length ? `Level ${this.levelIndex + 1}` : `Endless ${this.levelIndex - this.levels.length + 1}`;
+    this.levelText.text = this.isDaily ? "Daily board" : this.levelIndex < this.levels.length ? `Level ${this.levelIndex + 1}` : `Endless ${this.levelIndex - this.levels.length + 1}`;
     this.paintText.text = `${this.state.path.length} / ${b.floorCount} painted · ${this.state.undos} undo${this.state.undos === 1 ? "" : "s"}`;
 
     for (let i = 0; i < b.w * b.h; i++) {

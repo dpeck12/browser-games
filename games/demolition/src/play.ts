@@ -1,7 +1,9 @@
-import { Button, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicBed, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
+import { dailyLevel } from "./daily";
 import { LEVELS } from "./levels";
+import { createMeta, dailyButtonLabel, dailyShare, isReturning, recordClear, streakLine } from "./meta";
 import { PPM, SiteView } from "./render";
 import { LandingTracker, type Landing, SFX, blastTrauma, blastVoice, starPitch, thudVolume } from "./sfx";
 import { Demolition, GROUND_Y, type Result } from "./sim/world";
@@ -48,6 +50,14 @@ export class PlayScene extends Scene {
   private sdkReady = false;
   private result: Result | null = null;
   private progress: Progress;
+  private meta: Meta;
+  /** True while today's daily job is loaded (a generated tower, not a campaign level). */
+  private isDaily = false;
+  /** Lines from the meta layer for the results panel, and the text the Copy result button copies. */
+  private metaLines: string[] = [];
+  private shareText = "";
+  /** Planning screen, returning players only: today's daily job. */
+  private readonly dailyButton = new Button(theme, "Daily job", "secondary", 220);
   private resumeTo: Mode = "plan";
   private stepAcc = 0;
   private fuseTicks = 0;
@@ -95,6 +105,7 @@ export class PlayScene extends Scene {
     this.breaks = new RunBreaks(portal);
     this.teach = new TeachOverlay(game.storage, TEACH_ID, { color: theme.colors.text, textColor: theme.colors.text, panelColor: theme.colors.surface, fontFamily: displayFamily(theme) });
     this.progress = game.storage.get<Progress>("progress-v1", { unlocked: 0, stars: {} });
+    this.meta = createMeta(game.storage);
     this.levelIndex = clampLevel(startLevel ?? this.progress.unlocked);
     // Anyone who has already cleared a level knows the controls.
     if (!shouldTeach(0, this.progress)) this.teach.markTaught();
@@ -103,7 +114,8 @@ export class PlayScene extends Scene {
     this.goal.position.set(24, 58);
     this.hint.anchor.set(0.5);
     this.detonateText.anchor.set(0.5);
-    this.hud.addChild(this.ui, this.title, this.goal, this.hint, this.detonateText, this.teach.root);
+    this.hud.addChild(this.ui, this.title, this.goal, this.hint, this.detonateText, this.dailyButton.root, this.teach.root);
+    this.dailyButton.root.visible = false;
     this.shaken.addChild(this.view.root, this.particles.root);
     // Mute is the last child, so it is visible and tappable on every screen.
     this.root.addChild(this.shaken, this.hud, this.panel, this.mute.root);
@@ -119,6 +131,9 @@ export class PlayScene extends Scene {
   }
 
   markReady(): void {
+    // Saves may come from the portal's own backend, set just before this call.
+    this.meta = createMeta(this.game.storage);
+    this.dailyButton.setText(dailyButtonLabel(this.meta));
     this.sdkReady = true;
   }
 
@@ -134,6 +149,7 @@ export class PlayScene extends Scene {
     this.muteRect = { x: w - 200, y: 8, w: 88, h: 88 };
     this.mute.place(this.muteRect.x, this.muteRect.y);
     this.mute.place(w - 200, 8);
+    this.dailyButton.place(w - 330, 52);
     this.teach.place(w, h);
     this.restartTeach();
     if (this.mode === "results") this.showResults();
@@ -145,6 +161,7 @@ export class PlayScene extends Scene {
     if (this.mode === "plan" || this.mode === "fuse" || this.mode === "blast") out.push({ ...this.pauseRect, label: "pause" });
     if (this.mode === "plan") {
       out.push({ ...this.trayRect, label: "charge tray" }, { ...this.detonateRect, label: "Detonate" });
+      if (this.dailyButton.root.visible) out.push({ ...this.dailyButton.bounds, label: "daily job" });
     }
     if (this.mode === "results") for (const b of this.buttons) out.push({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.label });
     return out;
@@ -234,6 +251,12 @@ export class PlayScene extends Scene {
     const left = this.site.level.charges - this.charges.length;
 
     if (pressed) {
+      if (this.dailyButton.root.visible && this.dailyButton.contains(p)) {
+        // Leaving a half-planned level for the daily job: the portal is told gameplay stopped.
+        if (this.started) this.portal.gameplayStop();
+        this.loadLevel(this.levelIndex, true);
+        return;
+      }
       if (hit(this.detonateRect, p) && this.charges.length > 0) {
         this.begin();
         if (this.teach.progress.step?.kind === "tap") this.teach.complete();
@@ -279,9 +302,14 @@ export class PlayScene extends Scene {
 
   // --- flow -----------------------------------------------------------------------------
 
-  private loadLevel(i: number): void {
+  /** Load a campaign level, or today's daily job (the campaign position `i` is kept for the way back). */
+  private loadLevel(i: number, daily = false): void {
     this.levelIndex = clampLevel(i);
-    const lv = LEVELS[this.levelIndex]!;
+    this.isDaily = daily;
+    this.metaLines = [];
+    this.shareText = "";
+    this.dailyButton.setText(dailyButtonLabel(this.meta));
+    const lv = daily ? dailyLevel(this.meta.today()) : LEVELS[this.levelIndex]!;
     this.site = new Demolition(lv);
     // Let the structure settle onto its welds before the player sees it.
     for (let k = 0; k < 20; k++) this.site.step();
@@ -293,9 +321,10 @@ export class PlayScene extends Scene {
     this.landing.reset();
     this.panel.removeChildren();
     this.buttons = [];
-    this.title.text = themeCase(theme, `${this.levelIndex + 1}/${LEVELS.length} · ${lv.name}`);
+    this.title.text = themeCase(theme, daily ? `Daily job · ${this.meta.today()}` : `${this.levelIndex + 1}/${LEVELS.length} · ${lv.name}`);
     this.goal.text = `Drop ${Math.round(lv.goal * 100)}% of the blocks on the target · don't hit the cottage`;
     this.setMode("plan");
+    if (daily) return;
     if (this.teach.active) {
       // Only level 1 is ever demonstrated: anywhere else the demo is over.
       if (this.levelIndex !== 0) this.teach.markTaught();
@@ -321,9 +350,15 @@ export class PlayScene extends Scene {
     this.result = this.site.result(this.charges.length);
     const id = this.site.level.id;
     if (this.result.cleared) {
-      this.progress.stars[id] = Math.max(this.progress.stars[id] ?? 0, this.result.stars);
-      this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(this.levelIndex + 1, LEVELS.length - 1));
-      this.game.storage.set("progress-v1", this.progress);
+      // The daily job is not part of the campaign save (a new id every day would grow it).
+      if (!this.isDaily) {
+        this.progress.stars[id] = Math.max(this.progress.stars[id] ?? 0, this.result.stars);
+        this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(this.levelIndex + 1, LEVELS.length - 1));
+        this.game.storage.set("progress-v1", this.progress);
+      }
+      const rec = recordClear(this.meta, { kind: this.isDaily ? "daily" : "campaign", levelId: id, levelIndex: this.levelIndex, result: this.result });
+      this.metaLines = [...(this.isDaily ? [streakLine(this.meta, rec.streak)] : []), ...rec.lines].filter((l) => l !== "");
+      this.shareText = this.isDaily ? dailyShare(this.meta, this.result, this.site.level.charges) : "";
     }
     this.breaks.runEnded();
     this.audio.play(this.result.cleared ? SFX.cleared : SFX.failed);
@@ -384,11 +419,24 @@ export class PlayScene extends Scene {
       `${r.onTarget} of ${r.total} blocks on target (needed ${Math.ceil(this.site.level.goal * r.total)})`,
       r.cottageSafe ? "Cottage untouched ★" : "Cottage got a dent",
       r.chargesUsed < this.site.level.charges ? "Charges to spare ★" : `Used all ${r.chargesUsed} charges`,
+      // At most two meta lines (streak, then the first hat or achievement), so the buttons keep their room.
+      ...this.metaLines.slice(0, 2),
     ];
     this.openPanel(r.cleared ? `${"★".repeat(r.stars)}${"☆".repeat(3 - r.stars)}` : "Still standing!", lines.join("\n"), undefined, 560);
     const last = this.levelIndex === LEVELS.length - 1;
     const cy = 470;
-    if (r.cleared) {
+    if (this.isDaily) {
+      // Daily job: Retry, Copy result (once cleared), and the way back to the campaign.
+      const back = (): void => void this.leaveResults(clampLevel(this.progress.unlocked));
+      if (r.cleared) {
+        this.addButton(w / 2 - 250, cy, 230, "Retry", "secondary", () => void this.leaveResults(this.levelIndex, true));
+        const copy = this.addButton(w / 2, cy, 230, "Copy result", "secondary", () => void this.share(copy));
+        this.addButton(w / 2 + 250, cy, 230, "Campaign", "primary", back);
+      } else {
+        this.addButton(w / 2 - 170, cy, 300, "Retry", "primary", () => void this.leaveResults(this.levelIndex, true));
+        this.addButton(w / 2 + 170, cy, 300, "Campaign", "secondary", back);
+      }
+    } else if (r.cleared) {
       this.addButton(w / 2 - 170, cy, 300, "Retry", "secondary", () => void this.leaveResults(this.levelIndex));
       this.addButton(w / 2 + 170, cy, 300, last ? "Play again" : "Next", "primary", () => void this.leaveResults(last ? 0 : this.levelIndex + 1));
     } else {
@@ -396,13 +444,27 @@ export class PlayScene extends Scene {
     }
   }
 
-  private async leaveResults(next: number): Promise<void> {
+  private async leaveResults(next: number, daily = false): Promise<void> {
     this.setMode("busy");
     this.panel.removeChildren();
     this.buttons = [];
     // Natural break between attempts, at most before every second one and never before the first.
     await this.breaks.beforeNextRun();
-    this.loadLevel(next);
+    this.loadLevel(next, daily);
+  }
+
+  /** Copy (or share) the daily result. Clipboard access can be blocked in a portal iframe: then the button says so. */
+  private async share(button: Button): Promise<void> {
+    try {
+      if (typeof navigator.share === "function" && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ text: this.shareText });
+      else {
+        await navigator.clipboard.writeText(this.shareText);
+        button.setText("Copied!");
+      }
+    } catch {
+      button.setText("Not copied");
+    }
+    setTimeout(() => button.setText("Copy result"), 1800);
   }
 
   private pause(): void {
@@ -451,6 +513,8 @@ export class PlayScene extends Scene {
     g.roundRect(b.x, b.y, b.w, b.h, sh.radius).fill(theme.colors.surface).stroke({ color: theme.colors.ink, width: sh.outline });
     g.roundRect(b.x + 28, b.y + 22, 12, 44, 4).roundRect(b.x + 48, b.y + 22, 12, 44, 4).fill(theme.colors.ink);
     const planning = this.mode === "plan";
+    // The daily job is offered to returning players only; a first-time player sees the game exactly as before.
+    this.dailyButton.root.visible = planning && this.sdkReady && !this.isDaily && isReturning(this.meta, this.progress.unlocked > 0) && !this.teach.root.visible;
     this.detonateText.visible = planning;
     this.hint.visible = planning && this.charges.length === 0 && !this.dragging && !this.teach.root.visible;
     this.hint.text = this.sdkReady ? "Drag a charge onto the tower" : "Loading…";
@@ -497,12 +561,13 @@ export class PlayScene extends Scene {
     }
   }
 
-  private addButton(cx: number, y: number, w: number, label: string, kind: "primary" | "secondary", onTap: () => void): void {
+  private addButton(cx: number, y: number, w: number, label: string, kind: "primary" | "secondary", onTap: () => void): Button {
     const btn = new Button(theme, label, kind, w);
     const h = theme.shape.buttonHeight;
     btn.place(cx, y + h / 2);
     this.panel.addChild(btn.root);
     this.buttons.push({ x: cx - w / 2, y, w, h, onTap, label });
+    return btn;
   }
 }
 

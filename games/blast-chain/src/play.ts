@@ -1,7 +1,8 @@
-import { Button, MusicPlayer, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, gameAudioHost, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, displayFamily, displayStyle, drawPanel, gameAudioHost, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
-import { dailyPuzzle, dayKey, emptyDaily, liveStreak, puzzleNumber, recordDaily, shareText, type DailySave } from "./daily";
+import { dailyPuzzle, dayKey, emptyDaily, puzzleNumber, recordDaily, type DailySave } from "./daily";
+import { clearShare, createMeta, recordClear, streakLine } from "./meta";
 import { COLS, ROWS, cleared, generatePuzzle, newBoard, seeds, solve, spark, stars, type BoardState, type Puzzle } from "./sim/chain";
 import { SFX } from "./sfx";
 import { teachCell } from "./teach-step";
@@ -37,6 +38,7 @@ export class PlayScene extends Scene {
   private time = 0;
   private modeTime = 0;
   private daily: DailySave;
+  private meta: Meta;
   private today = dayKey(new Date());
   private puzzle: Puzzle;
   private isDaily = true;
@@ -50,6 +52,8 @@ export class PlayScene extends Scene {
   private armed = false;
   private flash = new Map<number, number>();
   private rings: Array<{ x: number; y: number; r: number; at: number }> = [];
+  /** Text the Share button copies, set when a daily is cleared. */
+  private shareText = "";
   private noticeText = "";
   private noticeUntil = 0;
   private tapConsumed = false;
@@ -101,6 +105,7 @@ export class PlayScene extends Scene {
     this.music = new MusicPlayer(gameAudioHost(audio));
     this.breaks = new RunBreaks(portal);
     this.daily = this.loadDaily();
+    this.meta = createMeta(game.storage);
     this.puzzle = dailyPuzzle(this.today);
     this.board = newBoard(this.puzzle);
     this.shown = new Set(this.puzzle.bombs.map((_, i) => i));
@@ -119,6 +124,7 @@ export class PlayScene extends Scene {
   /** Call once the portal SDK is ready; saves may now come from the portal's own backend. */
   markReady(): void {
     this.daily = this.loadDaily();
+    this.meta = createMeta(this.game.storage);
     this.sdkReady = true;
     this.dailyButton.setText("Today's puzzle");
     this.refreshTitle();
@@ -238,7 +244,7 @@ export class PlayScene extends Scene {
 
   private loadDaily(): DailySave {
     const saved = this.game.storage.get<DailySave>("daily", emptyDaily());
-    return { done: saved.done ?? {}, streak: saved.streak ?? 0, last: saved.last ?? "" };
+    return { done: saved.done ?? {} };
   }
 
   private pause(): void {
@@ -297,7 +303,7 @@ export class PlayScene extends Scene {
   private refreshTitle(): void {
     if (this.mode !== "title") return;
     const best = this.daily.done[this.today];
-    const streak = liveStreak(this.daily, this.today);
+    const streak = streakLine(this.meta);
     this.title.text = "Blast Chain";
     const lines = [
       "Tap a square to drop a spark. It sets off the bombs touching it,",
@@ -305,7 +311,7 @@ export class PlayScene extends Scene {
       "Clear the board with the fewest sparks.",
       "",
       best !== undefined ? `Today's puzzle #${puzzleNumber(this.today)}: solved in ${best}.` : `Puzzle #${puzzleNumber(this.today)} is waiting.`,
-      streak > 0 ? `${streak}-day streak` : "",
+      streak,
     ];
     this.body.text = lines.join("\n");
     this.dailyButton.setText(!this.sdkReady ? "Loading…" : best !== undefined ? "Play again" : "Today's puzzle");
@@ -413,7 +419,8 @@ export class PlayScene extends Scene {
       this.game.storage.set("daily", this.daily);
     }
     const n = stars(sparks, par);
-    const streak = liveStreak(this.daily, this.today);
+    const rec = recordClear(this.meta, { daily: this.isDaily, sparks, par, day: this.today });
+    this.shareText = this.isDaily ? clearShare(this.meta, this.today, sparks, par) : "";
     this.mode = "result";
     this.modeTime = 0;
     this.title.text = n === 3 ? "Perfect!" : "Cleared!";
@@ -421,7 +428,9 @@ export class PlayScene extends Scene {
       `${"★".repeat(n)}${"☆".repeat(3 - n)}`,
       `${sparks} ${sparks === 1 ? "spark" : "sparks"}  ·  par ${par}`,
       n < 3 ? "There is a way with fewer. Try again?" : improved && this.isDaily ? "Nobody can do better than that." : "",
-      this.isDaily && streak > 0 ? `${streak}-day streak` : "",
+      this.isDaily ? streakLine(this.meta, rec.streak) : "",
+      // One line for the first badge or achievement won; the buttons below keep their room.
+      rec.lines[0] ?? "",
     ].join("\n");
     this.overlay.visible = true;
     this.hud.visible = false;
@@ -437,7 +446,7 @@ export class PlayScene extends Scene {
   }
 
   private async share(): Promise<void> {
-    const text = shareText(this.today, this.board.sparks, this.puzzle.par, liveStreak(this.daily, this.today));
+    const text = this.shareText;
     try {
       if (typeof navigator.share === "function" && /Mobi|Android/i.test(navigator.userAgent)) {
         await navigator.share({ text });

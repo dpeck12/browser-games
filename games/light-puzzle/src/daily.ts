@@ -27,8 +27,9 @@ export function dailyLevel(key: string): Level {
 const KEEP_DAYS = 30;
 
 /**
- * Records a daily solve. The streak counts consecutive calendar days; solving a day
- * you already solved only improves the best moves. Returns true if this beat the day's best.
+ * Records a daily solve: the fewest moves per date. Solving a day you already solved
+ * only improves the best moves. Returns true if this beat the day's best. The streak
+ * lives in the shared Meta (meta.ts), with grace days.
  */
 export function recordDaily(p: Progress, key: string, moves: number): boolean {
   const prev = p.dailyDone[key];
@@ -40,15 +41,7 @@ export function recordDaily(p: Progress, key: string, moves: number): boolean {
     return false;
   }
   p.dailyDone[key] = moves;
-  p.dailyStreak = p.dailyLast !== "" && dayNumber(key) - dayNumber(p.dailyLast) === 1 ? p.dailyStreak + 1 : 1;
-  if (key > p.dailyLast) p.dailyLast = key;
   const keys = Object.keys(p.dailyDone).sort();
   for (const k of keys.slice(0, Math.max(0, keys.length - KEEP_DAYS))) delete p.dailyDone[k];
   return true;
-}
-
-/** Streak to show today: still alive if the last solve was today or yesterday, otherwise 0. */
-export function liveStreak(p: Progress, today: string): number {
-  if (p.dailyLast === "") return 0;
-  return dayNumber(today) - dayNumber(p.dailyLast) <= 1 ? p.dailyStreak : 0;
 }

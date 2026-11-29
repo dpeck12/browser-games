@@ -1,5 +1,5 @@
 import { hashSeed } from "@bg/core";
-import { generatePuzzle, stars, weekdayOfDayNumber, type Puzzle } from "./sim/chain";
+import { generatePuzzle, weekdayOfDayNumber, type Puzzle } from "./sim/chain";
 
 /** Local calendar date as YYYY-MM-DD. */
 export function dayKey(d: Date): string {
@@ -26,17 +26,15 @@ export function dailyPuzzle(key: string): Puzzle {
 }
 
 export interface DailySave {
-  /** Best (fewest) sparks per solved day, newest 30 days only. */
+  /** Best (fewest) sparks per solved day, newest 30 days only. The streak lives in the shared Meta (meta.ts). */
   done: Record<string, number>;
-  streak: number;
-  last: string;
 }
 
-export const emptyDaily = (): DailySave => ({ done: {}, streak: 0, last: "" });
+export const emptyDaily = (): DailySave => ({ done: {} });
 
 const KEEP_DAYS = 30;
 
-/** Records a solve. The streak counts consecutive calendar days; re-solving a day only improves its best. */
+/** Records a solve. Re-solving a day only improves its best. */
 export function recordDaily(s: DailySave, key: string, taps: number): boolean {
   const prev = s.done[key];
   if (prev !== undefined) {
@@ -47,22 +45,7 @@ export function recordDaily(s: DailySave, key: string, taps: number): boolean {
     return false;
   }
   s.done[key] = taps;
-  s.streak = s.last !== "" && dayNumber(key) - dayNumber(s.last) === 1 ? s.streak + 1 : 1;
-  if (key > s.last) s.last = key;
   const keys = Object.keys(s.done).sort();
   for (const k of keys.slice(0, Math.max(0, keys.length - KEEP_DAYS))) delete s.done[k];
   return true;
-}
-
-/** Streak to show today: alive if the last solve was today or yesterday, otherwise 0. */
-export function liveStreak(s: DailySave, today: string): number {
-  if (s.last === "") return 0;
-  return dayNumber(today) - dayNumber(s.last) <= 1 ? s.streak : 0;
-}
-
-/** The text a player pastes into a chat. No spoilers: it shows taps against par, not where the bombs were. */
-export function shareText(key: string, sparks: number, par: number, streak: number): string {
-  const n = stars(sparks, par);
-  const boom = "💥".repeat(Math.min(sparks, 8));
-  return `Blast Chain #${puzzleNumber(key)}\n${"⭐".repeat(n)}${"☆".repeat(3 - n)} ${sparks} ${sparks === 1 ? "spark" : "sparks"} (par ${par})\n${boom}${streak > 1 ? `\n🔥 ${streak}-day streak` : ""}`;
 }

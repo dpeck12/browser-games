@@ -2,7 +2,7 @@
 
 - **Folder:** `games/block-spin`
 - **Doc type:** as-built (written from the code on 2026-11-27)
-- **Last checked against the code:** 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-11-29, meta layer added for #251 (daily board, streak with grace days, shape book, achievements and share text on the shared `Meta`, `src/meta.ts`). The rest of the doc was last checked on 2026-11-27, commit e9c712f
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/block-spin.md](../games/block-spin.md)
 
@@ -75,19 +75,21 @@ What stops one strategy working for ever: nothing designed. The pieces are rando
 
 ### 2.1 Pacing and unlocks
 
-Nothing unlocks. The first piece and the 500th piece use the same rules.
+No rule unlocks: the first piece and the 500th piece use the same rules. The meta layer (#251, `src/meta.ts` on the shared `Meta` in `packages/core/src/meta.ts`) adds goals around the run and changes nothing in the first minute: a first-time player taps Play and is placing pieces at once, with the same title as before. After the first run (`isReturning`), the title shows a Daily board button beside Play and one extra line ("3-day streak · Daily board open").
 
 | Time | What is available | What unlocked it |
 |---|---|---|
 | Minute 1 | The full game: 23 shapes, rows-only clears, the turn, a best-score line | Nothing |
-| Minute 5 | The same; a first-time player has probably seen the first turn within the first 3 placements (a turn happens after every third piece) | Nothing |
-| Minute 15 | The same; whether a person is still alive at minute 15 is not known yet | Nothing |
+| Minute 5 | The same; a first-time player has probably seen the first turn within the first 3 placements (a turn happens after every third piece). Shapes begin to enter the shape book as they take part in a cleared row | Nothing |
+| Minute 15 | The same; whether a person is still alive at minute 15 is not known yet. After the first run ends: the Daily board button, the streak line and the meta lines on the result (daily best, shapes added to the book, one achievement) | Finishing a run |
+| Day 2 to 7 | The streak grows by finishing a run on consecutive days; "Ten runs", "Score 500", "Twelve shapes in the book" and similar achievements arrive | The date; play |
+| Day 7 | One grace day is earned at every 7th streak day, at most 2 held: a single missed day keeps the streak and the result says "(grace day used)" | A 7-day streak |
 
 ### 2.2 Playtime and replay
 
 - **First session:** not known yet. A run lasts from about 8 pieces (random play) to well over 40 (careful play).
 - **Runs per session, hours to see everything:** not known yet. There is nothing to "see": all shapes appear in the first runs.
-- **Replay drivers:** a best score saved on the device and a "New best!" line. No daily seed, no modes, no unlocks, no share text (the status log suggests reusing Blast Chain's `daily.ts`).
+- **Replay drivers:** a best score saved on the device and a "New best!" line; a daily board (the piece stream is seeded by the date through `Meta.daily().seed`, so every player starts with the same tray and draws the same stream; it only diverges when a tray would have no placeable piece and `drawTray` redraws), a streak with grace days, a shape book (23 entries: a shape enters when it is part of a cleared row), ten achievements (10 runs, 500 pieces, score 500 and 2000, 10 turns in one run, 10 clears made by the turn, 12 and all 23 shapes, 7 and 30 dailies) and a spoiler-free share text. No unlocks and no modes. Counters cannot be farmed: a daily counts once per date for "dailies"; the shape book and the counters reward play, not retries of the same run. A daily can be played again for a better score (best per date is kept).
 
 ### 2.3 Reward cadence
 
@@ -98,6 +100,7 @@ Nothing unlocks. The first piece and the 500th piece use the same rules.
 | Turn whoosh, rotation, shake 0.35 | Third piece of the tray | Every third piece |
 | "Turn clear!" notice for 1.5 s | The turn makes a row full | Not timed |
 | "New best!" and win sound | Game over with a score above the best | Per run |
+| Daily best, streak line, shape-book line, achievement line | Game over | Per run; at most two meta lines are shown on the result (daily best or shapes, then streak or achievement) |
 
 Short-term hits are each drop and each clear; the long-term goal is the best score, shown on the HUD and the title.
 
@@ -206,7 +209,7 @@ Audio sources and licences: effects are synthesised in `src/sfx.ts` (nothing to 
 
 - A turn that completes a row ("Turn clear!") with the board mid-rotation and particles; a multi-row clear.
 - Assets that exist: `release/itch-covers/block-spin-cover-16x9-1280x720.png`, `-1x1-1080x1080.png`, `-2x3-1080x1620.png`, `-630x500.png`; preview videos `release/preview-videos/webm/block-spin-16x9-1280x720.webm`, `-1x1-1080x1080.webm`, `-2x3-1080x1620.webm`; zips `release/block-spin-itch-2026-11-26.zip` and `-polish.zip`. What the images and videos show was not checked for this doc.
-- There is no share button, no share text and no daily seed, so a score cannot be compared except by a screenshot.
+- A daily run has a share text, built by `dailyShare` in `src/meta.ts` through `Meta.share`: `Block Spin daily 2026-12-03`, `Score: 321`, `40 pieces · 1 turn`, plus `Streak: N days` above 1. It never shows the moves. The Copy result button is the third button on a daily result (Play again, Menu, Copy result); on a phone it opens the Web Share sheet, elsewhere it copies and reads "Copied!" for 1.8 s, and if both fail it reads "Not copied". A normal run has no share button.
 
 ## 5. Technical feasibility and scope
 
@@ -235,7 +238,8 @@ PixiJS `Graphics` and `Text`, no physics. The sim (`src/sim/board.ts`) is pure: 
 | Synthesised sounds, generated music, mute button | In | No licensing; unlistened |
 | Run ad cadence (every second run, 90 s gap) | In | Same rule as Blast Chain |
 | Hand-play, real phone test, listening, hook check, title check | Not done | Needs a person |
-| Daily seed and share text | Not built | Status log suggests reusing Blast Chain's code if the rule lands |
+| Daily board, streak with grace days, shape book, achievements, share text (`src/meta.ts`, 10 tests) | In (#251) | A reason to come back and a way to compare scores; no first-minute change |
+| Daily reward currency, cosmetics for the shape book | Not built | Nothing to spend or unlock yet |
 | Pause, piece rotation or hold, keyboard play, rate test | Not built | No evidence they are needed (turn-based, no timer) |
 | Saving a run in progress | Not built | See 6.2 |
 
@@ -245,7 +249,7 @@ PixiJS `Graphics` and `Text`, no physics. The sim (`src/sim/board.ts`) is pure: 
 |---|---|
 | Pause on blur or ad | No pause. The game is turn-based with no timer; an ad sets `game.paused` and mutes audio via `createPortal` in `src/main.ts`; core audio also mutes while the tab is hidden. `gameplayStop` is called on the title, at game over and on Menu, not on blur, so the portal still thinks a run is going while the tab is hidden |
 | Ad calls | `commercialBreak` through `RunBreaks` on "Play again" (see 2.4); `gameplayStart` when a run begins, `gameplayStop` at game over and title. No `playBreak`, no rewarded ad |
-| Saved data (keys, contents) | `game.storage` namespace `block-spin`: `best` (highest score), `seenHint` (true after 3 pieces have been placed once), `taught:first-place` (ghost-hand flag); the mute setting is saved by `GameAudio` (key not checked). A run in progress is not saved |
+| Saved data (keys, contents) | `game.storage` namespace `block-spin`: `best` (highest score), `seenHint` (true after 3 pieces have been placed once), `taught:first-place` (ghost-hand flag), `meta` (the shared versioned `Meta` record: streak, grace days, daily best, shape book, counters, achievements, a 30-entry history); the mute setting is saved by `GameAudio` (key not checked). A run in progress is not saved |
 | Storage blocked | `SafeStorage` keeps best and flags in memory for the session; they are lost on reload with no message, and the ghost hand shows again |
 | Age rating | Not known yet. Content: coloured blocks, no violence, no chat, no purchases. Test: fill in each portal's questionnaire at upload |
 
@@ -274,6 +278,7 @@ PixiJS `Graphics` and `Text`, no physics. The sim (`src/sim/board.ts`) is pure: 
 | Tab hidden or ad playing | Hidden: nothing pauses, audio mutes, animations only advance with frames; there is no timer so nothing is lost. Ad: game paused and muted |
 | Ad fails to load | The next run starts at once |
 | Storage blocked or save corrupt | Blocked: memory only; best and flags are lost on reload. Corrupt: `SafeStorage.get` returns the fallback (best 0, `seenHint` false) if the stored value has the wrong type |
+| Clock moved | `Meta` ignores a clock earlier than the last played day (no streak change, no second daily count); a jump forward past the grace days resets the streak and the result says "(was N)". The daily seed follows the device date |
 | Resize or rotate | `resize()` re-lays out and restarts the ghost hand if active. Upright phone shows the rotate notice. Resize during a drag: not tested |
 | Double tap or key mash | A press on a used or empty slot starts no drag; input is ignored while an animation is playing; the result buttons ignore taps for 0.6 s; mute and Skip taps never start a drag. A release off the board or on a cell where the piece does not fit does nothing, silently |
 | Soft-lock possible? | None found. A tray always has a piece that fits unless no shape fits at all, in which case the run ends. The ghost hand needs a fitting cell and shows nothing if there is none |
@@ -304,7 +309,9 @@ Differences from the status log: the log says covers were missing at the 25 Nov 
 | An invalid drop does nothing at all, with no sound or message, so a player may think the drop failed | Cold playtest: count releases on illegal cells; add a short "no" sound and ghost tint |
 | The "After the turn" mini board has 14 px cells and may be unreadable on a phone | Real phone at arm's length; compare with a 24 px version |
 | Pieces cannot be rotated, so the random tray can deal an unplaceable piece even with free cells | Count games ended with 20 or more empty cells in a bot run |
-| No daily board or share text, so a score cannot be compared or posted | Decide after cold playtests whether to reuse `daily.ts` from Blast Chain |
+| The daily board shares only the piece stream, not the whole game: the tray is redrawn when no piece fits, and a player's own moves change the board, so scores compare as "the same start", not "the same puzzle" | Compare daily scores of 20 testers against their random-seed scores; see whether the spread narrows |
+| The shape book fills as a side effect of play and unlocks nothing; players may ignore it | Cold playtest, second session: ask about the book |
+| Three result buttons on a daily (Play again, Menu, Copy result) and up to five lines of text sit close to the panel edge | Layout test at 852 x 393 and 1280 x 720 (`e2e` layout spec) |
 | No pause and no `gameplayStop` on blur | Check the portal rule for gameplay events on a hidden tab |
 | Load time, frame time and memory are unmeasured | Add the game to `e2e/perf.spec.ts`; frame recording on a phone during a turn with clears |
 | No reduced-motion option, no keyboard play, no tap-to-place alternative | Add them, or accept and document |
@@ -325,8 +332,8 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 1.4 | 2 | 1.4 table with cell, lift, locks, shake, particle pool and the silent invalid drop; latency unmeasured |
 | 1.5 | 1 | Shape weights and bot bands given, but there is no difficulty curve and the doc says nothing is designed |
 | 2.1 | 2 | States that nothing unlocks and fills the three time rows; honest about the absence |
-| 2.2 | 1 | Replay driver is best score only; first session and runs per session are not known |
-| 2.3 | 2 | 2.3 table with trigger and interval, including the every-third-piece turn |
+| 2.2 | 1 | Replay drivers now listed (daily, streak, shape book, achievements, share) with the anti-farming rule; first session and runs per session are not known (re-scored for #251: still 1) |
+| 2.3 | 2 | 2.3 table with trigger and interval, including the every-third-piece turn and the meta lines |
 | 2.4 | 2 | 2.4 gives the exact run rule, the return to the title after an ad, and failed-ad behaviour |
 | 3.1 | 1 | Load time is not measured (estimate only); the teaching devices and the first reward are exact |
 | 3.2 | 2 | Two wireframes from the layout code, priority list, text and tap sizes |
@@ -334,7 +341,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.4 | 2 | 3.4 table; thumb legibility and real phone not tested and said so |
 | 4.1 | 2 | Brief values, colours, and why the rotating container and mini board serve the mechanic |
 | 4.2 | 2 | 4.2 table with sound parameters and shake values; unlistened audio stated |
-| 4.3 | 1 | Moments and asset paths listed, no share mechanism, contents of assets not checked |
+| 4.3 | 1 | Moments, asset paths and the exact daily share text and fallbacks listed; contents of assets still not checked (re-scored for #251: still 1) |
 | 5.1 | 2 | Pure sim, snapshots for animation, seed use, why determinism matters here |
 | 5.2 | 1 | Bundle measured by hand; load, frame and memory not measured and no frame target |
 | 5.3 | 2 | 5.3 table with status and a reason per row |
@@ -342,6 +349,6 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.1 | 2 | 6.1 defines board, piece, tray, row, turn, combo and the units |
 | 6.2 | 2 | 6.2 table with actual behaviour per row including the Menu-loses-best case |
 | 6.3 | 1 | Only shared lines; `?playtest=1` is not wired so most measures are manual |
-| 6.4 | 2 | Status, date, differences from the log and eleven risks each with a test |
+| 6.4 | 2 | Status, date, differences from the log and thirteen risks each with a test |
 
 **Total:** 44 of 54 (81%). **Result:** pass. **Gaps to close:** 0.2, 0.3, 1.2, 1.3, 1.5, 2.2, 3.1, 4.3, 5.2 and 6.3 need a hook check, a turn-aware bot, real players, load and frame measurements and `attachPlaytest` wired in `src/main.ts`. In the game itself: prove (or change) that the turn matters to good play; save `best` when leaving mid-run or confirm Menu; give an invalid drop a cue; add a daily seed and share text if the rule holds up; add a reduced-motion setting and a tap-to-place alternative.

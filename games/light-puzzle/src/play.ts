@@ -1,7 +1,8 @@
-import { Button, EndPanel, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, itchLinks, openLink, type Game, type GameAudio } from "@bg/core";
+import { Button, EndPanel, MusicBed, MuteButton, Particles, Scene, Shake, bodyStyle, darken, displayStyle, drawPanel, itchLinks, openLink, type Game, type GameAudio, type Meta } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
-import { dailyLevel, dayKey, liveStreak, recordDaily } from "./daily";
+import { dailyLevel, dayKey, recordDaily } from "./daily";
+import { createMeta, dailyLine, dailyShare, dailyStreakLine, recordSolveMeta } from "./meta";
 import { endGoal } from "./goal";
 import { LEVELS } from "./levels";
 import { hasSeenHint, loadProgress, markHintSeen, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
@@ -129,6 +130,10 @@ export class PlayScene extends Scene {
   private readonly overlayPrompt = new Text({ text: "", style: displayStyle(theme, scale.button, { fill: colors.accent }) });
   private readonly primaryButton = new Button(theme, "Next", "primary", 260, 88);
   private readonly secondaryButton = new Button(theme, "Levels", "secondary", 220, 88);
+  private readonly shareButton = new Button(theme, "Share", "secondary", 220, 88);
+  /** Text the Share button copies, set when a daily is solved. */
+  private shareText = "";
+  private meta: Meta;
 
   private readonly onVisibility = () => {
     if (document.hidden && this.mode === "playing") this.pause();
@@ -150,6 +155,7 @@ export class PlayScene extends Scene {
     this.music = MusicBed.forAudio(audio, "beamBlend");
     this.end = new EndPanel(theme);
     this.progress = loadProgress(game.storage);
+    this.meta = createMeta(game.storage);
     this.build();
   }
 
@@ -166,6 +172,7 @@ export class PlayScene extends Scene {
   markReady(): void {
     // Saves may come from the portal's own backend, set just before this call.
     this.progress = loadProgress(this.game.storage);
+    this.meta = createMeta(this.game.storage);
     this.sdkReady = true;
     this.playButton.setEnabled(true);
     this.playButton.setText("Play");
@@ -236,6 +243,7 @@ export class PlayScene extends Scene {
         if (!tap) break;
         const link = this.end.linkAt(p);
         if (link) openLink(link);
+        else if (this.shareButton.root.visible && this.shareButton.contains(p)) void this.share();
         else if (this.primaryButton.contains(p)) void this.afterComplete(true);
         else if (this.secondaryButton.contains(p)) void this.afterComplete(false);
         break;
@@ -486,6 +494,7 @@ export class PlayScene extends Scene {
     const prevBest = this.daily ? this.progress.dailyDone[this.daily] : this.progress.best[this.level.id];
     if (this.daily) recordDaily(this.progress, this.daily, moves);
     else recordSolve(this.progress, this.level.id, moves, this.levelIndex, LEVELS.length);
+    const rec = recordSolveMeta(this.meta, this.progress, LEVELS, { daily: this.daily !== null, moves, par: this.level.par, prevBest });
     if (!this.daily) recordTime(this.progress, this.level.id, this.levelTime);
     this.levelTime = 0;
     if (this.levelIndex === 0) markHintSeen(this.progress, "goal");
@@ -501,13 +510,20 @@ export class PlayScene extends Scene {
     const last = this.daily !== null || this.levelIndex === LEVELS.length - 1;
     const stars = starsFor(moves, par);
     if (this.daily) {
-      const streak = liveStreak(this.progress, this.daily);
-      body += `\nDaily streak: ${streak} day${streak === 1 ? "" : "s"}`;
+      body += `\n${dailyStreakLine(this.meta, rec.streak)}`;
     } else {
       const gained = stars - starsFor(prevBest, par);
       if (gained > 0) body += `\n+${gained} star${gained === 1 ? "" : "s"}`;
     }
+    // One line for the first badge or achievement won, so the goal bar below keeps its room.
+    if (rec.lines[0]) body += `\n${rec.lines[0]}`;
+    this.shareText = this.daily ? dailyShare(this.meta, moves, par) : "";
     this.showOverlay(this.daily ? "Daily done!" : last ? "All lit!" : "Lit!", body, "", true);
+    if (this.daily) {
+      this.shareButton.setText("Share");
+      this.shareButton.root.visible = true;
+      this.layoutOverlay(false);
+    }
     this.drawOverlayStars(stars);
     // Goal bar under the result lines; links only where they fit beside the 800 px panel (a column on the right).
     const w = this.game.viewWidth;
@@ -519,6 +535,21 @@ export class PlayScene extends Scene {
     this.secondaryButton.setText(last ? "Replay" : "Levels");
     this.overlayDim.alpha = 1;
     this.mode = "complete";
+  }
+
+  /** Copy (or share) the daily result. Clipboard access can be blocked in a portal iframe: then the button says so. */
+  private async share(): Promise<void> {
+    const text = this.shareText;
+    try {
+      if (typeof navigator.share === "function" && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        this.shareButton.setText("Copied!");
+      }
+    } catch {
+      this.shareButton.setText("Not copied");
+    }
+    setTimeout(() => this.shareButton.setText("Share"), 1800);
   }
 
   private async afterComplete(primary: boolean): Promise<void> {
@@ -640,7 +671,8 @@ export class PlayScene extends Scene {
     this.restartCaption.anchor.set(0.5, 0);
 
     for (const t of [this.overlayTitle, this.overlayBody, this.overlayPrompt]) t.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayStars, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root, this.end.root);
+    this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayStars, this.overlayTitle, this.overlayBody, this.overlayPrompt, this.primaryButton.root, this.secondaryButton.root, this.shareButton.root, this.end.root);
+    this.shareButton.root.visible = false;
     this.overlay.visible = false;
     this.selectLayer.visible = false;
     this.playLayer.visible = false;
@@ -715,8 +747,11 @@ export class PlayScene extends Scene {
     this.overlayTitle.position.set(w / 2, compact ? 220 : 100);
     this.overlayBody.position.set(w / 2, compact ? 320 : 335);
     const by = compact ? 450 : 590;
-    this.secondaryButton.place(w / 2 - 10 - 110, by);
-    this.primaryButton.place(w / 2 + 10 + 130, by);
+    // A daily result has a third button, Share, between the other two.
+    const three = this.shareButton.root.visible;
+    this.secondaryButton.place(three ? w / 2 - 250 : w / 2 - 10 - 110, by);
+    this.shareButton.place(w / 2, by);
+    this.primaryButton.place(three ? w / 2 + 250 : w / 2 + 10 + 130, by);
   }
 
   private showOverlay(title: string, body: string, prompt: string, buttons: boolean): void {
@@ -725,6 +760,7 @@ export class PlayScene extends Scene {
     this.overlayPrompt.text = prompt;
     this.overlayStars.clear();
     this.end.hide();
+    this.shareButton.root.visible = false;
     this.layoutOverlay(title === "Paused");
     this.overlayPanel.visible = buttons;
     this.primaryButton.root.visible = buttons;
@@ -758,9 +794,7 @@ export class PlayScene extends Scene {
     this.starsText.text = `Stars ${totalStars(this.progress, LEVELS)} / ${maxStars(LEVELS)}`;
     const gate = nextGate(this.progress, LEVELS);
     this.gateText.text = gate ? `World ${gate.world} opens at ${gate.stars} stars` : "All worlds open";
-    const today = dayKey(new Date());
-    const streak = liveStreak(this.progress, today);
-    this.dailyText.text = this.progress.dailyDone[today] !== undefined ? `Done today · ${streak} day streak` : streak > 0 ? `${streak} day streak` : "New puzzle every day";
+    this.dailyText.text = dailyLine(this.meta);
   }
 
   private drawPlay(dt: number): void {

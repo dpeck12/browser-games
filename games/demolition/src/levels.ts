@@ -1,7 +1,7 @@
 import { GROUND_Y, type BlockSpec, type LevelSpec, type Material } from "./sim/world";
 
 /** A column of blocks standing on the ground (or on `baseY`). */
-function tower(x: number, count: number, m: Material = "wood", w = 0.8, h = 0.8, baseY = GROUND_Y): BlockSpec[] {
+export function tower(x: number, count: number, m: Material = "wood", w = 0.8, h = 0.8, baseY = GROUND_Y): BlockSpec[] {
   return Array.from({ length: count }, (_, i) => ({ x, y: baseY - h / 2 - i * h, w, h, m }));
 }
 
@@ -11,13 +11,13 @@ function beam(x: number, bottomY: number, w: number, m: Material = "wood", h = 0
 }
 
 /** A wall `cols` wide and `rows` tall of square blocks. */
-function wall(x0: number, cols: number, rows: number, m: Material = "wood", s = 0.8): BlockSpec[] {
+export function wall(x0: number, cols: number, rows: number, m: Material = "wood", s = 0.8): BlockSpec[] {
   const out: BlockSpec[] = [];
   for (let c = 0; c < cols; c++) out.push(...tower(x0 + c * s, rows, m, s, s));
   return out;
 }
 
-function pyramid(cx: number, base: number, m: Material = "wood", s = 0.8): BlockSpec[] {
+export function pyramid(cx: number, base: number, m: Material = "wood", s = 0.8): BlockSpec[] {
   const out: BlockSpec[] = [];
   for (let row = 0; row < base; row++) {
     const n = base - row;
@@ -26,7 +26,7 @@ function pyramid(cx: number, base: number, m: Material = "wood", s = 0.8): Block
   return out;
 }
 
-const top = (count: number, h = 0.8) => GROUND_Y - count * h;
+export const top = (count: number, h = 0.8) => GROUND_Y - count * h;
 
 /**
  * World 1. New ideas arrive one at a time: a single tower, taller towers,

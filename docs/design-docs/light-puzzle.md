@@ -2,7 +2,7 @@
 
 - **Folder:** `games/light-puzzle` (in-game name Beam Blend, game id `beam-blend`)
 - **Doc type:** as-built (written from the code on 2026-11-27)
-- **Last checked against the code:** 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-11-29, meta layer added for #251 (the streak with grace days, world badges, achievements and the daily share text go through the shared `Meta`, `src/meta.ts`; the game's own streak code is removed). The rest of the doc was last checked on 2026-11-27, commit e9c712f
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/light-puzzle.md](../games/light-puzzle.md)
 
@@ -80,13 +80,15 @@ These are solver minimum-move counts, not measures of how hard a person finds a 
 | Minute 5 | Not known yet. Levels open one at a time (each clear opens the next) up to the world gate. | clears |
 | Minute 15 | Not known yet. World 2 opens at 10 total stars (levels 11 to 20, including colour mixing), world 3 at 25, world 4 at 45 (`WORLD_GATES` in `src/stars.ts`). The Daily button is on the select screen at any time. | stars |
 
+The meta layer (`src/meta.ts`, on the shared `Meta` in `packages/core/src/meta.ts`) adds no gate and changes nothing in the first minute: a first-time player still goes from Play straight into level 1. Returning players see, on the select screen, the streak under the Daily button; on a result, one line for the first badge or achievement earned; on a daily result, a Share button. Four world badges (one per world, earned when every level of the world has been solved) and seven achievements appear as result lines (10, 45 and 120 stars; 20 levels lit; 10 at the fewest moves; 7 and 30 dailies).
+
 A player needs at least one star on every level of a world to open the next, but not the one after: world 3 needs 25 stars and worlds 1 and 2 give only 20 at one star each, so at least 5 levels must be replayed for 2 or 3 stars. World 4 needs 45 of the 90 available in worlds 1 to 3.
 
 ### 2.2 Playtime and replay
 
 - Content: 40 levels (120 stars), plus a daily puzzle from a 50-level pool, so no repeat for 50 days, then the cycle restarts.
 - First-session length, levels per session, hours to finish: not known yet (no playtest).
-- Replay drivers: stars (par and half par), world gates that force replays, the daily puzzle and its streak. No procedural levels in the game (the generator `src/sim/gen.ts` runs offline).
+- Replay drivers: stars (par and half par), world gates that force replays, the daily puzzle and its streak (now with grace days: one is earned at every 7th streak day, at most 2 held, one spent per missed day), four world badges, seven achievements, a spoiler-free share text for the daily. Counters cannot be farmed: "levels lit" counts a level once, "at the fewest moves" counts a level once (the first time it reaches par), a daily counts once per date. Playing any level counts as playing today for the streak; only dailies fill the daily best. No procedural levels in the game (the generator `src/sim/gen.ts` runs offline). Integration, not duplication: the level pool, `dailyDone` (fewest moves per date) and the stars stay in `src/daily.ts` and `src/progress.ts`; the old `dailyStreak` and `dailyLast` fields are removed from `Progress` and the streak is only in `Meta` (no live build existed to migrate).
 
 ### 2.3 Reward cadence
 
@@ -97,7 +99,8 @@ A player needs at least one star on every level of a world to open the next, but
 | Win burst and 1 to 3 stars | A solve | Each level, 20 s to 2 min per the status log |
 | "+N stars" line | A replay earns more stars | Per replay |
 | World opens | Total stars reach 10, 25, 45 | Three times in total |
-| Daily streak | A new date solved | At most once a day |
+| Daily streak | A new date solved | At most once a day; "(grace day used)" or "(was N)" when a gap was covered or the streak was lost |
+| World badge, achievement line | Every level of a world solved; a counter reaches its target | One line shown per result; 4 badges and 7 achievements in total |
 
 The end-of-level goal bar shows stars toward the next world's gate. Short-term hits are frequent; the long-term goal is the gates and 120 stars.
 
@@ -204,6 +207,7 @@ Audio sources and licences: three Kenney Interface Sound files in `public/sfx` (
 
 - A multi-lantern solve: beams flash white and every lantern bursts at once.
 - A white beam made from three primaries meeting.
+- The daily share text, built by `dailyShare` in `src/meta.ts` through `Meta.share`, for example `Beam Blend daily 2026-12-03`, `Score: 7 moves (par 7)`, `Streak: 4 days` (only above 1) and `★★★`. It shows moves against par and stars, never the solution. The Share button sits between Levels and Next on a daily result; on a phone it opens the Web Share sheet, elsewhere it copies and reads "Copied!" for 1.8 s, and if both fail it reads "Not copied".
 - Covers: `release/itch-covers/beam-blend-cover-630x500.png` and a GIF cover set exist; what they show was not reviewed for this doc. The status log's thumbnail concept is three coloured beams crossing a prism into one white lantern; the hook check says colour mixing should lead the cover. Not verified; the 150 px thumbnail test would settle it.
 
 ## 5. Technical feasibility and scope
@@ -229,6 +233,8 @@ PixiJS drawing, no physics, no fixed step: the game is turn-based and `update(dt
 |---|---|---|
 | Mirrors, splitters, loose and bolted pieces, colour mixing, filters | In | the mechanic |
 | 40 levels, stars, 4 worlds, daily puzzle, undo, restart, hint | In | content and retention |
+| Streak with grace days, world badges, achievements and daily share on the shared `Meta` (`src/meta.ts`, 11 tests) | In (#251) | A reason to come back and a way to compare the daily |
+| Daily reward currency | Not built | Nothing to spend it on |
 | Music, sounds, ghost-free picture tutorial on level 1 | In | |
 | Portals, timed shutters, moving blockers, hex grid | Cut | in the original plan, not built; "prisms" became splitters |
 | Move a mixing level into the first minute | Next | hook-check task |
@@ -244,7 +250,7 @@ Proposed items are not yet on the project board.
 |---|---|
 | Pause on blur or ad | Hidden tab pauses a level; Esc, P and the button pause; upright touch pauses. An ad sets `game.paused` and mutes audio; after an ad a "Tap to start" gate waits for a tap. |
 | Ad calls | `playBreak` on Play, `commercialBreak` after the complete panel and from pause to Levels, `rewardedBreak` for hints when `portal.hasAds`, `gameplayStart` on the first input, `gameplayStop` on solve, pause and menus. |
-| Saved data (keys, contents) | `progress-v1`: `unlocked`, best moves by level id, attempts, hints, seconds per level, dismissed tips, daily results (newest 30 dates), daily streak and last date. Saves use the portal save module when there is one (`useSaveBackend` then `markReady` re-reads). |
+| Saved data (keys, contents) | `progress-v1`: `unlocked`, best moves by level id, attempts, hints, seconds per level, dismissed tips, daily results (newest 30 dates). `meta` (a second key, the shared versioned `Meta` record): streak, grace days, daily best, world badges, counters, achievements, a 30-entry history. Saves use the portal save module when there is one (`useSaveBackend` then `markReady` re-reads). |
 | Storage blocked | `SafeStorage` keeps memory only; progress is lost on reload; no warning. |
 | Age rating | Not known yet; no portal form filled. No violence, text input or personal data. |
 
@@ -270,7 +276,7 @@ Proposed items are not yet on the project board.
 | Resize or rotate | Board refits to the area; upright touch pauses with a notice. |
 | Double tap or key mash | Two quick taps on a mirror turn it twice, which returns it to its start but counts 2 moves. Buttons on panels set mode "busy" so a second tap is ignored. A press on mute or pause is not also a piece tap. |
 | Soft-lock possible? | No. Every move is reversible (a turn by turning again, a drag by dragging back or Undo), nothing is destroyed, Restart is always available, and every level and every daily pool entry is proved solvable by test. |
-| Clock changed | The daily puzzle and streak follow the device date, so a changed clock gives another day's puzzle. |
+| Clock changed | The daily puzzle and streak follow the device date, so a changed clock gives another day's puzzle. `Meta` ignores a clock earlier than the last played day (no streak change); a jump forward past the grace days resets the streak and the result says "(was N)". |
 
 ### 6.3 Success measures
 
@@ -315,7 +321,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 1.4 | 2 | Constants table with files (18 px drag, 6 s hint, 104 px cells, 22 per second easing). |
 | 1.5 | 2 | Stage table plus measured par windows and test links. |
 | 2.1 | 1 | Minute 1 concrete and gates exact; minutes 5 and 15 "not known yet". |
-| 2.2 | 1 | Content size and replay drivers, no session figures. |
+| 2.2 | 1 | Content size, replay drivers, grace and anti-farming rules; no session figures (re-scored for #251: still 1). |
 | 2.3 | 2 | Reward table with triggers and intervals, short versus long term. |
 | 2.4 | 2 | Exact ad calls, the no-cadence weakness and the free-hint note. |
 | 3.1 | 1 | Load 1.8 s measured; first-solve time not measured. |
@@ -324,7 +330,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.4 | 2 | Device table with orientation, keys, iframe sizes and unchecked cell size at 800x450. |
 | 4.1 | 2 | Brief, hex palette, beam colours, fonts, shapes and the reason they serve the mechanic. |
 | 4.2 | 1 | Per-action table and licences, but loudness unknown and the mix never heard. |
-| 4.3 | 1 | Moments named; cover contents and thumbnail test not done. |
+| 4.3 | 1 | Moments and the exact daily share text named; cover contents and thumbnail test not done (re-scored for #251: still 1). |
 | 5.1 | 2 | Why no physics or fixed step, deterministic solver and what it proves. |
 | 5.2 | 1 | Load, idle frame and bundle measured; hint solve time, memory and in-play frame time missing. |
 | 5.3 | 2 | In, cut and next with reasons; proposals flagged. |

@@ -1,7 +1,8 @@
-import { Button, MusicPlayer, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, ease, gameAudioHost, objectRadius, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, PauseButton, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, ease, gameAudioHost, objectRadius, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { SHAPES, SIZE, TRAY, fits, newGame, place, previewTurn, shapeSize, untilTurn, type GameState, type Grid, type PlaceResult, type Shape } from "./sim/board";
+import { createMeta, dailyShare, isReturning, recordRun, seedFor, streakLine, titleLine, unlockShape } from "./meta";
 import { SFX } from "./sfx";
 import { teachDragStep } from "./teach-steps";
 import { theme } from "./theme";
@@ -55,6 +56,14 @@ export class PlayScene extends Scene {
   private pausedFrom: "playing" | "anim" = "playing";
   private pauseMenuW = 0;
   private seenHint = false;
+  private meta: Meta;
+  /** True while today's daily board is being played (the piece sequence is seeded by the date). */
+  private isDaily = false;
+  /** Per-run counters for the meta layer. */
+  private runTurnClears = 0;
+  private runNewShapes = 0;
+  /** Text the Copy result button copies, set when a daily run ends. */
+  private shareText = "";
 
   private readonly mute: MuteButton;
   private pauseMenu = new PauseMenu(theme);
@@ -87,6 +96,9 @@ export class PlayScene extends Scene {
   private readonly title = new Text({ text: "", style: displayStyle(theme, S.title, { fill: T.accent, stroke: { color: T.ink, width: theme.shape.outline + 3 } }) });
   private readonly body = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center", lineHeight: 42 }) });
   private readonly playButton = new Button(theme, "Loading…", "primary", 340);
+  /** Title, for returning players only: today's daily board. */
+  private readonly dailyButton = new Button(theme, "Daily board", "secondary", 340);
+  private readonly shareButton = new Button(theme, "Copy result", "secondary", 300);
   private readonly againButton = new Button(theme, "Play again", "primary", 300);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
   private readonly hudMenu = new Button(theme, "Menu", "secondary", 230);
@@ -101,6 +113,7 @@ export class PlayScene extends Scene {
     this.music = new MusicPlayer(gameAudioHost(audio));
     this.breaks = new RunBreaks(portal);
     this.best = game.storage.get<number>("best", 0);
+    this.meta = createMeta(game.storage);
     this.seenHint = game.storage.get<boolean>("seenHint", false);
     this.teach = new TeachOverlay(game.storage, "first-place", { color: T.text, textColor: T.text, panelColor: T.surface, fontFamily: displayFamily(theme) });
     // Not a brand-new save: the player already knows how to place a piece.
@@ -121,8 +134,11 @@ export class PlayScene extends Scene {
 
   markReady(): void {
     this.best = this.game.storage.get<number>("best", 0);
+    // Saves may come from the portal's own backend, set just before this call.
+    this.meta = createMeta(this.game.storage);
     this.sdkReady = true;
     this.playButton.setText("Play");
+    if (this.mode === "title") this.toTitle();
   }
 
   override tapTargets(): TapTarget[] {
@@ -195,7 +211,8 @@ export class PlayScene extends Scene {
         return;
 
       case "title":
-        if (tap && this.sdkReady && this.playButton.contains(p)) this.play();
+        if (tap && this.sdkReady && this.playButton.contains(p)) this.play(false);
+        else if (tap && this.sdkReady && this.dailyButton.root.visible && this.dailyButton.contains(p)) this.play(true);
         break;
 
       case "playing":
@@ -221,7 +238,8 @@ export class PlayScene extends Scene {
 
       case "over":
         if (tap && this.modeTime > 0.6) {
-          if (this.againButton.contains(p)) void this.playAgain();
+          if (this.shareButton.root.visible && this.shareButton.contains(p)) void this.share();
+          else if (this.againButton.contains(p)) void this.playAgain();
           else if (this.menuButton.contains(p)) this.toTitle();
         }
         break;
@@ -261,7 +279,7 @@ export class PlayScene extends Scene {
   // --- flow ----------------------------------------------------------------
 
   private seed(): number {
-    return (Math.random() * 1e9) >>> 0;
+    return seedFor(this.meta, this.isDaily);
   }
 
   private canPause(): boolean {
@@ -324,8 +342,10 @@ export class PlayScene extends Scene {
       "so a column you build becomes a row. Plan the turn.",
       "",
       this.best > 0 ? `Best ${this.best}` : "",
+      titleLine(this.meta, this.best > 0),
     ].join("\n");
-    this.showButtons([this.playButton]);
+    // A first-time player sees Play alone; a returning player also gets the daily board beside it.
+    this.showButtons(isReturning(this.meta, this.best > 0) ? [this.playButton, this.dailyButton] : [this.playButton]);
     this.layout();
   }
 
@@ -333,10 +353,13 @@ export class PlayScene extends Scene {
   private async playAgain(): Promise<void> {
     this.mode = "anim"; // input is ignored while the break runs
     if (await this.breaks.beforeNextRun()) this.toTitle();
-    else this.play();
+    else this.play(this.isDaily);
   }
 
-  private play(): void {
+  private play(daily: boolean): void {
+    this.isDaily = daily;
+    this.runTurnClears = 0;
+    this.runNewShapes = 0;
     this.state = newGame(this.seed());
     this.shownGrid = this.state.grid;
     this.newBest = false;
@@ -359,9 +382,13 @@ export class PlayScene extends Scene {
 
   /** Place a piece. The sim resolves everything now; the picture catches up step by step. */
   private drop(index: number, ax: number, ay: number): void {
+    const shapeIndex = SHAPES.indexOf(this.state.tray[index]!.shape);
     const res = place(this.state, index, ax, ay);
     if (!res) return;
     this.teach.complete();
+    // Meta: a shape that was part of a cleared row goes in the book; rows cleared by the turn are counted.
+    if ((res.rows1.length > 0 || res.rows2.length > 0) && unlockShape(this.meta, shapeIndex)) this.runNewShapes += 1;
+    this.runTurnClears += res.rows2.length;
     if (!this.seenHint && this.state.placed >= 3) {
       this.seenHint = true;
       this.game.storage.set("seenHint", true);
@@ -455,12 +482,31 @@ export class PlayScene extends Scene {
     } else this.audio.play(SFX.lose);
     this.mode = "over";
     this.modeTime = 0;
+    const rec = recordRun(this.meta, { score: this.state.score, placed: this.state.placed, turns: this.state.turns, turnClears: this.runTurnClears, newShapes: this.runNewShapes, daily: this.isDaily });
+    this.shareText = this.isDaily ? dailyShare(this.meta, this.state.score, this.state.placed, this.state.turns) : "";
+    // The first two meta lines (daily best or shape book, then streak or achievement) keep the buttons below their room.
+    const extra = [...rec.lines.slice(0, 1), this.isDaily ? streakLine(this.meta, rec.streak) : "", ...rec.lines.slice(1, 2)].filter((l) => l !== "");
     this.title.text = themeCase(theme, "No room left");
-    this.body.text = [`Score ${this.state.score}   ·   Best ${this.best}`, `${this.state.placed} pieces · ${this.state.turns} ${this.state.turns === 1 ? "turn" : "turns"}`, this.newBest ? "New best!" : ""].join("\n");
+    this.body.text = [`Score ${this.state.score}   ·   Best ${this.best}`, `${this.state.placed} pieces · ${this.state.turns} ${this.state.turns === 1 ? "turn" : "turns"}`, this.newBest ? "New best!" : "", ...extra].filter((l) => l !== "").join("\n");
     this.overlay.visible = true;
     this.hud.visible = false;
-    this.showButtons([this.againButton, this.menuButton]);
+    this.shareButton.setText("Copy result");
+    this.showButtons(this.isDaily ? [this.againButton, this.menuButton, this.shareButton] : [this.againButton, this.menuButton]);
     this.layout();
+  }
+
+  /** Copy (or share) the daily result. Clipboard access can be blocked in a portal iframe: then the button says so. */
+  private async share(): Promise<void> {
+    try {
+      if (typeof navigator.share === "function" && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ text: this.shareText });
+      else {
+        await navigator.clipboard.writeText(this.shareText);
+        this.shareButton.setText("Copied!");
+      }
+    } catch {
+      this.shareButton.setText("Not copied");
+    }
+    setTimeout(() => this.shareButton.setText("Copy result"), 1800);
   }
 
   private say(text: string): void {
@@ -472,7 +518,7 @@ export class PlayScene extends Scene {
   }
 
   private showButtons(list: Button[]): void {
-    for (const b of [this.playButton, this.againButton, this.menuButton]) b.root.visible = list.includes(b);
+    for (const b of [this.playButton, this.dailyButton, this.shareButton, this.againButton, this.menuButton]) b.root.visible = list.includes(b);
   }
 
   // --- layout and drawing --------------------------------------------------
@@ -522,7 +568,7 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.miniLabel, this.scoreText, this.scoreLabel, this.bestText, this.turnText, this.notice, this.hudMenu.root, this.trayG, this.teach.root);
     this.title.anchor.set(0.5);
     this.body.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root, this.againButton.root, this.menuButton.root);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.playButton.root, this.dailyButton.root, this.shareButton.root, this.againButton.root, this.menuButton.root);
     // Mute is the last child, so it is visible and tappable on every screen.
     this.hud.addChild(this.pauseButton.root);
     this.root.addChild(this.world, this.hud, this.overlay, this.pauseMenu.root, this.mute.root);
@@ -534,9 +580,15 @@ export class PlayScene extends Scene {
     this.overlayDim.clear().rect(0, 0, vw, 720).fill({ color: T.overlay, alpha: 0.8 });
     this.title.position.set(vw / 2, 130);
     this.body.position.set(vw / 2, 330);
-    this.playButton.place(vw / 2, 540);
-    this.againButton.place(vw / 2 - 170, 520);
-    this.menuButton.place(vw / 2 + 170, 520);
+    // Play sits alone for a first-time player; a returning player has the daily board beside it.
+    const returning = isReturning(this.meta, this.best > 0);
+    this.playButton.place(returning ? vw / 2 - 190 : vw / 2, 540);
+    this.dailyButton.place(vw / 2 + 190, 540);
+    // A daily result has a third button, Copy result.
+    const three = this.shareButton.root.visible;
+    this.againButton.place(three ? vw / 2 - 320 : vw / 2 - 170, 520);
+    this.menuButton.place(three ? vw / 2 : vw / 2 + 170, 520);
+    this.shareButton.place(vw / 2 + 320, 520);
     const left = bx / 2;
     this.scoreText.position.set(left, 60);
     this.scoreLabel.position.set(left, 160);
