@@ -1,3 +1,4 @@
+import { circlePoints, wobblePoints } from "@bg/core/ink-math";
 import { darken, materialOf, mix, withAlpha } from "@bg/core/theme-helpers";
 import type { PassengerId, Scene } from "../data/types";
 import { OIL_START } from "../data/types";
@@ -27,6 +28,65 @@ export interface StageOptions {
 
 const c = theme.colors;
 const m = (name: string): string => materialOf(theme, name);
+const WOBBLE = theme.art?.wobble ?? 3;
+
+// ---- Ink sketch drawing: hand-drawn lines with a seeded wobble, so a line looks the same on every frame ----
+
+/** A wobbling stroke from (x1, y1) to (x2, y2): the line is cut into short pieces and each point is nudged. */
+function inkLine(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number, seed: number, amt = WOBBLE): void {
+  const n = Math.max(2, Math.round(Math.hypot(x2 - x1, y2 - y1) / 34));
+  const pts = Array.from({ length: n + 1 }, (_, i) => ({ x: x1 + ((x2 - x1) * i) / n, y: y1 + ((y2 - y1) * i) / n }));
+  const w = wobblePoints(pts, amt, seed);
+  w[0] = pts[0]!;
+  w[n] = pts[n]!;
+  ctx.beginPath();
+  ctx.moveTo(w[0]!.x, w[0]!.y);
+  for (let i = 1; i < n; i++) ctx.quadraticCurveTo(w[i]!.x, w[i]!.y, (w[i]!.x + w[i + 1]!.x) / 2, (w[i]!.y + w[i + 1]!.y) / 2);
+  ctx.lineTo(w[n]!.x, w[n]!.y);
+  ctx.stroke();
+}
+
+/** A wobbling closed outline through the points, optionally filled first. */
+function inkLoop(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[], seed: number, fill: string | null, amt = WOBBLE): void {
+  const w = wobblePoints(pts, amt, seed);
+  const n = w.length;
+  const mid = (i: number) => ({ x: (w[i]!.x + w[(i + 1) % n]!.x) / 2, y: (w[i]!.y + w[(i + 1) % n]!.y) / 2 });
+  ctx.beginPath();
+  const s = mid(n - 1);
+  ctx.moveTo(s.x, s.y);
+  for (let i = 0; i < n; i++) {
+    const q = mid(i);
+    ctx.quadraticCurveTo(w[i]!.x, w[i]!.y, q.x, q.y);
+  }
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  ctx.stroke();
+}
+
+function inkEllipse(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, seed: number, fill: string | null): void {
+  inkLoop(ctx, circlePoints(cx, cy, rx, ry, Math.max(10, rx / 1.5)), seed, fill, Math.min(WOBBLE, Math.min(rx, ry) / 4));
+}
+
+/** Diagonal hatching clipped to a rectangle. */
+function hatch(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, colour: string, gap: number, width = 1.4): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let d = -h; d < w; d += gap) {
+    ctx.moveTo(x + d, y + h);
+    ctx.lineTo(x + d + h, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
 
 /** Fog opacity for a given oil: 0.1 per measure burned, 0.4 at none, plus a thin base layer. */
 export function fogAlpha(oil: number): number {
@@ -52,11 +112,10 @@ function drawStage(ctx: CanvasRenderingContext2D, r: StageRect, o: StageOptions)
   const horizon = y + h * 0.58;
 
   // Sky
-  const sky = ctx.createLinearGradient(0, y, 0, horizon);
-  sky.addColorStop(0, mix(c.secondary, c.bg, 0.35));
-  sky.addColorStop(1, c.bg);
-  ctx.fillStyle = sky;
+  // Ink sketch: a flat pale wash for the sky, shaded with hatching near the top instead of a gradient.
+  ctx.fillStyle = mix(c.secondary, c.bg, 0.5);
   ctx.fillRect(x, y, w, h);
+  hatch(ctx, x, y, w, h * 0.22, withAlpha(c.ink, 0.12), Math.max(9, h * 0.035));
 
   // Far bank, nearer on the last act
   const bankH = o.kind === "bank" ? h * 0.22 : h * 0.12;
@@ -71,6 +130,10 @@ function drawStage(ctx: CanvasRenderingContext2D, r: StageRect, o: StageOptions)
   ctx.lineTo(x + w, horizon);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = c.ink;
+  ctx.lineWidth = Math.max(2.5, h * 0.012);
+  ctx.lineCap = "round";
+  inkLine(ctx, x, horizon, x + w, horizon, 3);
   if (o.kind === "bank") {
     [m("gold"), m("water"), m("fire")].forEach((col, i) => {
       const lx = x + w * (0.3 + i * 0.2);
@@ -92,22 +155,20 @@ function drawStage(ctx: CanvasRenderingContext2D, r: StageRect, o: StageOptions)
   }
 
   // River with slow ripples
-  const river = ctx.createLinearGradient(0, horizon, 0, y + h);
-  river.addColorStop(0, mix(m("water"), c.bg, 0.45));
-  river.addColorStop(1, mix(m("water"), c.ink, 0.25));
-  ctx.fillStyle = river;
+  ctx.fillStyle = mix(m("water"), c.bg, 0.5);
   ctx.fillRect(x, horizon, w, y + h - horizon);
-  ctx.strokeStyle = withAlpha(c.text, 0.14);
-  ctx.lineWidth = Math.max(1.5, h * 0.008);
+  // The river's depth is hatching, denser toward the bottom edge, plus slow ink ripples.
+  hatch(ctx, x, horizon + (y + h - horizon) * 0.55, w, (y + h - horizon) * 0.45, withAlpha(c.ink, 0.16), Math.max(8, h * 0.03));
+  ctx.strokeStyle = withAlpha(c.ink, 0.38);
+  ctx.lineWidth = Math.max(1.8, h * 0.009);
+  ctx.lineCap = "round";
   for (let row = 0; row < 5; row++) {
     const ry = horizon + ((y + h - horizon) * (row + 0.6)) / 5.4;
-    ctx.beginPath();
-    for (let px = 0; px <= w; px += 6) {
-      const yy = ry + Math.sin(px * 0.035 + row * 1.7 + o.time * 0.8) * (2 + row);
-      if (px === 0) ctx.moveTo(x + px, yy);
-      else ctx.lineTo(x + px, yy);
+    const drift = Math.sin(o.time * 0.8 + row * 1.7) * (3 + row);
+    for (let k = 0; k < 3; k++) {
+      const sx = x + w * (0.08 + ((row * 0.37 + k * 0.33) % 0.9));
+      inkLine(ctx, sx + drift, ry, sx + drift + w * 0.12, ry + Math.sin(row + k) * 3, row * 11 + k, 2);
     }
-    ctx.stroke();
   }
 
   // Foreground by scene kind
@@ -118,36 +179,35 @@ function drawStage(ctx: CanvasRenderingContext2D, r: StageRect, o: StageOptions)
     ctx.strokeStyle = c.ink;
     ctx.fillStyle = m("wood");
     ctx.lineWidth = Math.max(3, h * 0.025);
+    ctx.lineCap = "round";
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(a) * rad * 1.15, cy + Math.sin(a) * rad * 1.15);
-      ctx.stroke();
+      inkLine(ctx, cx, cy, cx + Math.cos(a) * rad * 1.15, cy + Math.sin(a) * rad * 1.15, 40 + i);
     }
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rad, rad, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rad * 0.22, rad * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    inkEllipse(ctx, cx, cy, rad, rad, 51, null);
+    inkEllipse(ctx, cx, cy, rad * 0.22, rad * 0.22, 52, mix(m("wood"), c.bg, 0.4));
   } else if (o.kind === "cabin") {
-    ctx.fillStyle = darken(m("wood"), 0.15);
+    ctx.fillStyle = mix(m("wood"), c.bg, 0.45);
     ctx.fillRect(x, y + h * 0.18, w, h * 0.82);
-    ctx.fillStyle = withAlpha(c.ink, 0.25);
-    for (let i = 1; i < 6; i++) ctx.fillRect(x, y + h * 0.18 + (h * 0.82 * i) / 6, w, 2);
-    ctx.fillStyle = mix(m("water"), c.bg, 0.6);
-    ctx.fillRect(x + w * 0.62, y + h * 0.3, w * 0.28, h * 0.3);
+    ctx.strokeStyle = withAlpha(c.ink, 0.4);
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    for (let i = 1; i < 6; i++) inkLine(ctx, x, y + h * 0.18 + (h * 0.82 * i) / 6, x + w, y + h * 0.18 + (h * 0.82 * i) / 6, 60 + i);
     ctx.strokeStyle = c.ink;
     ctx.lineWidth = 3;
-    ctx.strokeRect(x + w * 0.62, y + h * 0.3, w * 0.28, h * 0.3);
+    const win = [{ x: x + w * 0.62, y: y + h * 0.3 }, { x: x + w * 0.9, y: y + h * 0.3 }, { x: x + w * 0.9, y: y + h * 0.6 }, { x: x + w * 0.62, y: y + h * 0.6 }];
+    inkLoop(ctx, win, 70, mix(m("water"), c.bg, 0.65), 2);
+    hatch(ctx, x + w * 0.64, y + h * 0.42, w * 0.24, h * 0.16, withAlpha(c.ink, 0.25), 7);
   } else if (o.kind !== "water") {
     // The rail: ink posts and a bar along the bottom of the stage
-    ctx.fillStyle = c.ink;
+    ctx.strokeStyle = c.ink;
+    ctx.lineCap = "round";
+    ctx.lineWidth = Math.max(4, h * 0.026);
     const railY = y + h * 0.82;
-    ctx.fillRect(x, railY, w, Math.max(4, h * 0.03));
-    for (let px = x + w * 0.04; px < x + w; px += w * 0.12) ctx.fillRect(px, railY, Math.max(3, w * 0.012), h * 0.18);
+    inkLine(ctx, x, railY, x + w, railY, 81);
+    ctx.lineWidth = Math.max(3, w * 0.01);
+    let post = 0;
+    for (let px = x + w * 0.04; px < x + w; px += w * 0.12) inkLine(ctx, px, railY, px, y + h, 90 + post++, 2);
   }
 
   // The lamp: its glow shrinks as the oil runs down
@@ -155,20 +215,18 @@ function drawStage(ctx: CanvasRenderingContext2D, r: StageRect, o: StageOptions)
   const lampY = y + h * 0.28;
   const strength = Math.min(1, 0.25 + (0.75 * Math.max(0, o.oil)) / OIL_START) + o.flare * 0.5;
   const glow = h * (0.18 + 0.32 * strength);
-  const g = ctx.createRadialGradient(lampX, lampY, 0, lampX, lampY, glow);
-  g.addColorStop(0, withAlpha(m("gold"), 0.75));
-  g.addColorStop(1, withAlpha(m("gold"), 0));
-  ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = c.ink;
-  ctx.fillRect(lampX - 2, y, 4, lampY - y - h * 0.03);
-  ctx.fillStyle = m("gold");
-  ctx.beginPath();
-  ctx.ellipse(lampX, lampY, h * 0.035, h * 0.035, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // The glow is three flat washes of growing size (no gradient), so the oil still reads as the size of the light.
+  ctx.fillStyle = withAlpha(m("gold"), 0.16);
+  for (let ring = 3; ring >= 1; ring--) {
+    ctx.beginPath();
+    ctx.ellipse(lampX, lampY, (glow * ring) / 3, (glow * ring) / 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.strokeStyle = c.ink;
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  inkLine(ctx, lampX, y, lampX, lampY - h * 0.035, 7, 1.5);
+  inkEllipse(ctx, lampX, lampY, h * 0.035, h * 0.035, 8, m("gold"));
 
   // Portrait of whoever is speaking
   if (o.speaker) drawPortrait(ctx, o.speaker, x + w * 0.72, y + h, h * 0.62);

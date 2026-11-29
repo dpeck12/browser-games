@@ -207,6 +207,8 @@ Fonts: Patrick Hand 400 (23.4 KB) and Lora 500 (21.4 KB), 44.8 KB in total, unde
 
 Feel profile (for #248): calm moving to uneasy, untimed except the optional timed choices, session-based with long-form replay; music about 60 bpm, a low drone with water texture; sound character water, rope and bell. Fills the "calm untimed" and "long-form" targets in the ticket.
 
+Visual critique (`node scripts/design/critique-shots.mjs last-ferry`, 29 Nov 2026, rubric in `docs/visual-quality-rubric.md`): hierarchy 2, depth 3, cohesion 3, thumbnail 1, total 9 of 12. Scored by the agent that drew the art, because no second agent was available. Screenshots and `critique.md` are kept in `test-results/critique/last-ferry/` (not committed). Phone-size check at 852 x 393 and 315 x 250 done; text 31 units or more and 88 unit buttons come from the unchanged type scale and `Button`.
+
 ### 4.2 Juice and audio
 
 | Player action | Feedback (visual) | Feedback (audio) |
@@ -377,7 +379,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 3.2 | 2 | Screen list, two ASCII wireframes, reading priority, text and tap target sizes |
 | 3.3 | 2 | Text size, screen reader, keyboard, audio twins and motion options are specified, with what is not done listed |
 | 3.4 | 2 | Three device rows with orientation, safe area, a pinned choice area, and the iframe sizes |
-| 4.1 | 2 | Five brief choices, the fog-equals-oil idea, a palette proposal and a feel profile |
+| 4.1 | 2 | Five brief choices, Ink sketch rules, the fog-equals-oil idea, fonts within budget, a passing visual critique and a feel profile |
 | 4.2 | 1 | Nine actions with visual and audio feedback, but loudness values are starting values and the music is not chosen |
 | 4.3 | 2 | Three moments, the share text call with no spoiler, and where the covers live |
 | 5.1 | 2 | No engine and why, named core parts and the ones not used, the pure sim split, determinism and the walker |
