@@ -1,8 +1,9 @@
-import { Button, MusicPlayer, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type TapTarget } from "@bg/core";
+import { Button, MusicPlayer, MuteButton, Particles, PauseMenu, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, drawPanel, gameAudioHost, themeCase, type Game, type GameAudio, type Meta, type TapTarget } from "@bg/core";
 import { MoveStopWatch, shouldTeach } from "./teach-watch";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { META, buy, nextPrice, normalise, recordRun, type MetaId, type Progress } from "./meta";
+import { createReturnMeta, dailySeed, isReturning, recordReturnRun, shopLevels, titleLine } from "./return-loop";
 import { BOSS_HP, DURATION, H, PLAYER_R, STEP, UPGRADES, W, choose, newRun, novaRadius, runCoins, step, xpNeeded, type State, type UpgradeId } from "./sim/arena";
 import { PLAYERS, type Player } from "./sim/bots";
 import { ENEMY } from "./enemies";
@@ -44,6 +45,10 @@ export class PlayScene extends Scene {
   private lastCoins = 0;
   private tapConsumed = false;
   private hurtFlash = 0;
+  /** Return loop (#250): daily run, streak, daily coin bonus and achievements. Shown only once a run has finished. */
+  private readonly rmeta: Meta;
+  /** True while the run (and its Play again) is the daily run: the date seed, the result goes on the daily. */
+  private daily = false;
 
   private readonly mute: MuteButton;
   private readonly teach: TeachOverlay;
@@ -84,6 +89,7 @@ export class PlayScene extends Scene {
   private readonly body = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "center", lineHeight: 42 }) });
   private readonly playButton = new Button(theme, "Loading…", "primary", 340);
   private readonly shopButton = new Button(theme, "Upgrades", "secondary", 340);
+  private readonly dailyButton = new Button(theme, "Daily run", "secondary", 340);
   private readonly againButton = new Button(theme, "Play again", "primary", 300);
   private readonly menuButton = new Button(theme, "Menu", "secondary", 300);
   private readonly backButton = new Button(theme, "Back", "secondary", 240);
@@ -105,6 +111,7 @@ export class PlayScene extends Scene {
     this.music = new MusicPlayer(gameAudioHost(audio));
     this.breaks = new RunBreaks(portal);
     this.progress = normalise(game.storage.get<Partial<Progress> | null>("progress", null));
+    this.rmeta = createReturnMeta(game.storage);
     this.run = newRun(this.seed(), this.progress.levels);
     this.build();
   }
@@ -204,8 +211,13 @@ export class PlayScene extends Scene {
 
     switch (this.mode) {
       case "title":
-        if (tap && this.sdkReady && this.playButton.contains(p)) this.play();
-        else if (tap && this.shopButton.contains(p)) this.toShop();
+        if (tap && this.sdkReady && this.playButton.contains(p)) {
+          this.daily = false;
+          this.play();
+        } else if (tap && this.sdkReady && this.dailyButton.root.visible && this.dailyButton.contains(p)) {
+          this.daily = true;
+          this.play();
+        } else if (tap && this.shopButton.contains(p)) this.toShop();
         break;
 
       case "shop":
@@ -387,7 +399,7 @@ export class PlayScene extends Scene {
   // --- flow ----------------------------------------------------------------
 
   private seed(): number {
-    return (Math.random() * 1e9) >>> 0;
+    return this.daily ? dailySeed(this.rmeta) : (Math.random() * 1e9) >>> 0;
   }
 
   private save(): void {
@@ -397,6 +409,7 @@ export class PlayScene extends Scene {
   private toTitle(): void {
     this.mode = "title";
     this.modeTime = 0;
+    this.daily = false;
     this.portal.gameplayStop();
     this.music.stop(1);
     this.world.visible = false;
@@ -411,9 +424,10 @@ export class PlayScene extends Scene {
   private refreshTitle(): void {
     this.title.text = "Hold Still";
     const best = this.progress.bestTime > 0 ? `Best ${Math.floor(this.progress.bestTime)} s · ${this.progress.bestKills} kills · ${this.progress.wins} wins` : "";
-    this.body.text = ["Drag to move. Let go to stand still.", "You only shoot while standing still.", `Survive ${DURATION} seconds.`, "", best].join("\n");
+    const returning = isReturning(this.progress);
+    this.body.text = ["Drag to move. Let go to stand still.", "You only shoot while standing still.", `Survive ${DURATION} seconds.`, "", best, ...(returning ? [titleLine(this.rmeta)] : [])].join("\n");
     this.coinText.text = `${this.progress.coins} coins`;
-    this.show([this.playButton, this.shopButton], true);
+    this.show(returning ? [this.playButton, this.dailyButton, this.shopButton] : [this.playButton, this.shopButton], true);
     this.legal.visible = true;
     this.layout();
   }
@@ -445,7 +459,7 @@ export class PlayScene extends Scene {
   }
 
   private show(buttons: Button[], showCoins: boolean): void {
-    for (const b of [this.playButton, this.shopButton, this.againButton, this.menuButton, this.backButton]) b.root.visible = buttons.includes(b);
+    for (const b of [this.playButton, this.dailyButton, this.shopButton, this.againButton, this.menuButton, this.backButton]) b.root.visible = buttons.includes(b);
     for (const r of this.shopRows) {
       r.button.root.visible = false;
       r.text.visible = false;
@@ -505,13 +519,16 @@ export class PlayScene extends Scene {
     const coins = runCoins(s);
     this.lastCoins = coins;
     recordRun(this.progress, s.t, s.kills, s.won, coins);
+    // Dev bot runs (tests, autoplay) never touch the return loop: the bonus and the daily are for people.
+    const rec = this.bot ? { lines: [], bonus: 0 } : recordReturnRun(this.rmeta, { kills: s.kills, won: s.won, daily: this.daily, upgradeLevels: shopLevels(this.progress.levels) });
+    this.progress.coins += rec.bonus;
     this.save();
     this.mode = "over";
     this.modeTime = 0;
     this.cards.visible = false;
     this.overlay.visible = true;
     this.title.text = s.won ? "You held on!" : "Overrun";
-    this.body.text = [`${Math.floor(s.t)} s of ${DURATION}   ·   ${s.kills} kills   ·   level ${s.level}`, `+${coins} coins`, `Best ${Math.floor(this.progress.bestTime)} s`].join("\n");
+    this.body.text = [`${Math.floor(s.t)} s of ${DURATION}   ·   ${s.kills} kills   ·   level ${s.level}`, `+${coins} coins`, `Best ${Math.floor(this.progress.bestTime)} s`, ...rec.lines].join("\n");
     this.coinText.text = `${this.progress.coins} coins`;
     this.show([this.againButton, this.menuButton], true);
     this.legal.visible = false;
@@ -568,7 +585,7 @@ export class PlayScene extends Scene {
     this.body.anchor.set(0.5);
     this.legal.anchor.set(0.5, 1);
     this.coinText.anchor.set(0.5);
-    this.overlay.addChild(this.overlayDim, this.title, this.body, this.coinText, this.legal, this.playButton.root, this.shopButton.root, this.againButton.root, this.menuButton.root, this.backButton.root);
+    this.overlay.addChild(this.overlayDim, this.title, this.body, this.coinText, this.legal, this.playButton.root, this.dailyButton.root, this.shopButton.root, this.againButton.root, this.menuButton.root, this.backButton.root);
     META.forEach((m) => {
       const button = new Button(theme, "", "primary", 200, 88);
       const text = new Text({ text: "", style: bodyStyle(theme, S.body, { align: "left", lineHeight: 38 }) });
@@ -602,8 +619,11 @@ export class PlayScene extends Scene {
     this.body.position.set(vw / 2, 316);
     this.coinText.position.set(vw / 2, this.mode === "shop" ? 130 : 462);
     this.legal.position.set(vw / 2, 712);
-    this.playButton.place(vw / 2 - 190, 560);
-    this.shopButton.place(vw / 2 + 190, 560);
+    // Three buttons for a returning player, two for a new one.
+    const three = this.dailyButton.root.visible;
+    this.playButton.place(three ? vw / 2 - 360 : vw / 2 - 190, 560);
+    this.dailyButton.place(vw / 2, 560);
+    this.shopButton.place(three ? vw / 2 + 360 : vw / 2 + 190, 560);
     this.againButton.place(vw / 2 - 170, 560);
     this.menuButton.place(vw / 2 + 170, 560);
     this.backButton.place(vw / 2, 640);

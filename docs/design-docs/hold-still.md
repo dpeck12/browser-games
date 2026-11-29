@@ -85,18 +85,21 @@ There is no difficulty-curve test for this game. [difficulty-curves-2026-11-26.m
 | Minute 5 | The coin shop (4 permanent upgrades, 5 levels each) after the first run ends: a 120 s win pays about 15 + 15 coins plus 1 per 6 kills (see 2.3); the cheapest level (Wide pull level 1) costs 5 | Coins from finished runs |
 | Minute 15 | Not known yet. The whole shop costs 945 coins (Thick skin 280, Sharp start 280, Quick start 210, Wide pull 175, from `price()` in `src/meta.ts`). How many runs that takes depends on kills per run, which the tests do not record | Coins; test: a bot that buys the cheapest affordable item after each run, counting runs to buy out |
 
-Nothing else unlocks: no new enemies, no modes, no arenas.
+| After the first run, any day | A daily run (the same arena seed for everyone on a date, scored in kills), a day streak with earned grace days, a daily coin bonus into the shop (10 coins plus 1 per streak day, at most 25, once a day), and seven achievements | Finishing a run once; counters and `Meta` (`src/return-loop.ts`, `packages/core/src/meta.ts`) |
+
+Nothing else unlocks: no new enemies, no arenas. The shop is the permanent-unlock layer and the daily bonus feeds it.
 
 ### 2.2 Playtime and replay
 
 - First session: not known yet. A run ends in under 35 s for a bot that never moves, and at most 120 s. The kiter bot's median was about 83 s with a win rate of about 2 in 12 in the status log, a figure from before the boss and the level-up fix, not re-measured.
-- Replay drivers in the code: the shop (945 coins in total), `bestTime`, `bestKills`, `wins` on the title screen, and run-to-run variety from random upgrade cards. There is no daily challenge, no seed sharing (each run is seeded from `Math.random`), and no modes.
+- Replay drivers in the code: the shop (945 coins in total), `bestTime`, `bestKills`, `wins` on the title screen, and run-to-run variety from random upgrade cards. Since 29 Nov (#250, shared meta system) a player who has finished a run also has a daily run (the arena seed is the date seed, `dailySeed` in `src/return-loop.ts`; your shop levels still apply, so scores compare within a build and shop level, not strictly), a day streak, a daily coin bonus of at most 25 (a small push on the 945-coin shop: about 38 days of bonuses alone), and seven achievements (10 runs, 1000 kills, a win, 10 and 20 shop levels, a 3-day streak, 3 daily runs). A new save sees none of it, so a first-time player still meets only Play and Upgrades. Normal runs stay random-seeded. There is no collection: the player and enemies are told apart by colour, so skins would break that. Bot runs (dev tests) never touch the loop. Whether any of it brings players back is not known yet; test: cold playtest, count players who open a second day.
 - Hours to see everything: not known yet. Test: the bot-buys-everything run above.
 
 ### 2.3 Reward cadence
 
 | Reward | Trigger | Interval |
 |---|---|---|
+| Daily bonus coins, daily best, achievement lines on the run summary (three lines at most) | First run of a day; a daily run; a counter reaching its target | Once a day for the bonus; achievements rarely |
 | Kill burst and quiet kill sound | Each kill | Several per second while standing |
 | Gem pickup blip and XP bar growth | Each gem | After kills, when the player walks into the gems |
 | Upgrade card pick | XP bar full: 4.5 XP at level 1, +1.5 each level | Not measured in seconds; about 5 gems for the first |
@@ -242,7 +245,7 @@ Pixi 2D drawing with every shape drawn as Graphics (no sprites), using `packages
 |---|---|
 | Pause on blur or ad | Window blur and `document.hidden` pause a playing run; resume needs a fresh tap 0.3 s later. An ad sets `game.paused` and mutes audio (`createPortal` hooks in `src/main.ts`). Level-up cards freeze the sim by themselves |
 | Ad calls | `RunBreaks.beforeNextRun()` before "Play again"; `portal.gameplayStart` and `gameplayStop` around each run |
-| Saved data (keys, contents) | `hold-still:progress` (coins, shop levels, bestTime, bestKills, runs, wins), `hold-still:taught:first-run`, `hold-still:muted` (`SafeStorage` in `packages/core/src/storage.ts`) |
+| Saved data (keys, contents) | `hold-still:progress` (coins, shop levels, bestTime, bestKills, runs, wins), `hold-still:meta` (shared `Meta` record: streak, daily, reward, achievements), `hold-still:taught:first-run`, `hold-still:muted` (`SafeStorage` in `packages/core/src/storage.ts`) |
 | Storage blocked | Falls back to memory for the session; progress is lost on reload; no error shown |
 | Age rating | Not recorded anywhere for this game. Cartoon shapes, no blood or text input; to be set on the portal form |
 
