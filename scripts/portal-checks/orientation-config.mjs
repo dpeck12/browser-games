@@ -11,8 +11,15 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
-/** The orientation a build for `portal` is configured with, or null when main.ts has no orientation option. */
-export function configuredOrientation(source, portal) {
+/**
+ * The orientation a build for `portal` is configured with, or null when main.ts has no orientation option.
+ * `layoutDefault` is the build's VITE_MERGE_DOCK_LAYOUT value (Merge Dock, #290): the form
+ * `orientation: layoutMode === "landscape" ? "landscape" : "any"` is landscape unless that default is portrait or auto.
+ */
+export function configuredOrientation(source, portal, layoutDefault = null) {
+  if (/orientation:\s*layoutMode\s*===\s*"landscape"\s*\?\s*"landscape"\s*:\s*"any"/.test(source)) {
+    return !layoutDefault || layoutDefault === "landscape" ? "landscape" : "any";
+  }
   const cond = source.match(/orientation:\s*import\.meta\.env\.VITE_PORTAL\s*===\s*"([a-z0-9]+)"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"/);
   if (cond) return cond[1] === portal ? cond[2] : cond[3];
   const plain = source.match(/orientation:\s*"(\w+)"/);
@@ -27,13 +34,21 @@ export function compare(folder, built, declared) {
   return { folder, built, declared, status: "mismatch", note: `Info form says ${declared}, build is ${built}` };
 }
 
+/** VITE_MERGE_DOCK_LAYOUT from games/<folder>/.env.<portal> (the portal's build mode), or null when it is not set there. */
+function layoutDefault(folder, portal) {
+  const file = join(root, "games", folder, `.env.${portal}`);
+  if (!existsSync(file)) return null;
+  const m = readFileSync(file, "utf8").match(/^\s*VITE_MERGE_DOCK_LAYOUT\s*=\s*(\w+)\s*$/m);
+  return m ? m[1] : null;
+}
+
 export function run(portal = "gamepix") {
   const declarations = JSON.parse(readFileSync(join(root, "e2e-portal", "declarations.json"), "utf8"))[portal] ?? {};
   const rows = [];
   for (const folder of readdirSync(join(root, "games")).sort()) {
     const main = join(root, "games", folder, "src", "main.ts");
     if (!existsSync(main)) continue;
-    rows.push(compare(folder, configuredOrientation(readFileSync(main, "utf8"), portal), declarations[folder]));
+    rows.push(compare(folder, configuredOrientation(readFileSync(main, "utf8"), portal, layoutDefault(folder, portal)), declarations[folder]));
   }
   return rows;
 }

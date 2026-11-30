@@ -13,6 +13,14 @@ test("reads the per-portal form", () => {
   assert.equal(configuredOrientation(src, "itch"), "landscape");
 });
 
+test("reads Merge Dock's layout-mode form: landscape unless the build default is portrait or auto", () => {
+  const src = 'new Game({ orientation: layoutMode === "landscape" ? "landscape" : "any" })';
+  assert.equal(configuredOrientation(src, "gamepix"), "landscape");
+  assert.equal(configuredOrientation(src, "gamepix", "landscape"), "landscape");
+  assert.equal(configuredOrientation(src, "gamepix", "portrait"), "any");
+  assert.equal(configuredOrientation(src, "gamepix", "auto"), "any");
+});
+
 test("is null when the game sets none", () => {
   assert.equal(configuredOrientation("new Game({ id: 'x' })", "gamepix"), null);
 });
