@@ -2,7 +2,7 @@
 
 - **Folder:** `games/cinderdeck`
 - **Doc type:** as-built (written as intent on 2026-11-28, updated from the code on 2026-11-29 when the first build was made)
-- **Last checked against the code:** 2026-11-29, the commit that adds `games/cinderdeck` (parent be73061; the shared meta system from #249 is committed in 87900ca) Rechecked 2026-11-29: #249 is committed (87900ca) and `meta.ts` is unchanged, so section 2 stands.
+- **Last checked against the code:** 2026-11-29, the commit that adds `games/cinderdeck` (parent be73061; the shared meta system from #249 is committed in 87900ca) Rechecked 2026-11-29: #249 is committed (87900ca) and `meta.ts` is unchanged, so section 2 stands. Rechecked 2026-11-30 after the fight-screen rework (#304): sections 1.1, 3.1, 3.2 and 6.4 and the scorecard reasons for 3.1 and 3.2 changed; nothing else did.
 - **Owner:** Dan Peck
 - **Related:** ticket #242 (parent #240). Replaces Sprout Empire; retiring it is #246 and waits for a playable Cinderdeck build. Status log [docs/games/cinderdeck.md](../games/cinderdeck.md). Sister doc: [hearthwick.md](hearthwick.md) (#241), which this doc keeps apart on feel.
 
@@ -34,7 +34,7 @@ One player turn is the loop.
 
 | Step | What the player does | What they see and hear | Time | Reward |
 |---|---|---|---|---|
-| 1. Read | Looks at the 5 cards drawn and each enemy's intent (an icon and a number: attack 7, block 5, attack 3 x 2, buff) | Hand fans in over 0.4 s; intents sit above the enemies | 3 to 8 s | None |
+| 1. Read | Looks at the 5 cards drawn and each enemy's intent (an icon and words: Attack 7, Block 5, Attack 3x2, Stronger +2) | Hand fans in over 0.4 s; intents sit above the enemies | 3 to 8 s | None |
 | 2. Raise | Taps a card | Card lifts and grows to 1.6x showing its full text; valid targets glow | 0.12 s | None |
 | 3. Play | Taps the glowing enemy (or taps the raised card again if it has no target) | Card flies to the target in 0.25 s, hit flash, a damage or block number rises for 0.6 s; heavy low thump or metal clink | 0.25 s per card | Damage, block, or a status |
 | 4. Repeat | Plays more cards while energy lasts (3 per turn, cards cost 0 to 3) | Energy pips go out as they are spent | 5 to 15 s | Kills pay out at once (enemy falls, Ash text) |
@@ -140,26 +140,28 @@ Short hits (cards, kills) are balanced by a run-length goal (the Warden) and a l
 ### 3.1 Time to fun
 
 - Load to first input: 3 s or less on a mid phone (5 s budget). First card played: 10 s or less after load. First reward (the first enemy takes damage): 12 s or less. The game starts in fight 1 with no menu.
-- **What teaches the game (no wall of text):** fight 1 is the tutorial and has a fixed opening hand of the Strikes and Guards in the deck (Cinder has 2 Strikes and 3 Guards in 10 cards, Ward and Spark 3 and 3) against one enemy that attacks for 5. The `TeachOverlay` hand from `packages/core/src/teach.ts` (key `first-fight`) shows tap a card, then tap the enemy, then End Turn. The first reward screen shows one line ("Pick 1. Skip heals 6."). Each hint is one gesture and one 31-unit line, shown once, and saved.
+- **What teaches the game (no wall of text):** fight 1 is the tutorial and has a fixed opening hand of the Strikes and Guards in the deck (Cinder has 2 Strikes and 3 Guards in 10 cards, Ward and Spark 3 and 3) against one enemy that attacks for 5. On a new save a **coach line** (`coach()` in `src/play.ts`, a pill at the top of the fight screen, one sentence at 34 design units) names the one next action and a ghost hand points at it, following the state of the fight: "Tap a red attack card to pick it up.", then "Now tap the enemy to play it.", then (after the first hit, with the rat about to hit for 5) "It hits for 5. Block it with a Guard.", then "Out of energy. Tap End Turn." if nothing is playable; End Turn also pulses when nothing is playable, in every fight. The coach is not a fixed script, so it still makes sense if the player acts in another order. It ends, and is remembered in the save (`taught:first-fight`), when fight 1 ends or the player taps Skip. The enemy intent says what it does in words ("Attack 5") and cards say "Damage" or "Block", not "dmg". The first reward screen says "Tap a card to add it to your deck" and its Skip button says what Skip does ("Skip (heal 6)"). `e2e/cinderdeck-first-fight.spec.ts` checks the coach text at each step.
 
 ### 3.2 Screens and hierarchy
 
 Screen list: title (Play or Continue, Daily, Deck, Heat, Vault, Fast, Calm, streak line, mute), fight, card reward, rest, upgrade picker, "You fell" (revive or end the run), pause (Resume and Home; Home abandons the run and keeps the Ash for the fights won), end of run (win and loss), vault (cards and Ash progress) with a second page for the 12 achievements. Settings are the Fast and Calm toggles on the title and the mute button. The game uses the shared Pixi scene (the DOM and text shell from #252 is not used).
 
 ```
-Fight screen (1280 x 720)
+Fight screen (1280 x 720), after the 30 Nov rework
 +--------------------------------------------------------------+
-| [II]  Fight 5 / 12  Foundry         Ash 12            [mute] |
+| Fight 5 / 12 Foundry   [ coach: Tap a red attack card ]  [II][m]|
+| Ash 12                     (first fight only)            [Skip]|
 |                                                              |
-|     [ATK 7]          [ATK 3x2]          [BLOCK 5]            |
-|   Cinder Rat        Slag Imp          Rust Guard             |
-|   HP 18/22          HP 16/16          HP 24/24               |
-|   (enemies, 3 at most, each 200 units wide)                  |
-|                                                              |
-| HP 41/60  Block 5    ( 3 energy: o o o )                     |
+| HP 41/60              [Attack 7]  [Attack 3x2]               |
+| ======== (bar)           enemies, up to 3 (235 apart)        |
+| Block 5  Thorns 2     Cinder Rat   Slag Imp                   |
+| Energy 3/3            HP 18/22     HP 16/16        [End Turn] |
+| (o)(o)(o)                                          Draw 7 Disc 3|
+|                    (clear band, about 70 units)              |
 |  ___   ___   ___   ___   ___                                 |
-| |Str| |Grd| |Str| |Kin| |Grd|     [Draw 7] [Discard 3]       |
-| | 1 | | 1 | | 1 | | 1 | | 1 |     [  End Turn  ]            |
+| |Str| |Grd| |Str| |Kin| |Grd|   hand: 230 x 265, bottom 704  |
+| | 6 | | 5 | | 6 | | 5 | | 5 |                                 |
+| |Damage Block ...                                            |
 +--------------------------------------------------------------+
 ```
 
@@ -175,7 +177,7 @@ End-of-run screen (loss)
 +--------------------------------------------------------------+
 ```
 
-What the player must read, in priority order: (1) enemy intents, (2) the hand and each card's cost and number, (3) energy, (4) own HP and block, (5) enemy HP, (6) draw and discard counts, (7) Ash and fight number. Card text on the board is limited to the number and a keyword icon (for example "6" with a sword, "5" with a shield, "Burn 3"), kept at 31 design units or more; the full text appears at 1.6x when the card is raised. Tap targets: cards 230 x 300, End Turn 240 x 88, enemies at least 88 units.
+What the player must read, in priority order: (1) enemy intents, (2) the hand and each card's cost and number, (3) energy, (4) own HP and block, (5) enemy HP, (6) draw and discard counts, (7) Ash and fight number. Card text on the board is limited to the number and a keyword icon (for example "6" with a sword, "5" with a shield, "Burn 3"), kept at 31 design units or more; the full text appears at 1.6x when the card is raised. The player's HP, Block and Energy sit in a column at the left (x 28, y 140 to 340) and End Turn, the piles and Skip in a column at the right, so the band between the enemies and the hand (y 400 to 440) stays clear and a raised card (which grows to 1.3x and reaches y 353) does not cover them. Tap targets: cards 230 x 265, End Turn 240 x 88, enemies 220 x 300.
 
 ### 3.3 Accessibility
 
@@ -332,10 +334,11 @@ The other "Measured" cells are empty: the first build exists but nobody has time
 
 ### 6.4 Status, risks and open questions
 
-Status: first build, 2026-11-29. The sim, all screens, the meta layer, saves, audio, the teach demo and the test hook exist; 83 tests pass. Not done: a playtest by real people, music chosen by ear, a hook check, the colour-blind check, covers and a preview video, portal checklists. Changes from the intent doc, all made to meet the 6.3 lines: 40 cards instead of 48 and 15 enemy types instead of 18; the Cinder starter deck is 2 Strikes, 2 Guards, 2 Cinder Skin, 2 Kindle and 2 Flare (Kindle burn 5, Flare 5 and burn 3, Cinder Skin block 8 and burn 3); Cellar enemies were made 20 to 30% stronger and Foundry and Belfry 7 to 16%; the zone bands were lowered (6.3); the raised card grows to 1.3x, not 1.6x, and carries its text.
+Status: first build, 2026-11-29; fight screen and first-fight coach reworked 2026-11-30 (#304) after the owner played it and found the UI squashed and unclear (the old screen put HP, Block and Energy in one row that touched the top of the hand, with the Skip button, the intent and the teach caption crowded together). The rework is checked by screenshots at 852 x 393 and 1280 x 720 and by `e2e/cinderdeck-first-fight.spec.ts`; whether a cold player now plays a card unaided is not known until the cold playtest. The sim, all screens, the meta layer, saves, audio, the teach demo and the test hook exist; 83 tests pass. Not done: a playtest by real people, music chosen by ear, a hook check, the colour-blind check, covers and a preview video, portal checklists. Changes from the intent doc, all made to meet the 6.3 lines: 40 cards instead of 48 and 15 enemy types instead of 18; the Cinder starter deck is 2 Strikes, 2 Guards, 2 Cinder Skin, 2 Kindle and 2 Flare (Kindle burn 5, Flare 5 and burn 3, Cinder Skin block 8 and burn 3); Cellar enemies were made 20 to 30% stronger and Foundry and Belfry 7 to 16%; the zone bands were lowered (6.3); the raised card grows to 1.3x, not 1.6x, and carries its text.
 
 | Risk or question | Test that would answer it |
 |---|---|
+| A cold player may still not understand the fight screen (the owner found the first version squashed and unclear; the rework is untested on anyone else) | Cold playtest with `?playtest=1`: does the player play a card within 10 s with no help, and which of intent, energy and block do they ask about. If the first card takes over 15 s for 2 of 5 players, the coach needs rework |
 | Deckbuilders are a crowded genre on itch.io, and the reference game is well known (hook check, 29 Nov) | Play Slay the Web and Demon Bluff for ten minutes each (run length, phone readability, thumb play, daily mode); one more portal search for CrazyGames and Poki |
 | Card text at 31 design units may not fit useful rules on a card | Layout test at 852 x 393 with the 12 longest card texts; if any need more than 3 lines of 14 characters, the card is simplified |
 | Balance of 40 cards, 15 enemies and 3 decks is the largest balance job in the portfolio, and the numbers were tuned against one greedy bot | Cold playtests with the win rate logged against the bot's for fights 1 to 6; the pass lines in `src/sim/balance.test.ts` fail if a card or enemy number change breaks them |
@@ -365,8 +368,8 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 2.2 | 1 | First session, total time and replay drivers are quantified, but all are estimates with no data |
 | 2.3 | 2 | 10 rewards with trigger and interval, short hits balanced against a run goal and the vault |
 | 2.4 | 2 | No purchases, Ash source and costs, ad rules and the dark patterns avoided are all stated |
-| 3.1 | 2 | 3 s load, 10 s to first card, fight 1 as the tutorial with a fixed hand and one gesture |
-| 3.2 | 2 | Screen list, two ASCII wireframes, reading priority, card text limit and tap target sizes |
+| 3.1 | 2 | 3 s load, 10 s to first card, fight 1 as the tutorial with a fixed hand and a coach line that names one next action and follows the fight state; checked by an e2e spec, not yet by a person |
+| 3.2 | 2 | Screen list, two ASCII wireframes (the fight one redrawn after the rework), reading priority, the left and right column layout, card text limit and tap target sizes |
 | 3.3 | 1 | Shapes, icons and visual twins are done; reduced motion is not fully designed and colour-blind is not tested |
 | 3.4 | 2 | Three device rows with orientation, safe area, and card pixel sizes at three iframe sizes |
 | 4.1 | 2 | Five brief choices, the light-follows-HP idea, a palette proposal and a feel profile |

@@ -128,13 +128,13 @@ export function faceLabel(inst: CardInst): { big: string; small: string } {
   const c = cardDef(inst.id);
   const n = numbers(inst);
   if (c.type === "junk") return { big: "-", small: "Junk" };
-  if (n.dmg > 0) return { big: n.hits > 1 ? `${n.dmg}x${n.hits}` : `${n.dmg}`, small: c.target === "all" ? "all" : "dmg" };
-  if (n.block > 0) return { big: `${n.block}`, small: "block" };
-  if (n.burn > 0) return { big: `${n.burn}`, small: "burn" };
-  if (n.thorns > 0) return { big: `${n.thorns}`, small: "thorns" };
-  if (n.heal > 0) return { big: `${n.heal}`, small: "heal" };
-  if (n.draw > 0) return { big: `+${n.draw}`, small: "draw" };
-  return { big: `+${n.energy}`, small: "energy" };
+  if (n.dmg > 0) return { big: n.hits > 1 ? `${n.dmg}x${n.hits}` : `${n.dmg}`, small: c.target === "all" ? "Damage all" : "Damage" };
+  if (n.block > 0) return { big: `${n.block}`, small: "Block" };
+  if (n.burn > 0) return { big: `${n.burn}`, small: "Burn" };
+  if (n.thorns > 0) return { big: `${n.thorns}`, small: "Thorns" };
+  if (n.heal > 0) return { big: `${n.heal}`, small: "Heal" };
+  if (n.draw > 0) return { big: `+${n.draw}`, small: "Draw" };
+  return { big: `+${n.energy}`, small: "Energy" };
 }
 
 export interface StarterDeck {

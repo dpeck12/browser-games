@@ -16,6 +16,7 @@ import {
   displayStyle,
   drawHalftone,
   gameAudioHost,
+  handPose,
   itchLinks,
   mix,
   openLink,
@@ -35,7 +36,7 @@ import { clearRun, loadDailyLive, loadRun, saveDailyLive, saveRun } from "./run-
 import { SFX } from "./sfx";
 import { ENERGY, canPlay, incomingDamage, intentDamage, intentOf, livingEnemies, needsTarget, type EnemyState, type FightEvent } from "./sim/battle";
 import { greedy } from "./sim/bots";
-import { VAULT, cardDef, STARTER_DECKS, vaultCost, type CardInst, type DeckId } from "./sim/cards";
+import { VAULT, cardDef, numbers, STARTER_DECKS, vaultCost, type CardInst, type DeckId } from "./sim/cards";
 import { FIGHT_COUNT, MAX_HEAT, REST_AFTER, ZONE_NAMES, enemyDef, heatRules, zoneOf, type Intent } from "./sim/enemies";
 import { act, beginEnemyTurn, enemyTurnStep, finishEnemyTurn, newRun, runScore, startFight, upgradable, type Action, type Run } from "./sim/run";
 import { theme } from "./theme";
@@ -92,8 +93,16 @@ interface Flier {
 
 const ENEMY_Y = 225;
 const ENEMY_STEP = 235;
-const ROW_Y = 410;
-const HAND_BOTTOM = 712;
+/** Left column: the player's HP, block and energy sit beside the enemies, so the band above the hand stays clear. */
+const HP_Y = 140;
+const BLOCK_Y = 218;
+const ENERGY_Y = 268;
+const PIPS_Y = 316;
+const COL_X = 28;
+/** Right column under pause and mute: Skip (first fight only), End Turn, the piles. */
+const END_Y = 262;
+const PILES_Y = 324;
+const HAND_BOTTOM = 704;
 const DRAW_PILE = { x: 90, y: 700 };
 
 export class PlayScene extends Scene {
@@ -125,6 +134,8 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   private readonly pauseButton = new PauseButton(T.text);
   private readonly teach: TeachOverlay;
+  private readonly coachG = new Graphics();
+  private readonly coachText = new Text({ text: "", style: displayStyle(theme, 34, { fill: T.text, align: "center", wordWrap: true, wordWrapWidth: 640 }) });
   private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
   private readonly end = new EndPanel(theme);
@@ -201,7 +212,7 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
-    this.teach = new TeachOverlay(game.storage, "first-fight", { color: T.text, textColor: T.text, panelColor: T.surface, fontFamily: displayFamily(theme) });
+    this.teach = new TeachOverlay(game.storage, "first-fight", { color: T.text, textColor: T.text, panelColor: T.surface, fontFamily: displayFamily(theme), quietSkip: true });
     this.music = new MusicPlayer(gameAudioHost(audio));
     this.breaks = new RunBreaks(portal);
     this.meta = createMeta(game.storage);
@@ -397,7 +408,10 @@ export class PlayScene extends Scene {
     }
 
     this.teach.root.visible = this.teach.active && this.mode === "fight" && this.turn === "player" && !this.game.blocked;
-    if (this.teach.root.visible) this.teach.update(dt);
+    if (this.teach.root.visible) {
+      this.teach.update(dt);
+      this.drawCoach();
+    }
 
     this.tickEffects(dt);
     this.draw();
@@ -545,16 +559,55 @@ export class PlayScene extends Scene {
     this.startMusic();
     this.persist();
     if (run.fightNo === REST_AFTER[0] || run.fightNo === 12) this.banner(run.fightNo === 12 ? "The Ashen Warden" : "Elite");
-    // Fight 1 of a new save: a three-step demo (tap a card, tap the enemy, end the turn).
+    // Fight 1 of a new save: the coach (see `coach`) names the one next action at each moment and points at it. The
+    // overlay holds the Skip button and the "taught" flag; its own ghost hand is parked off screen.
     if (run.fightNo === 1 && !this.teach.progress.taught && !this.botOn) {
-      const v = this.handViews[0];
-      const r = v ? v.targetRect() : { x: 400, y: 500, w: CARD_W, h: CARD_H };
-      this.teach.start([
-        { kind: "tap", at: { x: r.x + r.w / 2, y: r.y + 60 }, label: "Tap a card" },
-        { kind: "tap", at: { x: this.enemyRect(0).x + CARD_W / 2, y: ENEMY_Y }, label: "Tap the enemy to play it" },
-        { kind: "tap", at: { x: this.game.viewWidth - 150, y: 330 }, label: "Then end your turn" },
-      ]);
+      this.teach.start([{ kind: "tap", at: { x: -2000, y: -2000 } }]);
     } else if (!this.teach.progress.taught && run.fightNo > 1) this.teach.markTaught();
+  }
+
+  /**
+   * The one thing to do next, for fight 1 of a new save: a sentence and where to tap. It follows the state of the
+   * fight, so it still makes sense if the player does things in another order.
+   */
+  private coach(): { text: string; at: { x: number; y: number } } | null {
+    const f = this.run?.fight;
+    if (!f || this.mode !== "fight" || this.turn !== "player") return null;
+    const centre = (r: { x: number; y: number; w: number; h: number }): { x: number; y: number } => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    const alive = livingEnemies(f);
+    const playable = f.hand.map((_, i) => i).filter((i) => canPlay(f, i));
+    if (playable.length === 0 && this.raised < 0) return { text: "Out of energy. Tap End Turn.", at: centre(this.endTurnButton.bounds) };
+    if (this.raised >= 0) {
+      const v = this.handViews[this.raised];
+      if (needsTarget(f, this.raised) || (alive.length > 0 && cardDef(f.hand[this.raised]!.id).target === "enemy")) {
+        const en = alive.find((x) => x.uid === this.target) ?? alive[0];
+        return en ? { text: "Now tap the enemy to play it.", at: this.enemyCenter(en.uid) } : null;
+      }
+      return v ? { text: "Tap the card again to play it.", at: centre(v.targetRect()) } : null;
+    }
+    const cardAt = (i: number): { x: number; y: number } => centre(this.handRect(i));
+    const blockIdx = playable.find((i) => numbers(f.hand[i]!).block > 0);
+    const incoming = Math.max(0, incomingDamage(f) - f.block);
+    if (this.attacksThisTurn > 0 && incoming > 0 && blockIdx !== undefined) return { text: `It hits for ${incoming}. Block it with a Guard.`, at: cardAt(blockIdx) };
+    const atkIdx = playable.find((i) => cardDef(f.hand[i]!.id).type === "attack");
+    if (atkIdx !== undefined && alive.length > 0) return { text: "Tap a red attack card to pick it up.", at: cardAt(atkIdx) };
+    return { text: "Tap a card to pick it up.", at: cardAt(playable[0]!) };
+  }
+
+  private drawCoach(): void {
+    const c = this.coach();
+    const g = this.coachG.clear();
+    this.coachText.visible = c !== null;
+    if (!c) return;
+    const vw = this.game.viewWidth;
+    setText(this.coachText, c.text);
+    const w = Math.min(660, this.coachText.width + 56);
+    g.roundRect(vw / 2 - w / 2, 36, w, 62, 18).fill({ color: T.surface, alpha: 0.94 }).stroke({ color: T.accent, width: 4 });
+    this.coachText.position.set(vw / 2, 67);
+    const pose = handPose({ kind: "tap", at: c.at }, this.time);
+    const radius = pose.pressed ? 26 : 34;
+    g.circle(pose.x, pose.y, radius).fill({ color: T.text, alpha: 0.85 * pose.alpha }).stroke({ color: T.ink, width: 4, alpha: 0.5 * pose.alpha });
+    if (pose.pressed) g.circle(pose.x, pose.y, radius + 22).stroke({ color: T.text, width: 5, alpha: 0.7 * pose.alpha });
   }
 
   /** The run ended (won, lost or abandoned): record it and show the summary. */
@@ -821,7 +874,6 @@ Revive once at 20% HP and keep climbing.`;
       const f = this.fight;
       const alive = livingEnemies(f);
       if (alive.length > 0 && !alive.some((e) => e.uid === this.target)) this.target = alive[0]!.uid;
-      if (this.teach.active && this.teach.progress.step?.label === "Tap a card") this.teach.complete();
     } else this.raised = -1;
   }
 
@@ -843,7 +895,6 @@ Revive once at 20% HP and keep climbing.`;
 
   private endPlayerTurn(): void {
     if (this.turn !== "player" || this.mode !== "fight") return;
-    if (this.teach.active && this.teach.progress.step?.label === "Then end your turn") this.teach.complete();
     this.raised = -1;
     this.doAction({ t: "end" });
   }
@@ -875,7 +926,6 @@ Revive once at 20% HP and keep climbing.`;
       const tgt = a.target >= 0 && cardDef(view.inst!.id).target !== "self" ? this.enemyCenter(a.target) : { x: this.game.viewWidth / 2, y: 520 };
       this.flyTo(view, tgt.x, tgt.y + 30, 0.25, true);
     }
-    if (this.teach.active && this.teach.progress.step?.label === "Tap the enemy to play it") this.teach.complete();
     this.handleEvents(events);
     this.syncHand(false);
     if (run.phase !== "fight") this.fightEnded();
@@ -925,6 +975,7 @@ Revive once at 20% HP and keep climbing.`;
   private fightEnded(): void {
     const run = this.run!;
     this.turn = "result";
+    if (this.teach.active) this.teach.markTaught();
     this.timer = run.phase === "over" && !run.won ? 1.0 : 0.9;
     this.raised = -1;
     this.persistAfterFight();
@@ -1052,7 +1103,7 @@ Revive once at 20% HP and keep climbing.`;
     this.overlay.visible = true;
     const heal = heatRules(run.heat).skipHeal;
     this.title.text = "";
-    this.heading.text = heal > 0 ? `Pick 1. Skip heals ${heal}.` : "Pick 1 card, or skip.";
+    this.heading.text = "Tap a card to add it to your deck";
     this.body.text = "";
     this.skipButton.setText(heal > 0 ? `Skip (heal ${heal})` : "Skip");
     this.showButtons([this.skipButton]);
@@ -1180,23 +1231,23 @@ Revive once at 20% HP and keep climbing.`;
           break;
         }
         case "block":
-          this.float(`+${e.amount} block`, 220, ROW_Y - 20, M.water ?? T.primary);
+          this.float(`+${e.amount} block`, 170, BLOCK_Y - 36, M.water ?? T.primary);
           this.audio.play(SFX.block);
           break;
         case "thorns":
-          this.float(`+${e.amount} thorns`, 220, ROW_Y - 20, T.accent);
+          this.float(`+${e.amount} thorns`, 170, BLOCK_Y - 36, T.accent);
           this.audio.play(SFX.block);
           break;
         case "heal":
           if (e.amount > 0) {
-            this.float(`+${e.amount}`, 120, ROW_Y - 20, T.positive);
+            this.float(`+${e.amount}`, 120, HP_Y - 40, T.positive);
             this.audio.play(SFX.heal);
           }
           break;
         case "hurt":
           if (e.amount > 0) {
             this.hurtFlash = calm ? 0 : 0.25;
-            this.float(`-${e.amount}`, 120, ROW_Y - 20, T.danger);
+            this.float(`-${e.amount}`, 120, HP_Y - 40, T.danger);
             this.audio.play(SFX.hurt);
             this.music.duck(0.6, 0.2, 0.5);
             if (!calm) this.shake.add(0.5);
@@ -1313,7 +1364,7 @@ Revive once at 20% HP and keep climbing.`;
     for (let i = 0; i < 3; i++) {
       const name = new Text({ text: "", style: displayStyle(theme, 34, { fill: T.text, stroke: { color: T.ink, width: 4 }, align: "center" }) });
       const hp = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.text, stroke: { color: T.ink, width: 4 } }) });
-      const intent = new Text({ text: "", style: displayStyle(theme, 46, { fill: T.text, stroke: { color: T.ink, width: 5 } }) });
+      const intent = new Text({ text: "", style: displayStyle(theme, 42, { fill: T.text, stroke: { color: T.ink, width: 5 } }) });
       const status = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, stroke: { color: T.ink, width: 4 }, align: "center" }) });
       for (const t of [name, hp, status]) t.anchor.set(0.5);
       intent.anchor.set(0, 0.5);
@@ -1328,13 +1379,15 @@ Revive once at 20% HP and keep climbing.`;
       this.floaters.push({ text, x: 0, y: 0, life: 0 });
     }
     for (const t of [this.hpText, this.blockText, this.energyText]) t.anchor.set(0, 0.5);
-    this.pileText.anchor.set(0, 0.5);
+    this.pileText.anchor.set(1, 0.5);
     this.fightText.anchor.set(0, 0);
     this.ashText.anchor.set(0, 0);
     this.bannerText.anchor.set(0.5);
     this.detailText.anchor.set(0.5);
     this.hud.addChild(this.hudG, this.fightText, this.ashText, this.hpText, this.blockText, this.energyText, this.pileText, this.bannerText, this.endTurnButton.root, this.pauseButton.root);
     this.handLayer.sortableChildren = false;
+    this.coachText.anchor.set(0.5);
+    this.teach.root.addChild(this.coachG, this.coachText);
     this.title.anchor.set(0.5);
     this.heading.anchor.set(0.5);
     this.body.anchor.set(0.5);
@@ -1422,14 +1475,14 @@ Revive once at 20% HP and keep climbing.`;
     this.fightText.position.set(24, 14);
     this.ashText.position.set(24, 58);
     this.bannerText.position.set(vw / 2, 150);
-    this.hpText.position.set(24, ROW_Y);
-    this.blockText.position.set(300, ROW_Y);
-    this.energyText.position.set(480, ROW_Y);
-    this.pileText.position.set(24, 326);
-    this.endTurnButton.place(vw - 150, 335);
+    this.hpText.position.set(COL_X, HP_Y);
+    this.blockText.position.set(COL_X, BLOCK_Y);
+    this.energyText.position.set(COL_X, ENERGY_Y);
+    this.pileText.position.set(vw - 30, PILES_Y);
+    this.endTurnButton.place(vw - 150, END_Y);
     this.mute.place(vw - 104, 12);
     this.pauseButton.place(vw - 204, 12);
-    this.teach.placeSkip(vw / 2 - 75, 14);
+    this.teach.placeSkip(vw - 166, 104);
     this.readyG.clear().rect(-640, 0, vw + 1280, H).fill({ color: T.overlay, alpha: 0.78 });
     this.readyTitle.position.set(vw / 2, H / 2 - 40);
     this.readyHint.position.set(vw / 2, H / 2 + 30);
@@ -1478,16 +1531,22 @@ Revive once at 20% HP and keep climbing.`;
       if (inFight && f) {
         setText(this.hpText, `HP ${f.hp}/${f.maxHp}`);
         setText(this.blockText, `Block ${f.block}${f.thorns > 0 ? `  Thorns ${f.thorns}` : ""}`);
-        setText(this.energyText, `Energy`);
+        setText(this.energyText, `Energy ${f.energy}/${ENERGY}`);
         setText(this.pileText, `Draw ${f.drawPile.length}  Discard ${f.discard.length}`);
         const incoming = this.turn === "player" ? Math.max(0, incomingDamage(f) - f.block) : 0;
-        // HP bar under the row text.
-        h.roundRect(24, ROW_Y + 24, 240, 12, 6).fill({ color: T.ink, alpha: 0.7 });
-        h.roundRect(24, ROW_Y + 24, 240 * Math.max(0, f.hp / f.maxHp), 12, 6).fill(f.hp / f.maxHp > 0.35 ? T.positive : T.danger);
-        if (incoming > 0) h.roundRect(24 + 240 * Math.max(0, (f.hp - incoming) / f.maxHp), ROW_Y + 24, 240 * Math.min(f.hp, incoming) / f.maxHp, 12, 6).fill({ color: T.danger, alpha: 0.75 });
+        // HP bar under the HP text.
+        const BAR = 240;
+        h.roundRect(COL_X, HP_Y + 28, BAR, 14, 7).fill({ color: T.ink, alpha: 0.7 });
+        h.roundRect(COL_X, HP_Y + 28, BAR * Math.max(0, f.hp / f.maxHp), 14, 7).fill(f.hp / f.maxHp > 0.35 ? T.positive : T.danger);
+        if (incoming > 0) h.roundRect(COL_X + BAR * Math.max(0, (f.hp - incoming) / f.maxHp), HP_Y + 28, (BAR * Math.min(f.hp, incoming)) / f.maxHp, 14, 7).fill({ color: T.danger, alpha: 0.75 });
         for (let i = 0; i < ENERGY; i++) {
-          const cx = 640 + i * 46;
-          h.circle(cx, ROW_Y, 17).fill(i < f.energy ? T.accent : { color: T.ink, alpha: 0.6 }).stroke({ color: T.accent, width: 3 });
+          const cx = COL_X + 22 + i * 56;
+          h.circle(cx, PIPS_Y, 21).fill(i < f.energy ? T.accent : { color: T.ink, alpha: 0.6 }).stroke({ color: T.accent, width: 3 });
+        }
+        // Nothing left to play: End Turn pulses, so the next action is obvious.
+        if (this.turn === "player" && this.mode === "fight" && !this.botOn && this.raised < 0 && !f.hand.some((_, i) => canPlay(f, i))) {
+          const eb = this.endTurnButton.bounds;
+          h.roundRect(eb.x - 10, eb.y - 10, eb.w + 20, eb.h + 20, 24).stroke({ color: T.accent, width: 6, alpha: 0.45 + 0.4 * Math.sin(this.time * 6) });
         }
       }
     }
@@ -1498,7 +1557,7 @@ Revive once at 20% HP and keep climbing.`;
     const cx = r.x + r.w / 2;
     const def = enemyDef(en.def);
     const col = theme.entities[hashIndex(def.id) % 4]!;
-    const scale = def.kind === "boss" ? 1.45 : def.kind === "elite" ? 1.2 : 1;
+    const scale = def.kind === "boss" ? 1.35 : def.kind === "elite" ? 1.2 : 1;
     const lunge = this.lungeUid === en.uid && this.lungeT > 0 && !this.settings.calm ? Math.sin((this.lungeT / 0.3) * Math.PI) * 22 : 0;
     const by = ENEMY_Y + lunge;
     const rad = 56 * scale;
@@ -1531,8 +1590,10 @@ Revive once at 20% HP and keep climbing.`;
     tx.intent.visible = !en.dead;
     if (!en.dead) {
       setText(tx.intent, intentLabel(en, intent));
-      tx.intent.position.set(cx - 12, 124);
-      this.drawIntentIcon(e, intent, cx - 52, 124);
+      // Icon and words as one centred group, so "Attack 5" reads as a sentence about the next move.
+      const gw = 44 + tx.intent.width;
+      tx.intent.position.set(cx - gw / 2 + 44, 134);
+      this.drawIntentIcon(e, intent, cx - gw / 2 + 18, 134);
       tx.intent.style.fill = intent.k === "atk" || (intent.k === "junk" && intent.dmg) ? T.danger : T.text;
     }
     setText(tx.name, themeCase(theme, def.name));
@@ -1622,15 +1683,14 @@ function intentLabel(e: EnemyState, i: Intent): string {
   const d = intentDamage(e, i);
   switch (i.k) {
     case "atk":
-      return d.hits > 1 ? `${d.per}x${d.hits}` : `${d.per}`;
+      return d.hits > 1 ? `Attack ${d.per}x${d.hits}` : `Attack ${d.per}`;
     case "blk":
-      return `${i.n}`;
+      return `Block ${i.n}`;
     case "buff":
-      return `Str +${i.str}`;
+      return `Stronger +${i.str}`;
     case "junk":
-      return i.dmg ? `${d.per} +Ash` : `Ash ${i.n}`;
+      return i.dmg ? `Attack ${d.per} +Ash` : `Adds ${i.n} Ash`;
     case "shield":
-      return `All ${i.n}`;
+      return `Shields all ${i.n}`;
   }
 }
-
