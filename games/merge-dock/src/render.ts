@@ -2,18 +2,11 @@ import { Container, Graphics, Text } from "pixi.js";
 import { darken, displayStyle, drawGlow, drawShadow, drawVignette, lightColour, mix, moodGradient, objectRadius, verticalGradient } from "@bg/core";
 import type { Cue } from "./sound";
 import { theme } from "./theme";
+import { DOCK_X, DOCK_Y, EDGE, H, PORTRAIT, SHIP_X, SHIP_Y, SHIP_ZONE, SIGN_Y, SLOT, SLOT_GAP, SUN, W } from "./layout";
 import { SLOT_COUNT, TUNING, emptySlots, lineOf, tierOf, type DayState, type DockEvent } from "./sim/dock";
 
-/** Dock layout on the 1280x720 design stage. */
-export const SLOT = 150;
-export const SLOT_GAP = 14;
-export const DOCK_X = 548;
-export const DOCK_Y = 168;
-/** Where crates can be dropped to deliver them. */
-export const SHIP_ZONE = { x: 30, y: 150, w: 470, h: 520 };
-const SHIP_X = 265;
-const SHIP_Y = 520;
-const SIGN_Y = 200;
+// Dock layout: every position comes from layout.ts (landscape 1280x720, or the portrait 720x1280 prototype, #286).
+export { DOCK_X, DOCK_Y, SHIP_ZONE, SLOT, SLOT_GAP };
 
 /** Harbour palettes from the theme: Fishers' Quay (sunny) and Tea Wharf (evening, the same hues darkened). */
 const HARBOURS = [
@@ -367,7 +360,51 @@ export class DockView {
     this.popupList.push({ text: t, life: 0.9 });
   }
 
+  /**
+   * Portrait backdrop (#286): the same harbour turned a quarter turn. The sea runs across the top, the dock planks across
+   * the bottom, and the dock edge (shadow, foam, bollards) is horizontal at `EDGE`.
+   */
+  private drawBackgroundPortrait(): void {
+    const g = this.bg;
+    const pal = HARBOURS[this.harbour]!;
+    const e = EDGE;
+    const light = lightColour(theme);
+    g.rect(0, 0, W, H).fill(moodGradient(theme, pal.sky));
+    // The sun sets on the horizon at the right, between the header text and the Mute and Pause buttons' row.
+    drawGlow(g, theme, SUN.x, SUN.y, 40, pal.sun);
+    g.circle(SUN.x, SUN.y, 40).fill(pal.sun).circle(SUN.x - 10, SUN.y - 12, 11).fill({ color: light, alpha: 0.3 });
+    g.rect(0, 120, W, e - 120).fill(verticalGradient(mix(pal.seaTop, light, 0.18), pal.seaTop));
+    g.rect(0, 370, W, e - 370).fill(verticalGradient(mix(pal.seaBottom, pal.seaTop, 0.4), pal.seaBottom));
+    g.rect(0, 120, W, 6).fill({ color: light, alpha: 0.35 });
+    g.rect(0, e, W, H - e).fill(pal.plank);
+    for (let y = e; y < H; y += 34) g.rect(0, y, W, 3).fill(pal.plankDark);
+    for (let x = 0; x < W; x += 190) g.rect(x, e, 3, H - e).fill({ color: pal.plankDark, alpha: 0.5 });
+    for (let i = 0; i < 9; i++) {
+      const w = 70 - i * 6;
+      g.roundRect(SUN.x - w / 2 + (i % 2 ? 8 : -8), 150 + i * 30, w, 7, 3).fill({ color: light, alpha: 0.55 - i * 0.05 });
+    }
+    // Plank grain and knots from fixed offsets, so the dock looks the same every frame and every run.
+    for (let y = e + 17; y < H; y += 34) {
+      for (let k = 0; k < 3; k++) {
+        const gx = (y * 7 + k * 211) % (W - 130);
+        g.roundRect(gx, y, 60 + ((y + k * 37) % 70), 2, 1).fill({ color: pal.plankDark, alpha: 0.28 });
+      }
+      const kx = 30 + ((y * 13) % (W - 60));
+      g.ellipse(kx, y, 9, 5).fill({ color: pal.plankDark, alpha: 0.35 }).ellipse(kx - 2, y - 1, 4, 2).fill({ color: light, alpha: 0.12 });
+    }
+    for (let i = 4; i >= 1; i--) g.rect(0, e - i * 12, W, i * 12).fill({ color: "#000000", alpha: 0.05 });
+    g.rect(0, e - 12, W, 12).fill({ color: light, alpha: 0.22 });
+    g.rect(0, e, W, 8).fill({ color: light, alpha: 0.28 });
+    g.rect(0, e + 8, W, 4).fill({ color: pal.plankDark, alpha: 0.4 });
+    for (const x of [100, 360, 620]) g.circle(x, e, 16).fill(theme.colors.ink).circle(x, e, 10).fill(theme.materials.metal!).circle(x - 4, e - 4, 4).fill({ color: light, alpha: 0.5 });
+    drawVignette(g, theme, W, H);
+  }
+
   private drawBackground(): void {
+    if (PORTRAIT) {
+      this.drawBackgroundPortrait();
+      return;
+    }
     const g = this.bg;
     const pal = HARBOURS[this.harbour]!;
     // Depth (#234): the sky and the sea are gradients (lighter at the horizon), the dock throws a soft shadow on the
@@ -411,9 +448,13 @@ export class DockView {
   }
 
   private drawWaves(g: Graphics, time: number): void {
-    for (let row = 0; row < 6; row++) {
-      const y = 160 + row * 95;
-      for (let x = -40 + ((time * 30 + row * 37) % 120); x < 520; x += 120) {
+    // Landscape: six rows in the sea on the left. Portrait: five rows across the sea on top.
+    const rows = PORTRAIT ? 5 : 6;
+    const step = PORTRAIT ? 90 : 95;
+    const xMax = PORTRAIT ? W : 520;
+    for (let row = 0; row < rows; row++) {
+      const y = 160 + row * step;
+      for (let x = -40 + ((time * 30 + row * 37) % 120); x < xMax; x += 120) {
         g.roundRect(x, y + Math.sin(time * 1.5 + row) * 4, 54, 6, 3).fill({ color: HARBOURS[this.harbour]!.wave, alpha: 0.5 });
       }
     }

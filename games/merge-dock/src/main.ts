@@ -1,5 +1,6 @@
 import { Game, GameAudio, attachPlaytest, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
+import { H, PORTRAIT, W } from "./layout";
 import { PlayScene } from "./play";
 import { loadDockSamples } from "./sound";
 import { theme } from "./theme";
@@ -18,7 +19,8 @@ if (import.meta.env.DEV) {
   if (day) startDay = Number(day) - 1;
 }
 
-const game = new Game({ id: "merge-dock", parent, background: theme.colors.bg, orientation: "landscape" });
+// Portrait (#286, prototype, `?layout=portrait` only) uses a 720x1280 stage and no "turn sideways" screen; see layout.ts.
+const game = new Game({ id: "merge-dock", parent, background: theme.colors.bg, orientation: PORTRAIT ? "any" : "landscape", designWidth: W, designHeight: H });
 
 // Footer wording: index.html holds a neutral line with no portal name (GamePix rejects any portal name there).
 // Only CrazyGames gets its account-save wording.

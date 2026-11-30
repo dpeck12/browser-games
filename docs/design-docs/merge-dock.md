@@ -183,10 +183,21 @@ Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`); the upgrade sho
 
 | Device | Input | Notes (orientation, safe area, iframe sizes) |
 |---|---|---|
-| Touch phone or tablet | Drag crates, tap buttons (88 px) | Landscape; upright shows the rotate notice and pauses the day. GamePix build allows any orientation. Safe area handled by `Game`. |
+| Touch phone or tablet | Drag crates, tap buttons (88 px) | Landscape; upright shows the rotate notice and pauses the day. GamePix build allows any orientation. Safe area handled by `Game`. A portrait layout exists as an opt-in prototype (`?layout=portrait`, see 3.5); it is not the default and no portal build uses it. |
 | Mouse | Same as touch | Letterboxed 16:9 stage, not expanded. |
 | Keyboard | P (and Esc, except Playgama) pause, M mute, Esc leaves the shop | No other keys. |
 | Portal iframe sizes | CrazyGames 800x450, 907x510, 1280x720, 1920x1080 in `e2e/iframe.spec.ts` | At 800x450 the stage scale is about 0.575, so a 150 px slot is about 86 px on screen; not otherwise checked beyond the first gameplay screen. |
+
+### 3.5 Portrait layout (prototype, #286)
+
+Why: the goal is a phone app, and phone players mostly hold the device upright with one hand. Portrait is a second stage of the same game, chosen once at page load by `src/layout.ts` (`?layout=portrait` only for now); the rules, economy and sim are untouched. Landscape values are unchanged.
+
+- **Stage:** 720 by 1280 design px (landscape 1280 by 720), letterboxed like landscape; the rotate notice is off.
+- **Top, y 0 to 620:** header (day and ship on the left, coins on the second line, Mute and Pause at the right), then the harbour: the ship at x 350 with its order sign and tide bar, the sun at x 480. The whole sea (x 20 to 700, y 130 to 620) is the delivery drop zone.
+- **Bottom, y 620 to 1280:** the dock planks. The 4 by 3 dock is the same 150 px slots with a 14 px gap, origin (39, 690), and the crate chute bar sits above it at y 650. The play hint is at y 1220. A drag from the dock to the ship is about 500 px, which is the longest drag in the game; the thumb reaches it without moving the hand.
+- **Overlays:** the title card is the bottom 608 px (x 20 to 700, y 648 to 1256) so the harbour and demo ship stay in view; the day-end panel is x 20 to 700, y 400 to 1256 with the result text wrapped to 620 px; Itch's Rate and More games links sit in a row under the goal bar instead of a column; the pause menu and shop are re-stacked (shop rows are one column with the Buy button under each description). The demo's Skip pill sits in the free sea at the right (x 560, y 135).
+- **Checks:** `e2e/merge-dock-portrait.spec.ts` (portrait phone: no rotate screen, every title text on screen, day 1 merge and delivery with real drags); unit tests and `e2e/merge-dock-delivery.spec.ts` for landscape. Checked by screenshot at 390 by 844 on 29 and 30 Nov 2026 (title, play, pause, shop, day clear, dock full, and Itch's links row in a `build:itch` build); the bot cleared day 1 in portrait with real drags; no real phone and no player has used it.
+- **Not done:** turning the phone mid-session (the layout is fixed at load), a taller-than-16:9 expand fit (very tall phones get bars above and below), portal orientation settings, and new covers and screenshots.
 
 ## 4. Aesthetics, audio and presentation
 
@@ -319,6 +330,7 @@ This is an as-built doc written on 2026-11-27 from commit e9c712f.
 | Day 6 may be too sudden a jump (second cargo line plus 3 order lines) | Playtest loss rate on days 5, 6 and 7 |
 | Hook is thin: orders are common; the tide must carry the pitch and cover | 150 px thumbnail test (done 27 Nov 2026 on `release/itch-covers/merge-dock-cover-630x500.png`): at 150 px the title and the two-small-fish-make-a-big-fish idea read clearly, at 50 px only the title does. It shows no ship and no tide, so it sells a generic merge game (#133 wants the tide and the ship led with); first 100 Playgama plays |
 | Shop text is 26 px; no keyboard play; no reduced motion | Shop text raised to 31 px on 27 Nov 2026 (checked by screenshot at 1280x720). Still open: keyboard selection and a reduced-motion setting |
+| Portrait is a prototype: drags are long (about 500 px dock to ship), the dock-to-ship thumb reach is untested, and the layout is fixed at load | Phone playtest in portrait against landscape: first-goal reach, first-session length, drag errors (#286, G3) |
 | The daily harbour and streak use the device clock | Accept, or move to a server date later |
 | Fog is time-based, so it cannot be skilled around; two chains plus fog may be fiddly | Playtest days 7, 9, 10 |
 
