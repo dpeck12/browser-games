@@ -50,6 +50,9 @@ const { colors, materials, scale } = theme;
 /** Earned and empty star colours (the empty one is a dim shade of the button/panel behind it). */
 const STAR_ON = materials.gold!;
 
+/** Playgama forbids the Esc key (rule 1.5.2); pause stays on P and the pause button. */
+const NO_ESCAPE = import.meta.env.VITE_PORTAL === "playgama";
+
 export class PlayScene extends Scene {
   private progress: Progress;
   private readonly view = new BoardView();
@@ -284,7 +287,7 @@ export class PlayScene extends Scene {
       }
 
       case "paused":
-        if (input.wasPressed("Escape") || input.wasPressed("KeyP") || (tap && this.primaryButton.contains(p)) || this.confirmKey()) this.resume();
+        if ((!NO_ESCAPE && input.wasPressed("Escape")) || input.wasPressed("KeyP") || (tap && this.primaryButton.contains(p)) || this.confirmKey()) this.resume();
         else if (tap && this.secondaryButton.contains(p)) this.toMenuFromPause();
         break;
 
@@ -308,7 +311,7 @@ export class PlayScene extends Scene {
     const p = this.pointer;
     if (this.hintTimer > 0 && (this.hintTimer -= dt) <= 0) this.hint = undefined;
 
-    if (input.wasPressed("Escape") || input.wasPressed("KeyP")) return this.pause();
+    if ((!NO_ESCAPE && input.wasPressed("Escape")) || input.wasPressed("KeyP")) return this.pause();
     if (input.wasPressed("KeyZ")) return this.undo();
     if (input.wasPressed("KeyR")) return this.restart();
     if (input.wasPressed("KeyH")) return void this.useHint();
