@@ -72,7 +72,10 @@ async function pixelsNear(page: Page, points: { x: number; y: number }[], rgb: [
     async ({ png, points, rgb, tol }) => {
       const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
       const k = img.width / window.innerWidth;
-      const c = new OffscreenCanvas(img.width, img.height);
+      // A plain canvas, not OffscreenCanvas: the webkit build Playwright ships has no OffscreenCanvas.
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
       const g = c.getContext("2d")!;
       g.drawImage(img, 0, 0);
       return points.map((p) => {
