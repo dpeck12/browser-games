@@ -19,7 +19,7 @@ const repoRoot = join(gameDir, "..", "..");
 const VAR = "VITE_MERGE_DOCK_LAYOUT";
 
 /** The default each portal mode builds with (a mode that is not listed must be landscape). */
-const EXPECTED: Record<string, "landscape" | "portrait" | "auto"> = {};
+const EXPECTED: Record<string, "landscape" | "portrait" | "auto"> = { itch: "auto" }; // #294: itch follows the screen; portals stay landscape
 
 /** The value `VAR` has in an env file's text, or undefined when it is not set there. */
 function valueIn(text: string): string | undefined {
@@ -65,6 +65,24 @@ describe("Merge Dock portal bundles stay landscape by default (#290)", () => {
           expect([l.portrait, l.W, l.H], `${mode} at ${w}x${h}`).toEqual([false, 1280, 720]);
         }
       }
+    }
+  });
+
+  it("only the itch env sets it, and only to auto (#294)", () => {
+    const setters = envFiles(gameDir).filter((f) => valueIn(readFileSync(join(gameDir, f), "utf8")) !== undefined);
+    expect(setters).toEqual([".env.itch"]);
+    expect(valueIn(readFileSync(join(gameDir, ".env.itch"), "utf8"))).toBe("auto");
+  });
+
+  it("itch follows the screen: portrait stage upright, landscape stage on its side; every other portal stays 1280x720 upright", () => {
+    const itch = parseLayoutMode(null, valueIn(readFileSync(join(gameDir, ".env.itch"), "utf8")));
+    expect(itch).toBe("auto");
+    expect(resolveLayout(itch, 393, 852).portrait).toBe(true);
+    expect(resolveLayout(itch, 852, 393).portrait).toBe(false);
+    expect(resolveLayout(itch, 960, 540).portrait).toBe(false);
+    for (const mode of modes.filter((m) => m !== "default" && m !== "itch")) {
+      const l = resolveLayout(parseLayoutMode(null, valueIn(readFileSync(join(gameDir, `.env.${mode}`), "utf8"))), 393, 852);
+      expect([l.portrait, l.W, l.H], mode).toEqual([false, 1280, 720]);
     }
   });
 
