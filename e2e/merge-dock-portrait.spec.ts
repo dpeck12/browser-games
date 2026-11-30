@@ -12,7 +12,7 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
  */
 const device = selectDevices("all").find((d) => d.id === "iphone-15-portrait");
 
-type Hook = { __bg: { blocked: boolean; texts(): { text: string; x: number; y: number; width: number; height: number }[]; view: { designWidth: number; designHeight: number; scale: number; area: { x: number; y: number } } } };
+type Hook = { __bg: { blocked: boolean; texts(): { text: string; x: number; y: number; width: number; height: number }[]; view: { designWidth: number; designHeight: number; scale: number; area: { x: number; y: number }; canvas: { width: number; height: number } } } };
 
 test("merge-dock portrait: starts upright, text fits, day 1 plays through merge and delivery", async ({ playwright, browserName }, testInfo) => {
   expect(device, "an iphone-15 portrait device profile").toBeTruthy();

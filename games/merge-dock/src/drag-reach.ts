@@ -39,7 +39,7 @@ export interface Geometry {
   oneHanded: boolean;
 }
 
-/** Numbers copied from `src/layout.ts` as on the base of #292 (bdf9a42). `drag-reach.test.ts` fails if layout.ts drifts. */
+/** Numbers copied from `src/layout.ts` (landscape, and portrait at 1280). `drag-reach.test.ts` fails if layout.ts drifts: it compares them with `computeLayout`. */
 export const LANDSCAPE: Geometry = {
   name: "landscape",
   w: 1280,
@@ -83,7 +83,8 @@ export function portraitAt(stageH: number, shipFollowsDock = false): Geometry {
     name: `portrait-${stageH}${shipFollowsDock ? "-berth-follows" : ""}`,
     h: stageH,
     dockY: PORTRAIT.dockY + extra,
-    zone: { ...PORTRAIT.zone, h: PORTRAIT.zone.h + extra },
+    // Berth follows the dock (what layout.ts does since #290): the zone keeps its size and moves down; otherwise the sea grows under it.
+    zone: shipFollowsDock ? { ...PORTRAIT.zone, y: PORTRAIT.zone.y + extra } : { ...PORTRAIT.zone, h: PORTRAIT.zone.h + extra },
     shipY: PORTRAIT.shipY + (shipFollowsDock ? extra : 0),
   };
 }

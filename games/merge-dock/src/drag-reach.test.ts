@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DAYS } from "./days";
+import { SLOT, SLOT_GAP, computeLayout } from "./layout";
 import { rushOf } from "./modes";
 import { shiftDay, shiftOrders } from "./shift";
 import { sensiblePolicy, simulateDay } from "./sim/bots";
@@ -27,30 +27,24 @@ import {
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 
-/** layout.ts is read as text: it picks its stage from the URL at load, so it cannot be imported for portrait in node. */
-const layoutSrc = readFileSync(new URL("./layout.ts", import.meta.url), "utf8");
-const strip = (s: string) => s.replace(/\s+/g, " ");
-const layout = strip(layoutSrc);
+/** layout.ts is pure since #290 and imported directly; `computeLayout(true, h)` is the portrait stage at height h. */
+const asGeometry = (l: ReturnType<typeof computeLayout>) => ({ w: l.W, h: l.H, dockX: l.DOCK_X, dockY: l.DOCK_Y, zone: l.SHIP_ZONE, shipX: l.SHIP_X, shipY: l.SHIP_Y });
 
 describe("drag-reach geometry is pinned to layout.ts", () => {
   const msg = "layout.ts changed: update the constants in drag-reach.ts (and re-run DRAG_REPORT=1 to refresh docs/merge-dock-portrait-reach.md)";
-  it("stage and dock", () => {
-    expect(layout, msg).toContain("W = PORTRAIT ? 720 : 1280");
-    expect(layout, msg).toContain("H = PORTRAIT ? 1280 : 720");
-    expect(layout, msg).toContain("SLOT = 150");
-    expect(layout, msg).toContain("SLOT_GAP = 14");
-    expect(layout, msg).toContain("DOCK_X = PORTRAIT ? Math.round((W - DOCK_W) / 2) : 548");
-    expect(layout, msg).toContain("DOCK_Y = PORTRAIT ? 690 : 168");
-    expect(PORTRAIT.dockX).toBe(Math.round((720 - (4 * (150 + 14) - 14)) / 2));
+  it("slots", () => {
+    expect([LANDSCAPE.slot, LANDSCAPE.gap, PORTRAIT.slot, PORTRAIT.gap], msg).toEqual([SLOT, SLOT_GAP, SLOT, SLOT_GAP]);
   });
-  it("ship zone and berth", () => {
-    expect(layout, msg).toContain("SHIP_ZONE: Rect = PORTRAIT ? { x: 20, y: 130, w: 680, h: 490 } : { x: 30, y: 150, w: 470, h: 520 }");
-    expect(layout, msg).toContain("SHIP_X = PORTRAIT ? 350 : 265");
-    expect(layout, msg).toContain("SHIP_Y = 520");
+  it("landscape and portrait at 1280", () => {
+    expect(LANDSCAPE, msg).toMatchObject(asGeometry(computeLayout(false)));
+    expect(PORTRAIT, msg).toMatchObject(asGeometry(computeLayout(true, 1280)));
   });
-  it("constants match the pinned numbers", () => {
-    expect(LANDSCAPE).toMatchObject({ w: 1280, h: 720, dockX: 548, dockY: 168, zone: { x: 30, y: 150, w: 470, h: 520 }, shipX: 265, shipY: 520 });
-    expect(PORTRAIT).toMatchObject({ w: 720, h: 1280, dockX: 39, dockY: 690, zone: { x: 20, y: 130, w: 680, h: 490 }, shipX: 350, shipY: 520 });
+  it("portrait on taller stages, with the ship berthed with the dock", () => {
+    for (const h of [1400, 1520, 1680]) expect(portraitAt(h, true), msg).toMatchObject(asGeometry(computeLayout(true, h)));
+  });
+  it("the dock-to-ship drag does not grow with the stage height", () => {
+    const far = (g: Geometry) => g.dockY + 2 * (g.slot + g.gap) + g.slot / 2 - g.shipY;
+    expect(far(portraitAt(1680, true))).toBe(far(PORTRAIT));
   });
 });
 
