@@ -13,7 +13,7 @@ import { analyseScreen, canvasInfo, openGame, LOAD_TIMEOUT } from "./helpers";
  */
 const FIT = 3;
 const MARGIN = 40;
-/** Games without the hook. Empty: Wobble Wheels has its own DOM version (games/wobble-wheels/src/test-hook.ts). */
+/** Games without the hook. Empty. */
 const NO_CORE = new Set<string>();
 
 const games = discoverGames();

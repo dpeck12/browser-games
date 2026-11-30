@@ -34,7 +34,7 @@ const MIN_TEXT = 14;
 const INSETS = PHONE_INSETS;
 // "quick run" is Ring Keep's title button: without it this test never reached its play screen and missed its 24 px text (#175).
 const START_LABEL = /^(play|start|quick run|tap to (play|start)|new game|begin|go)\b/i;
-/** Games without the hook. Empty: Wobble Wheels has its own DOM version (games/wobble-wheels/src/test-hook.ts). */
+/** Games without the hook. Empty. */
 const NO_CORE = new Set<string>();
 
 const games = discoverGames().filter((g) => !NO_CORE.has(g.folder));

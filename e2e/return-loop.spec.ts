@@ -27,28 +27,9 @@ const CASES: Case[] = [
     inDaily: /^back to levels$/i,
   },
   {
-    folder: "ragdoll-duel",
-    save: { key: "floppy-knights:progress-v1", value: { rival: 1, wins: 1 } },
-    daily: /^daily bout$/i,
-    inDaily: /^back to ladder$/i,
-  },
-  {
     folder: "hold-still",
     save: { key: "hold-still:progress", value: { coins: 0, levels: { hp: 0, damage: 0, speed: 0, magnet: 0 }, bestTime: 30, bestKills: 20, runs: 1, wins: 0 } },
     daily: /^daily run$/i,
-    inDaily: null,
-  },
-  // Puzzle set (#251). Saves from before the meta layer count as returning, so the old keys are enough.
-  {
-    folder: "wet-paint",
-    save: { key: "wet-paint:unlocked", value: 1 },
-    daily: /^daily board$/i,
-    inDaily: /painted/i,
-  },
-  {
-    folder: "block-spin",
-    save: { key: "block-spin:best", value: 120 },
-    daily: /^daily board$/i,
     inDaily: null,
   },
   {

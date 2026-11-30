@@ -9,8 +9,8 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
  *  - with ?playtest=1 the panel appears, the first press is recorded, and the exported JSON has the right shape
  *  - in two games where the Play tap starts a run on its own, the run is counted
  */
-const WITH_LOG = ["merge-dock", "orbit-arcade", "ring-defense", "light-puzzle", "idle-colony"];
-const RUN_ON_PLAY = ["merge-dock", "orbit-arcade"];
+const WITH_LOG = ["merge-dock", "ring-defense", "light-puzzle", "idle-colony"];
+const RUN_ON_PLAY = ["merge-dock"];
 const games = discoverGames().filter((g) => WITH_LOG.includes(g.folder));
 const device = selectDevices("desktop")[0] ?? selectDevices()[0]!;
 

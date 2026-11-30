@@ -20,7 +20,7 @@ const START = /^(play( day \d+)?|start|begin|tap to (begin|fight|start|play)|new
 /** The way-home button: Home everywhere, except games that already had their own wording. A HUD "Menu" button does not count: the pause menu itself must offer the way home. */
 const HOME = /^(home|quit( to title)?|exit|levels)$/i;
 /** Games with no title screen: Home goes back to a ready card, so only "the menu is gone and Resume is gone" can be checked. */
-const NO_TITLE = new Set(["demolition", "one-touch", "stunt-builder", "wobble-wheels"]);
+const NO_TITLE = new Set(["demolition", "one-touch"]);
 
 type Hook = { __bg: { texts(): { text: string; x: number; y: number; width: number; height: number }[]; view: { canvas: { x: number; y: number; width: number; height: number } } } };
 
