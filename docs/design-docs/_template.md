@@ -4,6 +4,7 @@
 - **Doc type:** intent (written before building) | as-built (written from the code on <date>)
 - **Last checked against the code:** <date>, commit <short hash>
 - **Owner:** <name>
+- **Criteria:** v2
 - **Related:** status log [docs/games/<folder>.md](../games/<folder>.md)
 
 > Rules: [design-doc-criteria.md](../design-doc-criteria.md). Numbers over adjectives. Every figure from the code names its file. "Not known yet" is a valid answer if it names the test that would settle it.
@@ -23,6 +24,8 @@
 
 ### 1.2 Why one loop is fun on its own
 
+(Say why, and the test. A bot or an argument is not player evidence: write `player evidence:` with the playtest and date, or "none yet" and the test that would settle it.)
+
 ### 1.3 Choices and risk versus reward
 
 ### 1.4 Controls and game feel
@@ -34,6 +37,17 @@
 
 | Stage | What changes | Where defined |
 |---|---|---|
+
+### 1.6 Loss to retry
+
+What a loss feels like and how fast the player is back in. Fill in:
+
+| Measure | Value | How measured |
+|---|---|---|
+| Seconds from loss to playing again | <s> (taps: <n>) | |
+| Near-miss share of losses (lost with the goal within <x>% of done) | <pct> | bot runs at <skill levels> |
+| Losses that feel unfair (cause not visible to the player) | | list them |
+| What the loss screen shows (what went wrong, what to try, progress kept) | | |
 
 ## 2. Progression, retention and economy
 
@@ -53,6 +67,18 @@
 |---|---|---|
 
 ### 2.4 Monetisation
+
+### 2.5 Why come back
+
+The pull to return tomorrow, as a number you can track.
+
+| Question | Answer |
+|---|---|
+| What is left unfinished or waiting when a player leaves (streak, daily, next unlock, record to beat)? | |
+| What brings them back on day 1, day 7? Name the hook, not "good game". | |
+| Targets: D1 return, D7 return, sessions per player per day | D1 <pct>, D7 <pct>, <n> |
+| How tracked (portal dashboard, saved data, playtest log), and what cannot be measured yet | |
+| Anything here that pressures the player (streak loss, timers)? Why it is fair | |
 
 ## 3. Onboarding and UX/UI
 
@@ -153,6 +179,8 @@ Audio sources and licences:
 
 ### 6.3 Success measures
 
+Include at least one measure from each: first session, retry after a loss, and return (D1, D7). Say who measures it (`?playtest=1`, portal dashboard).
+
 | Measure | Pass line | How measured |
 |---|---|---|
 
@@ -163,7 +191,7 @@ Audio sources and licences:
 
 ## Scorecard
 
-Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N/A (with reason). The `Score` column is read by `scripts/check-design-docs.mjs`.
+Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N/A (with reason). The `Score` column is read by `scripts/check-design-docs.mjs`. Stickiness lines (1.2, 1.6, 2.5, 6.3) score 2 only with a reason containing `player evidence:` (a real playtest or portal figure, with date). Bot results and arguments cap at 1.
 
 | ID | Score | Reason (point at a sentence in this doc) |
 |---|---|---|
@@ -175,10 +203,12 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 1.3 | | |
 | 1.4 | | |
 | 1.5 | | |
+| 1.6 | | |
 | 2.1 | | |
 | 2.2 | | |
 | 2.3 | | |
 | 2.4 | | |
+| 2.5 | | |
 | 3.1 | | |
 | 3.2 | | |
 | 3.3 | | |

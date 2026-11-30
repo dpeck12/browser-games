@@ -50,6 +50,7 @@ Retroactive docs score the **document**, not the game. A hole in the game that t
 | 1.3 ★ | **Player agency.** Names the meaningful choices and the risk-versus-reward trade-off. States what the best strategy is and why it isn't the only one. |
 | 1.4 | **Control and game feel, in numbers.** Responsiveness (input to response in ms or frames), weight and physics constants, hit-stop, shake, camera, buffering and forgiveness windows (coyote time, input buffer), not just a button map. |
 | 1.5 | **Challenge and variety.** How obstacles, enemies or puzzles evolve (a table or curve), and what stops one dominant strategy working forever. Links the difficulty-curve test where one exists. |
+| 1.6 (v2) | **Loss to retry.** Seconds and taps from a loss back into play, the near-miss share of losses from bot runs at named skill levels, losses a player cannot see the cause of, and what the loss screen tells them. A stickiness line (see the evidence rule below). |
 
 ### 2. Progression, retention and economy
 
@@ -59,6 +60,7 @@ Retroactive docs score the **document**, not the game. A hole in the game that t
 | 2.2 | **Playtime and replay, quantified.** Expected first session, runs per session, hours to see everything, and the replay drivers (daily puzzle, procedural levels, goals, modes). |
 | 2.3 | **Reward cadence.** When and why the player is rewarded (per action, per run, per session, long term), with the interval. Short-term hits balanced against a long-term goal. |
 | 2.4 | **Monetisation alignment.** Where ads and any purchases sit, who triggers them, and why they do not break the loop or favour paying (rewarded ads optional, none in the first minute, no ad on failure to load). N/A with a reason if none. |
+| 2.5 (v2) | **Why come back.** What is left waiting when a player leaves (streak, daily, unlock, record), the named hook for day 1 and day 7, D1 and D7 return targets and sessions per day, how they are tracked and what cannot be measured yet, and why any pressure (streak loss, timers) is fair. A stickiness line. |
 
 ### 3. Onboarding and UX/UI
 
@@ -92,10 +94,18 @@ Retroactive docs score the **document**, not the game. A hole in the game that t
 |---|---|
 | 6.1 ★ | **Actionable, not vague.** Concrete values, names and examples. A banned-word scan finds no unexplained "fun", "immersive", "engaging", "fast-paced", "intuitive", "dynamic", "epic", "seamless". |
 | 6.2 ★ | **Edge cases and failure states.** What happens on losing, restarting mid-run, tab hidden, ad fails, storage blocked, resize or rotate, double taps, a soft-lock, and corrupt or missing save data. A list, one line each, with the game's actual behaviour. |
-| 6.3 | **Measurable success** (added). Pass lines the design must hit: first-goal reach, session length, second-run rate, with how they are measured (`?playtest=1`, portal dashboard). Ties to the Stage 3 tests in [game-quality-framework.md](game-quality-framework.md). |
+| 6.3 | **Measurable success** (added). Pass lines the design must hit: first-goal reach, session length, second-run rate, with how they are measured (`?playtest=1`, portal dashboard). From v2 on it needs at least one measure each for the first session, retry after a loss, and return (D1, D7). A stickiness line. Ties to the Stage 3 tests in [game-quality-framework.md](game-quality-framework.md). |
 | 6.4 | **Status, risks and open questions** (added). States whether the doc is intent (pre-build) or as-built (retroactive), the date, the biggest design risks, and each open question with the test that would answer it. |
 
-**Total:** 27 lines, 54 points at most (fewer with N/A). Seven ★ lines: 0.1, 1.1, 1.3, 3.1, 5.2, 6.1, 6.2.
+**Total:** 27 lines, 54 points at most (fewer with N/A); 29 lines and 58 points for a v2 doc. Seven ★ lines: 0.1, 1.1, 1.3, 3.1, 5.2, 6.1, 6.2.
+
+### Criteria v2: stickiness (added 2026-11-30, #298)
+
+The v1 criteria score whether a doc is complete and honest. They do not ask whether the game gives a player a reason to retry or to return. v2 adds lines 1.6 and 2.5, tightens 6.3, and adds an evidence rule.
+
+- **Which docs.** A doc with `- **Criteria:** v2` in its header is scored on 29 lines. The existing docs (25 at 30 Nov 2026) are v1: the check script scores them on 27 lines and prints a warning that 1.6 and 2.5 are not scored. A v1 doc becomes v2 when its design is next re-scored; add the header line, the two sections and the two rows together. New game docs are v2.
+- **Evidence rule.** The stickiness lines (1.2, 1.6, 2.5, 6.3) score 2 in a v2 doc only if the reason contains `player evidence:` followed by a real playtest or portal figure and its date. A bot run, a simulation or an argument caps the line at 1, however well written. "No player has played yet" is a valid 1, with the test that would settle it. This is the one place the honesty rule is stricter: a well-argued unknown scores 1, not 2.
+- **Why a script cannot judge the rest.** The script checks structure and the evidence marker. Whether a loss is a fair near-miss, or a hook is real, is for the reviewer re-score (see Checking a doc).
 
 ## What changed from the original list
 

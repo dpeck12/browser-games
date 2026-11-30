@@ -17,6 +17,11 @@ const SECTIONS = {
   5: ["5.1", "5.2", "5.3", "5.4"],
   6: ["6.1", "6.2", "6.3", "6.4"],
 };
+// Criteria v2 (#298): a doc with "- **Criteria:** v2" in its header also scores
+// these lines. v1 docs are checked on SECTIONS only and get a warning.
+const V2_EXTRA = { 1: ["1.6"], 2: ["2.5"] };
+// Stickiness lines: a 2 in a v2 doc needs "player evidence:" in the reason.
+const STICKY = new Set(["1.2", "1.6", "2.5", "6.3"]);
 const MUST = new Set(["0.1", "1.1", "1.3", "3.1", "5.2", "6.1", "6.2"]);
 const HEADINGS = [
   /^## 0\. Concept/m,
@@ -38,6 +43,7 @@ const games = readdirSync(join(root, "games"), { withFileTypes: true })
 
 const problems = [];
 const rows = [];
+const warnings = [];
 
 for (const game of games) {
   const file = join(docsDir, `${game}.md`);
@@ -58,10 +64,17 @@ for (const game of games) {
   for (const m of card.matchAll(/^\|\s*(\d\.\d)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|/gm)) {
     scores[m[1]] = { v: m[2], reason: m[3] };
   }
+  const v2 = /^- \*\*Criteria:\*\*\s*v2\b/m.test(text);
+  if (!v2) warnings.push(`${game}: criteria v1, so 1.6 (loss to retry) and 2.5 (why come back) are not scored`);
+  if (v2) {
+    if (!/^### 1\.6 /m.test(text)) fail("v2 doc has no '### 1.6' section");
+    if (!/^### 2\.5 /m.test(text)) fail("v2 doc has no '### 2.5' section");
+  }
   let total = 0, max = 0;
   const secPct = {};
-  for (const [sec, ids] of Object.entries(SECTIONS)) {
+  for (const [sec, baseIds] of Object.entries(SECTIONS)) {
     let got = 0, avail = 0;
+    const ids = v2 ? [...baseIds, ...(V2_EXTRA[sec] ?? [])] : baseIds;
     for (const id of ids) {
       const s = scores[id];
       if (!s) { fail(`scorecard missing ${id}`); continue; }
@@ -74,6 +87,8 @@ for (const game of games) {
       if (s.reason.length < 8) fail(`${id} has no reason`);
       const n = Number(s.v);
       if (MUST.has(id) && n === 0) fail(`must-have ${id} scored 0`);
+      if (v2 && STICKY.has(id) && n === 2 && !/player evidence:/i.test(s.reason))
+        fail(`${id} scored 2 without "player evidence:" in the reason (bot results and arguments cap at 1)`);
       got += n; avail += 2;
     }
     secPct[sec] = avail ? got / avail : 1;
@@ -97,6 +112,10 @@ for (const game of games) {
 }
 
 for (const r of rows) console.log(`${r.game.padEnd(16)} ${String(r.total).padStart(2)} / ${r.max}  (${Math.round((r.total / r.max) * 100)}%)`);
+if (warnings.length) {
+  console.log(`\n${warnings.length} doc(s) on criteria v1 (warning only):`);
+  for (const w of warnings) console.log(" - " + w);
+}
 if (problems.length) {
   console.error(`\n${problems.length} problem(s):`);
   for (const p of problems) console.error(" - " + p);
