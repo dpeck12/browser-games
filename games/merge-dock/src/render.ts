@@ -2,11 +2,12 @@ import { Container, Graphics, Text } from "pixi.js";
 import { darken, displayStyle, drawGlow, drawShadow, drawVignette, lightColour, mix, moodGradient, objectRadius, verticalGradient } from "@bg/core";
 import type { Cue } from "./sound";
 import { theme } from "./theme";
-import { DOCK_X, DOCK_Y, EDGE, H, PORTRAIT, SHIP_X, SHIP_Y, SHIP_ZONE, SIGN_Y, SLOT, SLOT_GAP, SUN, W } from "./layout";
+import { L, SLOT, SLOT_GAP } from "./layout";
 import { SLOT_COUNT, TUNING, emptySlots, lineOf, tierOf, type DayState, type DockEvent } from "./sim/dock";
 
-// Dock layout: every position comes from layout.ts (landscape 1280x720, or the portrait 720x1280 prototype, #286).
-export { DOCK_X, DOCK_Y, SHIP_ZONE, SLOT, SLOT_GAP };
+// Dock layout: every position comes from layout.ts (landscape 1280x720, or portrait 720 wide and 1280 to 1680 tall, #286, #290),
+// read from `L` each time because the layout can change while the game runs.
+export { SLOT, SLOT_GAP };
 
 /** Harbour palettes from the theme: Fishers' Quay (sunny) and Tea Wharf (evening, the same hues darkened). */
 const HARBOURS = [
@@ -92,7 +93,7 @@ interface Popup {
 export function slotCenter(i: number): { x: number; y: number } {
   const c = i % TUNING.cols;
   const r = Math.floor(i / TUNING.cols);
-  return { x: DOCK_X + c * (SLOT + SLOT_GAP) + SLOT / 2, y: DOCK_Y + r * (SLOT + SLOT_GAP) + SLOT / 2 };
+  return { x: L.DOCK_X + c * (SLOT + SLOT_GAP) + SLOT / 2, y: L.DOCK_Y + r * (SLOT + SLOT_GAP) + SLOT / 2 };
 }
 
 /** Slot under a design-space point, or -1. */
@@ -105,7 +106,7 @@ export function slotAt(x: number, y: number): number {
 }
 
 export function inShipZone(x: number, y: number): boolean {
-  const z = SHIP_ZONE;
+  const z = L.SHIP_ZONE;
   return x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h;
 }
 
@@ -171,6 +172,21 @@ export class DockView {
     this.shake = 0;
   }
 
+  /**
+   * The stage shape changed (rotation, a taller screen): redraw the backdrop for it and drop the effects that hold positions
+   * of the old one (slot offsets, particles, crates in flight, popups). The ship keeps its berth, so a rotation does not make it sail in again.
+   */
+  relayout(): void {
+    for (const f of this.fx) Object.assign(f, { ox: 0, oy: 0, scale: 1, vs: 0 });
+    this.particles = [];
+    this.flyers = [];
+    for (const p of this.popupList) p.text.destroy();
+    this.popupList = [];
+    this.drag = null;
+    this.bg.clear();
+    this.drawBackground();
+  }
+
   /** Crate let go somewhere it can't go: slide it back from where it was dropped. */
   snapBack(slot: number, x: number, y: number): void {
     const c = slotCenter(slot);
@@ -215,7 +231,7 @@ export class DockView {
         this.cue?.({ kind: "deliver" });
         const from = dropAt ?? slotCenter(e.slot);
         this.flyers.push({ tier: e.tier, x0: from.x, y0: from.y, t: 0 });
-        this.popup(SHIP_X, SHIP_Y - 120, `+${2 ** (tierOf(e.tier) - 1)}`, theme.colors.bg);
+        this.popup(L.SHIP_X, L.SHIP_Y - 120, `+${2 ** (tierOf(e.tier) - 1)}`, theme.colors.bg);
         break;
       }
       case "ship-arrive":
@@ -226,7 +242,7 @@ export class DockView {
       case "ship-sail": {
         this.cue?.({ kind: "sail", happy: e.happy });
         this.sailing = { offset: this.shipOffset, happy: e.happy, lines: s.ship?.order.lines ?? this.lastLines };
-        if (e.happy) this.burst(SHIP_X, SIGN_Y + 40, COLORS.tick, 24);
+        if (e.happy) this.burst(L.SHIP_X, L.SIGN_Y + 40, COLORS.tick, 24);
         this.shipOffset = -600;
         break;
       }
@@ -256,11 +272,11 @@ export class DockView {
       const tide = 0.5 + 0.32 * Math.sin(time * 0.52);
       const order = { lines: [{ tier: 2, count: 2 }, { tier: 3, count: 1 }] };
       const demo = { ship: { index: 0, order, needs, tide, tideMax: 1 } } as unknown as DayState;
-      this.drawShip(w, SHIP_X, time, demo, true);
+      this.drawShip(w, L.SHIP_X, time, demo, true);
     }
     // The departing ship sails off to the left while the next one comes in.
-    if (this.sailing) this.drawShip(w, SHIP_X + this.sailing.offset, time, null, this.sailing.happy);
-    if (s.ship) this.drawShip(w, SHIP_X + this.shipOffset, time, s, true);
+    if (this.sailing) this.drawShip(w, L.SHIP_X + this.sailing.offset, time, null, this.sailing.happy);
+    if (s.ship) this.drawShip(w, L.SHIP_X + this.shipOffset, time, s, true);
     this.drawSlots(w, s);
 
     const g = this.crates.clear();
@@ -282,8 +298,8 @@ export class DockView {
     }
     for (const fl of this.flyers) {
       const k = easeInOut(Math.min(1, fl.t));
-      const x = fl.x0 + (SHIP_X - fl.x0) * k;
-      const y = fl.y0 + (SHIP_Y - 60 - fl.y0) * k - Math.sin(k * Math.PI) * 120;
+      const x = fl.x0 + (L.SHIP_X - fl.x0) * k;
+      const y = fl.y0 + (L.SHIP_Y - 60 - fl.y0) * k - Math.sin(k * Math.PI) * 120;
       drawCrate(g, fl.tier, x, y, SLOT * (1 - 0.4 * k));
     }
 
@@ -298,7 +314,7 @@ export class DockView {
           t.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).stroke({ color: COLORS.glow, width: 6, alpha: 0.6 + 0.4 * Math.sin(time * 10) });
         }
         if (s.ship && (s.ship.needs[tier] ?? 0) > 0) {
-          const z = SHIP_ZONE;
+          const z = L.SHIP_ZONE;
           t.roundRect(z.x, z.y, z.w, z.h, theme.shape.panel).stroke({ color: COLORS.glow, width: 6, alpha: 0.5 + 0.4 * Math.sin(time * 10) });
         }
         drawCrate(t, tier, this.drag.x, this.drag.y - 10, SLOT * 1.1);
@@ -367,14 +383,16 @@ export class DockView {
   private drawBackgroundPortrait(): void {
     const g = this.bg;
     const pal = HARBOURS[this.harbour]!;
-    const e = EDGE;
+    const { W, H, EDGE: e, SUN } = L;
     const light = lightColour(theme);
     g.rect(0, 0, W, H).fill(moodGradient(theme, pal.sky));
     // The sun sets on the horizon at the right, between the header text and the Mute and Pause buttons' row.
     drawGlow(g, theme, SUN.x, SUN.y, 40, pal.sun);
     g.circle(SUN.x, SUN.y, 40).fill(pal.sun).circle(SUN.x - 10, SUN.y - 12, 11).fill({ color: light, alpha: 0.3 });
+    // The lower, darker band starts halfway down the sea (y 370 on the 1280 stage).
+    const seaMid = Math.round(120 + (e - 120) / 2);
     g.rect(0, 120, W, e - 120).fill(verticalGradient(mix(pal.seaTop, light, 0.18), pal.seaTop));
-    g.rect(0, 370, W, e - 370).fill(verticalGradient(mix(pal.seaBottom, pal.seaTop, 0.4), pal.seaBottom));
+    g.rect(0, seaMid, W, e - seaMid).fill(verticalGradient(mix(pal.seaBottom, pal.seaTop, 0.4), pal.seaBottom));
     g.rect(0, 120, W, 6).fill({ color: light, alpha: 0.35 });
     g.rect(0, e, W, H - e).fill(pal.plank);
     for (let y = e; y < H; y += 34) g.rect(0, y, W, 3).fill(pal.plankDark);
@@ -401,7 +419,7 @@ export class DockView {
   }
 
   private drawBackground(): void {
-    if (PORTRAIT) {
+    if (L.portrait) {
       this.drawBackgroundPortrait();
       return;
     }
@@ -448,10 +466,11 @@ export class DockView {
   }
 
   private drawWaves(g: Graphics, time: number): void {
-    // Landscape: six rows in the sea on the left. Portrait: five rows across the sea on top.
-    const rows = PORTRAIT ? 5 : 6;
-    const step = PORTRAIT ? 90 : 95;
-    const xMax = PORTRAIT ? W : 520;
+    // Landscape: six rows in the sea on the left. Portrait: rows across the sea on top.
+    // The portrait sea grows with the screen: a row every 90 units while one still fits above the dock edge (5 rows at 1280).
+    const rows = L.portrait ? Math.floor((L.EDGE - 160 - 60) / 90) + 1 : 6;
+    const step = L.portrait ? 90 : 95;
+    const xMax = L.portrait ? L.W : 520;
     for (let row = 0; row < rows; row++) {
       const y = 160 + row * step;
       for (let x = -40 + ((time * 30 + row * 37) % 120); x < xMax; x += 120) {
@@ -492,8 +511,8 @@ export class DockView {
     }
     // Crate chute: shows when the next crate lands.
     const p = 1 - s.arrivalTimer / s.day.arrivalInterval;
-    const x = DOCK_X;
-    const y = DOCK_Y - 40;
+    const x = L.DOCK_X;
+    const y = L.DOCK_Y - 40;
     const w = TUNING.cols * (SLOT + SLOT_GAP) - SLOT_GAP;
     g.roundRect(x, y, w, 14, 7).fill({ color: theme.colors.ink, alpha: 0.35 });
     const free = emptySlots(s).length;
@@ -502,7 +521,7 @@ export class DockView {
 
   private drawShip(g: Graphics, x: number, time: number, s: DayState | null, happy: boolean): void {
     const bob = Math.sin(time * 1.8) * 5;
-    const y = SHIP_Y + bob;
+    const y = L.SHIP_Y + bob;
     // Shadow and foam on the water under the hull (depth, #234).
     g.ellipse(x - 5, y + 62, 205, 16).fill({ color: "#000000", alpha: 0.16 });
     g.ellipse(x - 5, y + 54, 190, 8).fill({ color: lightColour(theme), alpha: 0.35 });
@@ -516,7 +535,7 @@ export class DockView {
     g.rect(x - 70, y - 260, 10, 212).fill(COLORS.mast);
     // Order sign hangs from the mast.
     const sx = x - 65;
-    const sy = SIGN_Y + bob;
+    const sy = L.SIGN_Y + bob;
     const lines = s?.ship?.order.lines ?? this.sailing?.lines ?? [];
     const signW = Math.max(220, lines.length * 130 + 30);
     drawShadow(g, theme, sx - signW / 2, sy - 70, signW, 140, theme.shape.panel);

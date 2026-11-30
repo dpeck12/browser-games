@@ -1,19 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { selectDevices } from "./devices";
+import { computeLayout, portraitHeight } from "../games/merge-dock/src/layout";
 import { LOAD_TIMEOUT, openGame } from "./helpers";
 
 /**
  * #286: Merge Dock's portrait layout (prototype, `?layout=portrait`). On a phone held upright it must start without the
  * "turn your device sideways" screen, fit its text on the screen, and play day 1 for real with the same teaching flow as
- * landscape: Play, merge the two starting crates, deliver to the ship. Positions are the game's own layout constants
- * (games/merge-dock/src/layout.ts); like the landscape spec, a layout change makes the first drag fail loudly.
+ * landscape: Play, merge the two starting crates, deliver to the ship. Positions come from the game's own layout
+ * (games/merge-dock/src/layout.ts, `computeLayout`) at the stage height the game reports (#290: the portrait stage is 1280 to
+ * 1680 tall with the screen shape); like the landscape spec, a layout change makes the first drag fail loudly.
  */
 const device = selectDevices("all").find((d) => d.id === "iphone-15-portrait");
-
-// Design-space geometry copied from layout.ts for the 720x1280 stage: the ship drop zone (x 20, y 130, 680 x 490) and the
-// dock (4 columns of 150 with a 14 gap, origin (39, 690)).
-const SHIP = { x: 20 + 680 / 2, y: 130 + 490 / 2 };
-const slotCenter = (i: number) => ({ x: 39 + (i % 4) * 164 + 75, y: 690 + Math.floor(i / 4) * 164 + 75 });
 
 type Hook = { __bg: { blocked: boolean; texts(): { text: string; x: number; y: number; width: number; height: number }[]; view: { designWidth: number; designHeight: number; scale: number; area: { x: number; y: number } } } };
 
@@ -31,9 +28,17 @@ test("merge-dock portrait: starts upright, text fits, day 1 plays through merge 
         return { x: v.area.x + p.x * v.scale, y: v.area.y + p.y * v.scale };
       }, d);
 
-    // The portrait stage, and no "turn sideways" block.
-    const view = await page.evaluate(() => ({ blocked: (window as unknown as Hook).__bg.blocked, w: (window as unknown as Hook).__bg.view.designWidth, h: (window as unknown as Hook).__bg.view.designHeight }));
-    expect(view, "720x1280 stage, not blocked").toEqual({ blocked: false, w: 720, h: 1280 });
+    // The portrait stage (720 wide, as tall as the screen up to 9:21), and no "turn sideways" block.
+    const view = await page.evaluate(() => {
+      const v = (window as unknown as Hook).__bg.view;
+      return { blocked: (window as unknown as Hook).__bg.blocked, w: v.designWidth, h: v.designHeight, canvasW: v.canvas.width, canvasH: v.canvas.height };
+    });
+    expect({ blocked: view.blocked, w: view.w, h: view.h }, "portrait stage sized to the screen, not blocked").toEqual({ blocked: false, w: 720, h: portraitHeight(view.canvasW, view.canvasH) });
+    expect(view.h, "taller than 9:16 on this phone, so the stage grew").toBeGreaterThan(1280);
+    // The ship drop zone and the dock for that stage height.
+    const geo = computeLayout(true, view.h);
+    const SHIP = { x: geo.SHIP_ZONE.x + geo.SHIP_ZONE.w / 2, y: geo.SHIP_ZONE.y + geo.SHIP_ZONE.h / 2 };
+    const slotCenter = (i: number) => ({ x: geo.DOCK_X + (i % 4) * 164 + 75, y: geo.DOCK_Y + Math.floor(i / 4) * 164 + 75 });
 
     // Every text on the title fits the screen width (nothing clipped at the sides).
     for (const t of await texts()) {

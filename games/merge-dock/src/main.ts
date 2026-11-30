@@ -1,6 +1,6 @@
 import { Game, GameAudio, attachPlaytest, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
-import { H, PORTRAIT, W } from "./layout";
+import { L, parseLayoutMode, resolveLayout, setLayout } from "./layout";
 import { PlayScene } from "./play";
 import { loadDockSamples } from "./sound";
 import { theme } from "./theme";
@@ -19,8 +19,24 @@ if (import.meta.env.DEV) {
   if (day) startDay = Number(day) - 1;
 }
 
-// Portrait (#286, prototype, `?layout=portrait` only) uses a 720x1280 stage and no "turn sideways" screen; see layout.ts.
-const game = new Game({ id: "merge-dock", parent, background: theme.colors.bg, orientation: PORTRAIT ? "any" : "landscape", designWidth: W, designHeight: H });
+// Layout (#286, #290): landscape 1280x720 or portrait 720 wide and 1280 to 1680 tall, chosen from the screen and live.
+//   ?layout=landscape|portrait|auto   in the URL; auto follows rotation and resizes
+//   VITE_MERGE_DOCK_LAYOUT            what a build does with no URL option; unset is landscape for every build (see layout.ts)
+// Landscape keeps the "turn your device sideways" screen on a phone held upright; portrait and auto do not need it.
+const layoutMode = parseLayoutMode(params.get("layout"), import.meta.env.VITE_MERGE_DOCK_LAYOUT as string | undefined);
+const game = new Game({
+  id: "merge-dock",
+  parent,
+  background: theme.colors.bg,
+  orientation: layoutMode === "landscape" ? "landscape" : "any",
+  designWidth: L.W,
+  designHeight: L.H,
+  // Called by Game before every fit with the canvas size: picks the layout for this screen shape, so the scene sees it in resize().
+  designFor: (w, h) => {
+    setLayout(resolveLayout(layoutMode, w, h));
+    return { width: L.W, height: L.H };
+  },
+});
 
 // Footer wording: index.html holds a neutral line with no portal name (GamePix rejects any portal name there).
 // Only CrazyGames gets its account-save wording.

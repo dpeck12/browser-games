@@ -13,7 +13,7 @@ import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
 import { nextDayLine } from "./next-day";
 import { shiftDay, shiftOrders } from "./shift";
 import { DockView, inShipZone, slotAt, slotCenter } from "./render";
-import { BODY_WRAP, COIN_TEXT, END_BODY_DY, END_PANEL, END_TITLE_DY, H, HINT, LINKS_AS_ROW, OX, OY, PORTRAIT, SHIP_ZONE, SHOP, SKIP_AT, TITLE_CARD, W } from "./layout";
+import { L, layoutKey } from "./layout";
 import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, firstBuyOffer, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
 import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
 import type { Policy } from "./sim/bots";
@@ -39,22 +39,22 @@ const { colors } = theme;
  * Day-end screens (#238): the panel sits on the right so the ship (x 75 to 455) stays visible on the left under a light
  * dimmer (in portrait, #286, it sits on the lower part and the ship stays above it). Button width comes from `endLayout`,
  * the stack is pinned to the panel's bottom with `SPACE.l` below it, and both buttons of a pair share one width. The
- * panel's rectangle is `END_PANEL` in layout.ts.
+ * panel's rectangle is `END_PANEL` in layout.ts. The layout can change while the game runs (#290), so these read `L` each time.
  */
-const END_CX = END_PANEL.x + END_PANEL.w / 2;
+const endCx = (): number => L.END_PANEL.x + L.END_PANEL.w / 2;
 const END_BTN_W = endLayout(theme, 2).buttons[0]!.w;
 /** The rewarded pair ("Double today's coins" and "No thanks") needs a wider pair than the standard one. */
 const END_REWARD_BTN_W = 460;
-const END_BTN2_Y = END_PANEL.y + END_PANEL.h - SPACE.l - theme.shape.buttonHeight / 2;
-const END_BTN1_Y = END_BTN2_Y - theme.shape.buttonHeight - SPACE.s;
+const endBtn2Y = (): number => L.END_PANEL.y + L.END_PANEL.h - SPACE.l - theme.shape.buttonHeight / 2;
+const endBtn1Y = (): number => endBtn2Y() - theme.shape.buttonHeight - SPACE.s;
 /** Day-end dimmer: light enough to see the ship through it (the title and pause keep the full dimmer). */
 const END_DIM_ALPHA = 0.4;
 const ITCH = import.meta.env.VITE_PORTAL === "itch";
 /** Centre of the end-screen buttons: panel centre, or the left of the panel on itch where the Rate and More games links take the right. */
-const endButtonX = (w: number): number => (ITCH && !LINKS_AS_ROW ? END_PANEL.x + SPACE.l + w / 2 : END_CX);
+const endButtonX = (w: number): number => (ITCH && !L.LINKS_AS_ROW ? L.END_PANEL.x + SPACE.l + w / 2 : endCx());
 /** Title of a day-end overlay and the day result's body: fixed offsets from the panel top (landscape: y 144 and 316.8). */
-const END_TITLE_Y = END_PANEL.y + END_TITLE_DY;
-const END_BODY_Y = END_PANEL.y + END_BODY_DY;
+const endTitleY = (): number => L.END_PANEL.y + L.END_TITLE_DY;
+const endBodyY = (): number => L.END_PANEL.y + L.END_BODY_DY;
 
 /**
  * A button that can switch between the theme's primary and secondary looks (core Button fixes its kind at creation, so
@@ -71,6 +71,13 @@ class Btn {
     this.variants = { primary: new CoreButton(theme, "", "primary", baseW), secondary: new CoreButton(theme, "", "secondary", baseW) };
     this.root.addChild(this.variants.primary.root, this.variants.secondary.root);
     this.rect = { x: 0, y: 0, w: baseW, h: theme.shape.buttonHeight };
+  }
+
+  /** Moves the button, as it is (label, kind and width kept), so its centre is (cx, cy). */
+  move(cx: number, cy: number): void {
+    this.rect.x = cx - this.rect.w / 2;
+    this.rect.y = cy - this.rect.h / 2;
+    for (const v of Object.values(this.variants)) v.place(cx, cy);
   }
 
   /** Shows the button with `label`, centred on (cx, cy). `w` overrides the width for this call only (default: the width it was built with). */
@@ -143,23 +150,31 @@ export class PlayScene extends Scene {
   private readonly shipText = new Text({ text: "", style: bodyStyle(theme, 40, { fill: colors.textMuted }) });
   private readonly coinText = new Text({ text: "", style: displayStyle(theme, 36, { fill: colors.accent }) });
   private readonly pauseButton = new Graphics();
-  private readonly pauseRect = { x: W - 100, y: 8, w: 88, h: 88 };
-  private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", wordWrap: true, wordWrapWidth: HINT.wrap }) });
+  private readonly pauseRect = { x: L.W - 100, y: 8, w: 88, h: 88 };
+  private readonly hint = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", wordWrap: true, wordWrapWidth: L.HINT.wrap }) });
   /** Surface plate behind the hint so it reads over both the water and the planks. */
   private readonly hintPlate = new Graphics();
   private hintPlateFor = "";
 
   private readonly overlay = new Container();
+  /** Which screen the overlay is showing, so a layout change can lay that one out again. */
+  private overlayKind: "none" | "title" | "pause" | "dayEnd" | "other" = "none";
+  /** The stage shape the scene is laid out for (see `layoutKey`). */
+  private laidOut = layoutKey(L);
+  /** Lines of the day-end preview text (landscape moves the body up by half a line for each). */
+  private previewLines = 0;
   private readonly overlayDim = new Graphics();
   private readonly overlayPanel = new Graphics();
   private readonly overlayTitle = new Text({ text: "", style: displayStyle(theme, theme.scale.title, { fill: colors.accent }) });
-  private readonly overlayBody = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 42, ...(BODY_WRAP ? { wordWrap: true, wordWrapWidth: BODY_WRAP } : {}) }) });
+  private readonly overlayBody = new Text({ text: "", style: bodyStyle(theme, theme.scale.body, { align: "center", lineHeight: 42, ...(L.BODY_WRAP ? { wordWrap: true, wordWrapWidth: L.BODY_WRAP } : {}) }) });
   private readonly primary: Btn;
   private readonly secondary: Btn;
   private readonly prevDay: Btn;
   private readonly nextDay: Btn;
   /** The upgrade shop: a full-screen layer above the overlay. */
   private readonly shop = new Container();
+  private readonly shopDim = new Graphics();
+  private readonly shopPanel = new Graphics();
   private readonly shopTitle = new Text({ text: "Dock upgrades", style: displayStyle(theme, theme.scale.heading, { fill: colors.accent }) });
   private readonly shopCoins = new Text({ text: "", style: displayStyle(theme, 34, { fill: colors.accent }) });
   private readonly shopRows = UPGRADES.map(() => ({
@@ -243,7 +258,7 @@ export class PlayScene extends Scene {
       return { x: from.x, y: from.y, toX: to.x, toY: to.y, hold: 60 };
     }
     const from = slotCenter(a.slot);
-    return { x: from.x, y: from.y, toX: SHIP_ZONE.x + SHIP_ZONE.w / 2, toY: SHIP_ZONE.y + SHIP_ZONE.h / 2, hold: 60 };
+    return { x: from.x, y: from.y, toX: L.SHIP_ZONE.x + L.SHIP_ZONE.w / 2, toY: L.SHIP_ZONE.y + L.SHIP_ZONE.h / 2, hold: 60 };
   }
 
   private readonly botRng = new Rng(1);
@@ -299,7 +314,7 @@ export class PlayScene extends Scene {
     switch (this.mode) {
       case "title":
         if (!this.sdkReady || !input.pressed || this.pressOnMute) break;
-        if (hit(this.primary.rect, p) || (this.isFirstRun() && hit(TITLE_CARD, p))) void this.play();
+        if (hit(this.primary.rect, p) || (this.isFirstRun() && hit(L.TITLE_CARD, p))) void this.play();
         else if (this.prevDay.root.visible && hit(this.prevDay.rect, p)) this.pickDay(-1);
         else if (this.nextDay.root.visible && hit(this.nextDay.rect, p)) this.pickDay(1);
         else if (this.upgradesButton.root.visible && hit(this.upgradesButton.rect, p)) this.openShop("title");
@@ -445,6 +460,11 @@ export class PlayScene extends Scene {
 
   private showTitle(): void {
     this.mode = "title";
+    this.layoutTitle();
+  }
+
+  /** Sets up and lays out the title card (also after a layout change, with the mode left alone). */
+  private layoutTitle(): void {
     const day = DAYS[this.dayIndex]!;
     const today = dayKey(new Date());
     const streak = liveDailyStreak(this.progress, today);
@@ -457,9 +477,10 @@ export class PlayScene extends Scene {
     // stay in view on the left, and the screen is not dimmed. Landscape: card x 540 to 1240, y 88 to 696 (below the sun, inside
     // the 24 unit edge), centre 890. Portrait (#286): the card is the bottom 608 units, so the harbour stays above it.
     // Every y below is an offset from the card top (landscape: 88).
-    const card = TITLE_CARD;
+    const card = L.TITLE_CARD;
     const cx = card.x + card.w / 2;
     const top = card.y;
+    this.overlayKind = "title";
     this.overlayDim.visible = false;
     drawPanel(this.overlayPanel.clear(), theme, card.x, card.y, card.w, card.h);
     this.overlayTitle.position.set(cx, top + 52);
@@ -576,7 +597,7 @@ export class PlayScene extends Scene {
     this.rewardAttempted = false;
     this.breaks.runEnded();
     this.lastCoins = s.coins;
-    let previewLines = 0;
+    this.previewLines = 0;
     if (s.status === "won") {
       // The player's very first cleared day goes straight to Next day, with no ad offer in the way (#261).
       const firstClear = !special && Object.keys(this.progress.bestCoins).length === 0;
@@ -593,7 +614,7 @@ export class PlayScene extends Scene {
       const last = !special && this.dayIndex === DAYS.length - 1;
       // Leads into the next campaign day (#258): where the player is and what is new.
       const preview = special ? "" : nextDayLine(this.dayIndex);
-      previewLines = preview ? 1 : 0;
+      this.previewLines = preview ? 1 : 0;
       this.showOverlay(
         this.daily ? "Daily clear!" : this.rush ? "Rush clear!" : last ? "Harbour done!" : "Day clear!",
         `${this.cfg.name}: all ${s.orders.length} ships sailed full.\n+${s.coins} coins${best ? " · best yet" : ""}${extra}${preview ? `\n${preview}` : ""}`,
@@ -605,8 +626,8 @@ export class PlayScene extends Scene {
       if (this.rewardStage) {
         // Rewarded offer alone first, once per session; the Next day button only appears afterwards.
         this.rewardOffered = true;
-        this.setButton(this.secondary, "Double today's coins", endButtonX(END_REWARD_BTN_W), END_BTN1_Y, this.portal.hasAds, "primary", END_REWARD_BTN_W);
-        this.setButton(this.primary, "No thanks", endButtonX(END_REWARD_BTN_W), END_BTN2_Y, false, "secondary", END_REWARD_BTN_W);
+        this.setButton(this.secondary, "Double today's coins", endButtonX(END_REWARD_BTN_W), endBtn1Y(), this.portal.hasAds, "primary", END_REWARD_BTN_W);
+        this.setButton(this.primary, "No thanks", endButtonX(END_REWARD_BTN_W), endBtn2Y(), false, "secondary", END_REWARD_BTN_W);
       } else {
         this.showNextStage();
       }
@@ -624,18 +645,24 @@ export class PlayScene extends Scene {
       this.rewardStage = false;
       if (this.shift) this.endShift(s.shipsDone, s.coins);
       else {
-        this.setButton(this.primary, "Try again", endButtonX(END_BTN_W), END_BTN1_Y, false, "primary", END_BTN_W);
+        this.setButton(this.primary, "Try again", endButtonX(END_BTN_W), endBtn1Y(), false, "primary", END_BTN_W);
         this.showSpendButton();
       }
     }
-    // The body is centred on its y: one more line moves the top up by half a line (42 px) to keep clear of the goal bar.
-    // Portrait (#286) wraps long lines, so it counts the lines it really has (the result text is 2 lines in the basic case).
-    const extraLines = BODY_WRAP ? Math.max(0, Math.round(this.overlayBody.height / 42) - 2) : previewLines;
-    this.overlayBody.y = END_BODY_Y - extraLines * 21;
+    this.placeEndBody();
     this.showEnd();
     this.prevDay.root.visible = this.nextDay.root.visible = this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = this.shiftButton.root.visible = false;
     saveProgress(this.game.storage, this.progress);
     this.mode = "dayEnd";
+  }
+
+  /**
+   * The day-end body is centred on its y: one more line moves the top up by half a line (42 px) to keep clear of the goal bar.
+   * Portrait (#286) wraps long lines, so it counts the lines it really has (the result text is 2 lines in the basic case).
+   */
+  private placeEndBody(): void {
+    const extraLines = L.BODY_WRAP ? Math.max(0, Math.round(this.overlayBody.height / 42) - 2) : this.previewLines;
+    this.overlayBody.y = endBodyY() - extraLines * 21;
   }
 
   /** A harbour shift ended (it always ends by losing): bank its coins, keep the best, offer another shift or the title. */
@@ -650,21 +677,21 @@ Best shift: ${this.progress.bestShift} ships`,
       colors.accent,
       true,
     );
-    this.setButton(this.primary, "Another shift", endButtonX(END_BTN_W), END_BTN1_Y, false, "primary", END_BTN_W);
-    this.setButton(this.secondary, "Back to title", endButtonX(END_BTN_W), END_BTN2_Y, false, "secondary", END_BTN_W);
+    this.setButton(this.primary, "Another shift", endButtonX(END_BTN_W), endBtn1Y(), false, "primary", END_BTN_W);
+    this.setButton(this.secondary, "Back to title", endButtonX(END_BTN_W), endBtn2Y(), false, "secondary", END_BTN_W);
   }
 
   /** Day-end extras under the result text: the upgrade goal, and (itch only) links in a column on the right of the panel. */
   private showEnd(): void {
     this.end.show(endGoal(this.progress), ITCH ? itchLinks("merge-dock") : []);
-    const goalBottom = this.end.placeGoal(END_CX, END_BODY_Y + 74);
-    if (LINKS_AS_ROW) {
+    const goalBottom = this.end.placeGoal(endCx(), endBodyY() + 74);
+    if (L.LINKS_AS_ROW) {
       // Portrait (#286): the links sit side by side under the goal bar, above the buttons.
-      this.end.placeLinks(END_CX, goalBottom + 24, "row");
+      this.end.placeLinks(endCx(), goalBottom + 24, "row");
       return;
     }
     // 270 is the width of a core link button; the column's top lines up with the first button.
-    this.end.placeLinks(END_PANEL.x + END_PANEL.w - SPACE.l - 135, END_BTN1_Y - theme.shape.buttonHeight / 2, "column");
+    this.end.placeLinks(L.END_PANEL.x + L.END_PANEL.w - SPACE.l - 135, endBtn1Y() - theme.shape.buttonHeight / 2, "column");
   }
 
   /** Leave the reward offer: show the Next day button alone. */
@@ -672,7 +699,7 @@ Best shift: ${this.progress.bestShift} ships`,
     this.rewardStage = false;
     const special = this.daily !== null || this.rush || this.shift;
     const last = this.dayIndex === DAYS.length - 1;
-    this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", endButtonX(END_BTN_W), END_BTN1_Y, false, "primary", END_BTN_W);
+    this.setButton(this.primary, special ? "Back to title" : last ? "Play day 1" : "Next day", endButtonX(END_BTN_W), endBtn1Y(), false, "primary", END_BTN_W);
     this.showSpendButton();
   }
 
@@ -683,10 +710,10 @@ Best shift: ${this.progress.bestShift} ships`,
     this.spendOffer = this.state.status === "won" && !special ? firstBuyOffer(this.progress) : null;
     if (this.spendOffer) {
       const def = UPGRADES.find((u) => u.id === this.spendOffer)!;
-      this.setButton(this.secondary, `Buy ${def.name}  ${def.levels[0]!.cost}`, endButtonX(END_BTN_W), END_BTN2_Y, false, "secondary", END_BTN_W);
+      this.setButton(this.secondary, `Buy ${def.name}  ${def.levels[0]!.cost}`, endButtonX(END_BTN_W), endBtn2Y(), false, "secondary", END_BTN_W);
       return;
     }
-    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", endButtonX(END_BTN_W), END_BTN2_Y, false, "secondary", END_BTN_W);
+    this.setButton(this.secondary, anyAffordable(this.progress) ? "Upgrades  NEW" : "Upgrades", endButtonX(END_BTN_W), endBtn2Y(), false, "secondary", END_BTN_W);
   }
 
   /** One tap, no ad: buy the offered first upgrade and say so; the button turns into Upgrades. */
@@ -743,6 +770,12 @@ Best shift: ${this.progress.bestShift} ships`,
   private pause(): void {
     this.mode = "paused";
     this.portal.gameplayStop();
+    this.layoutPause();
+  }
+
+  /** The pause menu (also after a layout change, with the mode left alone). */
+  private layoutPause(): void {
+    const { OX, OY, W } = L;
     this.showOverlay("Paused", `${this.shift ? "Harbour shift" : this.daily ? "Daily harbour" : "Day " + (this.dayIndex + 1) + " · " + this.cfg.name}`, true);
     // Designed on the 1280x720 stage; in portrait (#286) the whole menu is shifted down to the stage centre (OX, OY).
     drawPanel(this.overlayPanel.clear(), theme, 340 + OX, 70 + OY, 600, 500);
@@ -806,7 +839,7 @@ Best shift: ${this.progress.bestShift} ships`,
       return;
     }
     const from = slotCenter(slot);
-    const to = { x: SHIP_ZONE.x + SHIP_ZONE.w / 2, y: SHIP_ZONE.y + SHIP_ZONE.h / 2 };
+    const to = { x: L.SHIP_ZONE.x + L.SHIP_ZONE.w / 2, y: L.SHIP_ZONE.y + L.SHIP_ZONE.h / 2 };
     const cur = overlay.progress.step;
     if (!overlay.active || !cur || cur.kind !== "drag" || cur.from.x !== from.x || cur.from.y !== from.y) {
       overlay.start([{ kind: "drag", from, to }]);
@@ -836,6 +869,7 @@ Best shift: ${this.progress.bestShift} ships`,
    * up), desktop and portal iframes are unchanged. The 1.4 cap keeps the two header lines clear of the order sign.
    */
   override resize(): void {
+    if (layoutKey(L) !== this.laidOut) this.relayout();
     const scale = this.game.stage.scale.x || 1;
     const k = Math.min(1.4, Math.max(1, 0.34 / scale));
     this.dayText.style.fontSize = 36 * k;
@@ -847,56 +881,115 @@ Best shift: ${this.progress.bestShift} ships`,
     this.teachShip.setSkipBoost(k);
   }
 
-  private buildHud(): void {
-    this.dayText.position.set(24, 12);
-    this.shipText.position.set(24, 56);
-    this.coinText.anchor.set(COIN_TEXT.anchorX, 0);
-    this.coinText.position.set(COIN_TEXT.x, COIN_TEXT.y);
-    this.mute.place(W - 200, 8);
-    this.hint.anchor.set(0.5);
-    this.hint.position.set(W / 2, HINT.y);
-    const b = this.pauseRect;
-    this.pauseButton
-      .roundRect(b.x, b.y, b.w, b.h, 18)
-      .fill({ color: "#000000", alpha: 0.3 })
-      .rect(b.x + 27, b.y + 22, 12, 44)
-      .rect(b.x + 49, b.y + 22, 12, 44)
-      .fill(colors.onPrimary);
-    for (const t of [this.teach, this.teachShip]) {
-      if (SKIP_AT) t.placeSkip(SKIP_AT.x, SKIP_AT.y);
-      else t.place(W, H);
+  /**
+   * The stage shape changed (the phone was turned, or the screen is a different height, #290). The day state is untouched: the sim
+   * only knows slot numbers, so crates, ship, tide, coins and mode all carry over. A drag in progress is cancelled (its crate stays in its
+   * slot), and a day in progress is paused so nothing is lost while the player looks at the new layout; every screen is laid out again.
+   */
+  private relayout(): void {
+    this.laidOut = layoutKey(L);
+    this.cancelDrag();
+    this.view.relayout();
+    this.placeHud();
+    this.placeShop(false);
+    this.hintPlateFor = "";
+    if (this.mode === "playing") this.pause();
+    else if (this.overlay.visible) {
+      if (this.overlayKind === "title") this.layoutTitle();
+      else if (this.overlayKind === "pause") this.layoutPause();
+      else if (this.overlayKind === "dayEnd") this.layoutDayEnd();
     }
+    if (this.shop.visible) this.refreshShop();
+  }
+
+  /** The day-end screen again for the current layout: panel, title, body, the two buttons and the goal and links. */
+  private layoutDayEnd(): void {
+    const e = L.END_PANEL;
+    drawPanel(this.overlayPanel.clear(), theme, e.x, e.y, e.w, e.h);
+    this.overlayTitle.position.set(endCx(), endTitleY());
+    this.overlayBody.x = endCx();
+    this.placeEndBody();
+    // The first button of the stack is the main one, except at the rewarded offer, where the offer is above "No thanks".
+    const upper = this.rewardStage ? this.secondary : this.primary;
+    const lower = this.rewardStage ? this.primary : this.secondary;
+    upper.move(endButtonX(upper.rect.w), endBtn1Y());
+    if (lower.root.visible) lower.move(endButtonX(lower.rect.w), endBtn2Y());
+    this.showEnd();
+  }
+
+  private buildHud(): void {
+    this.hint.anchor.set(0.5);
+    this.coinText.anchor.set(L.COIN_TEXT.anchorX, 0);
     this.hud.addChild(this.dayText, this.shipText, this.coinText, this.pauseButton, this.hintPlate, this.hint, this.teach.root, this.teachShip.root);
 
-    this.overlayDim.rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
     this.overlayTitle.anchor.set(0.5);
-    this.overlayTitle.position.set(W / 2, H * 0.2);
     this.overlayBody.anchor.set(0.5);
-    this.overlayBody.position.set(W / 2, H * 0.44);
     this.overlay.addChild(this.overlayDim, this.overlayPanel, this.overlayTitle, this.overlayBody, this.end.root);
     for (const btn of [this.primary, this.secondary, this.prevDay, this.nextDay, this.upgradesButton, this.rushButton, this.dailyButton, this.shiftButton]) this.overlay.addChild(btn.root);
     this.overlay.visible = false;
     this.upgradesButton.root.visible = this.rushButton.root.visible = this.dailyButton.root.visible = this.shiftButton.root.visible = false;
 
     // Upgrade shop layer.
-    const shopDim = new Graphics().rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
-    const shopPanel = drawPanel(new Graphics(), theme, 40, 14, W - 80, H - 28);
-    this.shopTitle.anchor.set(0.5);
+    this.shop.addChild(this.shopDim, this.shopPanel, this.shopTitle, this.shopCoins);
+    for (const [i, r] of this.shopRows.entries()) {
+      this.shop.addChild(r.name, r.desc, r.pips);
+      this.shop.addChild(this.buyButtons[i]!.root);
+    }
+    this.shop.addChild(this.shopBack.root);
+    this.shop.visible = false;
+    this.placeHud();
+    this.placeShop(true);
+  }
+
+  /** Positions of the header, hint, buttons and the full-screen dimmer for the current layout. Safe to call again after a layout change. */
+  private placeHud(): void {
+    const { W, H } = L;
+    this.dayText.position.set(24, 12);
+    this.shipText.position.set(24, 56);
+    this.coinText.anchor.set(L.COIN_TEXT.anchorX, 0);
+    this.coinText.position.set(L.COIN_TEXT.x, L.COIN_TEXT.y);
+    this.mute.place(W - 200, 8);
+    this.hint.style.wordWrapWidth = L.HINT.wrap;
+    this.hint.position.set(W / 2, L.HINT.y);
+    const b = this.pauseRect;
+    b.x = W - 100;
+    this.pauseButton
+      .clear()
+      .roundRect(b.x, b.y, b.w, b.h, 18)
+      .fill({ color: "#000000", alpha: 0.3 })
+      .rect(b.x + 27, b.y + 22, 12, 44)
+      .rect(b.x + 49, b.y + 22, 12, 44)
+      .fill(colors.onPrimary);
+    for (const t of [this.teach, this.teachShip]) {
+      if (L.SKIP_AT) t.placeSkip(L.SKIP_AT.x, L.SKIP_AT.y);
+      else t.place(W, H);
+    }
+    this.overlayDim.clear().rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
+    this.overlayTitle.position.set(W / 2, H * 0.2);
+    this.overlayBody.position.set(W / 2, H * 0.44);
+    // Portrait panels are narrower than the text could run, so long lines wrap there; landscape never wraps.
+    this.overlayBody.style.wordWrap = L.BODY_WRAP !== null;
+    if (L.BODY_WRAP !== null) this.overlayBody.style.wordWrapWidth = L.BODY_WRAP;
+  }
+
+  /** The shop layer for the current layout. `initial` also sets the buttons up (their labels come from `refreshShop`). */
+  private placeShop(initial: boolean): void {
+    const { W, H, SHOP } = L;
+    this.shopDim.clear().rect(0, 0, W, H).fill({ color: colors.overlay, alpha: 0.75 });
+    drawPanel(this.shopPanel.clear(), theme, 40, 14, W - 80, H - 28);
     this.shopTitle.position.set(W / 2, SHOP.titleY);
     this.shopCoins.anchor.set(SHOP.coins.anchorX, 0.5);
     this.shopCoins.position.set(SHOP.coins.x, SHOP.coins.y);
-    this.shop.addChild(shopDim, shopPanel, this.shopTitle, this.shopCoins);
     this.shopRows.forEach((r, i) => {
       const y = SHOP.rowY + i * SHOP.rowStep;
       r.name.position.set(SHOP.rowX, y);
       r.desc.position.set(SHOP.rowX, y + 46);
-      this.shop.addChild(r.name, r.desc, r.pips);
-      this.setButton(this.buyButtons[i]!, "", SHOP.buyX, y + SHOP.buyDy, false, "secondary");
-      this.shop.addChild(this.buyButtons[i]!.root);
+      const buy = this.buyButtons[i]!;
+      if (initial) this.setButton(buy, "", SHOP.buyX, y + SHOP.buyDy, false, "secondary");
+      else buy.move(SHOP.buyX, y + SHOP.buyDy);
     });
-    this.setButton(this.shopBack, "Back", W / 2, H - 62, false, "primary");
-    this.shop.addChild(this.shopBack.root);
-    this.shop.visible = false;
+    if (initial) this.setButton(this.shopBack, "Back", W / 2, H - 62, false, "primary");
+    else this.shopBack.move(W / 2, H - 62);
   }
 
   // --- upgrade shop -----------------------------------------------------
@@ -953,13 +1046,15 @@ Best shift: ${this.progress.bestShift} ships`,
 
   /** `small` is the compact pause panel; `titleColor` defaults to the accent. */
   private showOverlay(title: string, body: string, small = false, titleColor: string = colors.accent, dayEnd = false): void {
-    const cx = dayEnd ? END_CX : W / 2;
+    const { OX, OY, W } = L;
+    const cx = dayEnd ? endCx() : W / 2;
+    this.overlayKind = small ? "pause" : dayEnd ? "dayEnd" : "other";
     // The play hint sits at the bottom of the screen and peeked out under the left edge of the end panel; the next day's toReady shows it again.
     if (dayEnd) this.hint.visible = false;
     this.overlayDim.visible = true;
     // The dimmer is drawn once at alpha 0.75; scale it down on day-end screens so the ship shows through.
     this.overlayDim.alpha = dayEnd ? END_DIM_ALPHA / 0.75 : 1;
-    this.overlayTitle.position.set(cx, dayEnd ? END_TITLE_Y : 720 * 0.2 + OY);
+    this.overlayTitle.position.set(cx, dayEnd ? endTitleY() : 720 * 0.2 + OY);
     this.overlayBody.x = cx;
     this.overlayTitle.text = title;
     this.overlayTitle.style.fill = titleColor;
@@ -969,9 +1064,8 @@ Best shift: ${this.progress.bestShift} ships`,
     this.primary.root.visible = true;
     const g = this.overlayPanel.clear();
     if (small) drawPanel(g, theme, 340 + OX, 70 + OY, 600, 380);
-    else if (dayEnd) drawPanel(g, theme, END_PANEL.x, END_PANEL.y, END_PANEL.w, END_PANEL.h);
-    else if (PORTRAIT) drawPanel(g, theme, 20, 200, 680, 880);
-    else drawPanel(g, theme, 120, 36, 1040, 650);
+    else if (dayEnd) drawPanel(g, theme, L.END_PANEL.x, L.END_PANEL.y, L.END_PANEL.w, L.END_PANEL.h);
+    else drawPanel(g, theme, L.PANEL.x, L.PANEL.y, L.PANEL.w, L.PANEL.h);
   }
 
   private setButton(b: Btn, label: string, cx: number, cy: number, video: boolean, kind: ButtonKind, w?: number): void {

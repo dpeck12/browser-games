@@ -26,6 +26,13 @@ export interface GameOptions {
    * message and set `blocked`. Default "any".
    */
   orientation?: "landscape" | "any";
+  /**
+   * Opt-in: a design size that follows the screen shape. Called with the canvas size (CSS px) on every layout, before the
+   * stage is fitted; the returned size replaces `designWidth` and `designHeight` (the options' values are then only the
+   * starting size). A game that uses it re-lays its scene out from `Scene.resize()` when the size changed.
+   * Games that do not pass it keep one fixed design size, as before.
+   */
+  designFor?: (screenWidth: number, screenHeight: number) => { width: number; height: number };
 }
 
 /**
@@ -44,8 +51,15 @@ export class Game {
   get id(): string {
     return this.options.id;
   }
-  readonly designWidth: number;
-  readonly designHeight: number;
+  /** The design size. Fixed unless the game passes `designFor`, which can change it when the screen shape changes. */
+  get designWidth(): number {
+    return this.dw;
+  }
+  get designHeight(): number {
+    return this.dh;
+  }
+  private dw: number;
+  private dh: number;
   /** Visible width in design units. Equals designWidth unless fit is "expand". */
   viewWidth: number;
   input!: Input;
@@ -61,9 +75,9 @@ export class Game {
 
   constructor(private readonly options: GameOptions) {
     this.storage = new SafeStorage(options.id);
-    this.designWidth = options.designWidth ?? DESIGN_WIDTH;
-    this.designHeight = options.designHeight ?? DESIGN_HEIGHT;
-    this.viewWidth = this.designWidth;
+    this.dw = options.designWidth ?? DESIGN_WIDTH;
+    this.dh = options.designHeight ?? DESIGN_HEIGHT;
+    this.viewWidth = this.dw;
   }
 
   async start(): Promise<void> {
@@ -139,6 +153,11 @@ export class Game {
 
   private layout(): void {
     const { width, height } = this.app.screen;
+    if (this.options.designFor) {
+      const d = this.options.designFor(width, height);
+      this.dw = d.width;
+      this.dh = d.height;
+    }
     const fit =
       this.options.fit === "expand"
         ? expandFit(width, height, this.designWidth, this.designHeight)
