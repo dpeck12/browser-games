@@ -2,7 +2,7 @@
 
 - **Folder:** `games/light-puzzle` (in-game name Beam Blend, game id `beam-blend`)
 - **Doc type:** as-built (written from the code on 2026-11-27)
-- **Last checked against the code:** 2026-11-29, render depth (cast shadow, lit edge and hit glow on pieces, walls and sources), white beam as a clean core, neutral one-line footer hidden under 420 px height (CrazyGames wording only when `VITE_PORTAL` is crazygames), Undo and Restart captions spaced. Before that, 2026-11-29, Beam Blend polish: stars count hints and moves made (Undo no longer lowers the counter), a mixing level is level 4, HUD text 32 px, keyboard play and reduced motion. Before that, 2026-11-29, meta layer added for #251 (the streak with grace days, world badges, achievements and the daily share text go through the shared `Meta`, `src/meta.ts`; the game's own streak code is removed). The rest of the doc was last checked on 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-12-01, a Playgama-only leaderboard of total stars (#309; not built when this line was written, see 2.2, 3.2 and 5.4; the rest of this line is unchanged). Before that, 2026-11-29, render depth (cast shadow, lit edge and hit glow on pieces, walls and sources), white beam as a clean core, neutral one-line footer hidden under 420 px height (CrazyGames wording only when `VITE_PORTAL` is crazygames), Undo and Restart captions spaced. Before that, 2026-11-29, Beam Blend polish: stars count hints and moves made (Undo no longer lowers the counter), a mixing level is level 4, HUD text 32 px, keyboard play and reduced motion. Before that, 2026-11-29, meta layer added for #251 (the streak with grace days, world badges, achievements and the daily share text go through the shared `Meta`, `src/meta.ts`; the game's own streak code is removed). The rest of the doc was last checked on 2026-11-27, commit e9c712f
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/light-puzzle.md](../games/light-puzzle.md)
 
@@ -90,6 +90,7 @@ A player needs at least one star on every level of a world to open the next, but
 - Content: 40 levels (120 stars), plus a daily puzzle from a 50-level pool, so no repeat for 50 days, then the cycle restarts.
 - First-session length, levels per session, hours to finish: not known yet (no playtest).
 - Replay drivers: stars (par and half par), world gates that force replays, the daily puzzle and its streak (now with grace days: one is earned at every 7th streak day, at most 2 held, one spent per missed day), four world badges, seven achievements, a spoiler-free share text for the daily. Counters cannot be farmed: "levels lit" counts a level once, "at the fewest moves" counts a level once (the first time it reaches par), a daily counts once per date. Playing any level counts as playing today for the streak; only dailies fill the daily best. No procedural levels in the game (the generator `src/sim/gen.ts` runs offline). Integration, not duplication: the level pool, `dailyDone` (fewest moves per date) and the stars stay in `src/daily.ts` and `src/progress.ts`; the old `dailyStreak` and `dailyLast` fields are removed from `Progress` and the streak is only in `Meta` (no live build existed to migrate).
+- **Playgama leaderboard (#309, Playgama build only):** one all-time leaderboard, id `total_stars`, that ranks players by their total stars (0 to 120, the number on the select screen). Why stars and not moves: stars are the one figure every player builds up, a move count is per level and has no total. The leaderboard is a Playgama "Bridge SaaS" leaderboard (Playgama has no native one) in the default **Best** score mode, so the game always sends the player's current total and a repeat or late send cannot double count (the **Sum** mode would). The total is sent when a non-daily solve adds stars, and once when the game starts if the player already has stars. Every other build (itch, GamePix, CrazyGames and the rest) has no leaderboard code path and no button. It adds no gate and nothing to the first minute; it is a reason to replay for 3 stars once a player has seen their rank. Not known yet whether it changes replay or session length: the test is the Playgama dashboard's leaderboard participants and the 30-day targets (5 minutes average play time) against the first sandbox numbers.
 
 ### 2.3 Reward cadence
 
@@ -102,6 +103,7 @@ A player needs at least one star on every level of a world to open the next, but
 | World opens | Total stars reach 10, 25, 45 | Three times in total |
 | Daily streak | A new date solved | At most once a day; "(grace day used)" or "(was N)" when a gap was covered or the streak was lost |
 | World badge, achievement line | Every level of a world solved; a counter reaches its target | One line shown per result; 4 badges and 7 achievements in total |
+| Leaderboard rank (Playgama only) | The player opens the Leaderboard button on the select screen; stars are sent when a solve adds any | On demand; the rank is not pushed at the player, no toast or sound |
 
 The end-of-level goal bar shows stars toward the next world's gate. Short-term hits are frequent; the long-term goal is the gates and 120 stars.
 
@@ -151,6 +153,22 @@ Level-complete panel (800 x 680 at y 20)
 ```
 
 The select screen has the title at y 14, a back button at the left, total stars at y 66, the next gate at y 104, the Daily button on the right (200 by 88) and 40 level buttons in 10 columns by 4 rows (100 by 92, gaps 16 and 22, first row at y 172 so the gate and Daily streak lines at y 104 do not touch it), each with its stars; the ring on the next level is redrawn after every resize.
+
+On a Playgama build where the leaderboard is available (`Portal.leaderboardSupported()` is true after init), the select screen also has a **Leaderboard** button (secondary, 300 by 88) centred at x 640 and y 668, in the free band under the last level row (which ends at y 606; the button spans y 624 to 712 on the 720 stage). Where it is not available (every other build, or Bridge missing) the button is not created in the layout at all. It opens the leaderboard panel:
+
+```
+Leaderboard panel (over the dimmed select screen, 800 wide, y 20 to 700)
++---------------------------------------------------------+
+|                  Total stars   (display, 44 px, y 60)     |
+|   1.  Name of player one                          118    |
+|   2.  Name of player two                          104    |
+|   ...  up to 10 rows, 32 px text, 44 px apart (y 118 on) |
+|   You: 37 stars                  (32 px, y 586)           |
+|                      [  Close  ]  (260 x 88, y 650)       |
++---------------------------------------------------------+
+```
+
+The list is the first 10 entries from `getEntries` (all-time). While it loads the panel says "Loading…" in the list area; an empty list says "No scores yet. Solve a level!"; a failed or missing answer says "Leaderboard unavailable right now" and the panel still closes. Names are what Playgama returns, cut to 16 characters; the game stores and logs none of them. "You: N stars" comes from the local save, so it shows even when the list does not. Row text is 32 px (above the 31 px minimum) and Close is 88 px high. Close, Enter or Space closes it; mute works as on every screen; Esc is not used on this portal.
 
 The title screen shows the game as a picture (`drawTitleArt` in `src/play.ts`): a red source and a blue source send beams into a mirror, which passes a magenta mixed beam to a lit lantern, with the one-line tagline above it and Play below. On a very small view (stage scale under 0.3, the 315 by 250 thumbnail) the tagline is shortened to "Mix the light. Light every lantern." at 56 px. Behind every screen is a backdrop layer (`src/backdrop.ts`): a soft radial glow centred on the board, the neon mood's vignette from the shared depth helpers, 18 drifting motes (still under reduced motion), and a shadow and under-glow under the board plate. Hint is a secondary button (206 by 88); the result panel of a daily has no goal bar, since a daily gives no world progress.
 
@@ -246,6 +264,7 @@ PixiJS drawing, no physics, no fixed step: the game is turn-based and `update(dt
 | Hand-play levels 21 to 40 and the daily pool | Next | generated, never hand-played |
 | Keyboard play, reduced motion, 32 px move counter | In (level select by keyboard: Next) | accessibility gaps in 3.3 |
 | Count hints and undo against stars | In | hinted solves cap at 2 stars, Undo does not refund a move |
+| Playgama leaderboard of total stars (id `total_stars`, Best mode, 10 rows, Playgama build only) | In (#309) | The platform has no native leaderboard; Bridge SaaS gives one with no server of ours. Per-level or daily boards, weekly and monthly tabs and a rank line on the result panel are Next, after the first sandbox numbers |
 
 Items marked Next are not yet on the project board.
 
@@ -257,6 +276,7 @@ Items marked Next are not yet on the project board.
 | Ad calls | `playBreak` on Play, `commercialBreak` after the complete panel and from pause to Levels, `rewardedBreak` for hints when `portal.hasAds`, `gameplayStart` on the first input, `gameplayStop` on solve, pause and menus. |
 | Saved data (keys, contents) | `progress-v1`: `unlocked`, best moves by level id, `assisted` (level ids whose best used a hint; absent in older saves), attempts, hints, seconds per level, dismissed tips, daily results (newest 30 dates). `meta` (a second key, the shared versioned `Meta` record): streak, grace days, daily best, world badges, counters, achievements, a 30-entry history. Saves use the portal save module when there is one (`useSaveBackend` then `markReady` re-reads). |
 | Storage blocked | `SafeStorage` keeps memory only; progress is lost on reload; no warning. |
+| Leaderboard (Playgama build) | `playgama-bridge-config.json`, emitted by `playgamaPlugin({ leaderboard })` in `vite.shared.ts`, carries `saas.publicToken` (the game's Playgama id, public by design), `saas.leaderboards.platforms` `["playgama", "qa_tool"]` and `leaderboards: [{ "id": "total_stars" }]`. `PlaygamaDriver` reads `bridge.leaderboards.type`: only `in_game` counts as available, and it calls `setScore` and `getEntries` with every failure swallowed (`Portal` methods `leaderboardSupported`, `submitScore`, `leaderboardEntries`). The leaderboard itself is created in the Playgama developer dashboard (Bridge SaaS, Leaderboards) with the same id, score mode Best, sort high to low. Nothing is saved locally for it. |
 | Age rating | Not known yet; no portal form filled. No violence, text input or personal data. |
 
 ## 6. Document quality
@@ -281,6 +301,7 @@ Items marked Next are not yet on the project board.
 | Resize or rotate | Board refits to the area; upright touch pauses with a notice. |
 | Double tap or key mash | Two quick taps on a mirror turn it twice, which returns it to its start but counts 2 moves. Buttons on panels set mode "busy" so a second tap is ignored. A press on mute or pause is not also a piece tap. |
 | Soft-lock possible? | No. Every move is reversible (a turn by turning again, a drag by dragging back or Undo), nothing is destroyed, Restart is always available, and every level and every daily pool entry is proved solvable by test. |
+| Leaderboard fails | Bridge missing (a local run, a blocked script) or `leaderboards.type` not `in_game`: no button, no calls. Offline, a timeout or an SDK error on send: ignored, the next star gain sends the total again. On open: "Loading…", then the list; an empty list says "No scores yet. Solve a level!"; an error or a timeout (6 s) says "Leaderboard unavailable right now". Close always works; nothing waits on the leaderboard and no screen is blocked. A late answer after Close is dropped. |
 | Clock changed | The daily puzzle and streak follow the device date, so a changed clock gives another day's puzzle. `Meta` ignores a clock earlier than the last played day (no streak change); a jump forward past the grace days resets the streak and the result says "(was N)". |
 
 ### 6.3 Success measures
@@ -293,6 +314,7 @@ Items marked Next are not yet on the project board.
 | Input to first solve | under 10 s on level 1 | same |
 | Hints per level and attempts per level | no wall: no level where most testers quit or use more than 2 hints | saved `hints`, `attempts`, `seconds` and the playtest log |
 | Level 14 (first mixing) reached | not set yet | playtest log; no data |
+| Leaderboard use (Playgama) | not set yet | Playgama dashboard, Bridge SaaS, Leaderboards: number of players with a score, against the Sandbox's plays; no event of ours |
 
 ### 6.4 Status, risks and open questions
 
@@ -309,6 +331,9 @@ This is an as-built doc written on 2026-11-27 from commit e9c712f.
 | Keyboard play has only been checked by code and a typecheck, not by a keyboard-only tester; level select is pointer only | Hand-play levels 1 to 6 with the keyboard; add a cursor to the select grid |
 | Every Next requests an ad break with no game-side cadence | Check each portal's limits; add `RunBreaks` if needed |
 | Nested save fields are not type-checked | Unit test a save with `best` as a string |
+| The real Playgama SDK has not run the leaderboard: the code is tested against a fake Bridge built from the documentation (`bridge.leaderboards.type`, `setScore`, `getEntries` returning `name`, `score`, `rank`) | After upload, open the sandbox build, solve a level, open the Leaderboard button and read the dashboard; fix any field name that differs |
+| A leaderboard of 120 possible stars may be topped by the first dedicated player within days, which flattens it | Read the top scores after a week; then add weekly and monthly tabs (the SaaS service keeps them from the same scores) |
+| Player names from Playgama are shown in the game; if the platform returns real names this is personal data on screen | The game stores and logs none; check what a sandbox entry shows before the full release |
 
 ## Scorecard
 
@@ -329,7 +354,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 2.3 | 2 | Reward table with triggers and intervals, short versus long term. |
 | 2.4 | 2 | Exact ad calls, the no-cadence weakness and the free-hint note. |
 | 3.1 | 1 | Load 1.8 s measured; first-solve time not measured. |
-| 3.2 | 2 | Two wireframes with coordinates, select screen layout, priority list, 32 px move counter. |
+| 3.2 | 2 | Three wireframes with coordinates (the leaderboard panel added for #309), select screen layout, priority list, 32 px move counter. |
 | 3.3 | 2 | Table states patterns, symbols, keyboard play and reduced motion done, and what is not (select screen by keyboard, piece easing, no screen-reader test). |
 | 3.4 | 2 | Device table with orientation, keys, iframe sizes and unchecked cell size at 800x450. |
 | 4.1 | 2 | Brief, palette, beam colours, fonts, Dark neon shapes, a passing visual critique and the reason they serve the mechanic |
@@ -338,10 +363,10 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 5.1 | 2 | Why no physics or fixed step, deterministic solver and what it proves. |
 | 5.2 | 1 | Load, idle frame and bundle measured; hint solve time, memory and in-play frame time missing. |
 | 5.3 | 2 | In, cut and next with reasons; proposals flagged. |
-| 5.4 | 2 | Pause, ad calls, save contents, blocked storage and age rating stated. |
+| 5.4 | 2 | Pause, ad calls, save contents, blocked storage, the Playgama leaderboard config and age rating stated (re-scored for #309: still 2). |
 | 6.1 | 2 | Glossary defines move, par, stars, world and gate with the exact formulas. |
 | 6.2 | 2 | Eight situations with real behaviour, including double-tap counting and soft-lock reasoning. |
 | 6.3 | 1 | Pass lines given but nothing has been measured with players. |
-| 6.4 | 2 | As-built status and ten risks each with a test. |
+| 6.4 | 2 | As-built status and the risks each with a test, three added for #309 (re-scored: still 2). |
 
 **Total:** 44 of 54 (81%). **Result:** pass. **Gaps to close:** Doc: 0.2, 1.2, 1.3, 2.1, 2.2, 3.1, 4.2, 4.3, 5.2, 6.3 need real players, a by-ear audio pass, a thumbnail test or timing of the hint solver. Game: the four known gaps (stars counting hints and undo, a mixing level in the first minute, the 30 px move counter, keyboard-only play with reduced motion) are closed in code; what is left is a keyboard-controlled level select and checking all of it with real players.
