@@ -49,13 +49,13 @@ export const TUNING = {
     /** How long each lasts, in seconds. */
     life: { vein: 10, meteors: 12, seam: 15 },
     /** Relative chance of each. */
-    weights: { vein: 5, meteors: 3, seam: 2 },
+    weights: { vein: 5, meteors: 3, seam: 3 },
     /** A vein pays this many seconds of production (at least `veinMinTaps` taps' worth). */
     veinSeconds: 30,
     veinMinTaps: 15,
     /** Meteor shower: taps pay this many times as much. Rich seam: all ore and metal are this many times as much while crew is working the seam's line. */
     meteorTapMult: 4,
-    seamMult: 2,
+    seamMult: 3,
   },
   /**
    * Crew: people the colony can put on a machine line. The pool grows with machines owned and with launches.

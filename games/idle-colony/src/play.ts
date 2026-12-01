@@ -36,6 +36,7 @@ import {
   rockLeft,
   stepEvent,
   tap,
+  TUNING,
   upgradeBought,
   type ColonyEvent,
   type ColonyState,
@@ -874,8 +875,8 @@ export class PlayScene extends Scene {
     const line = ev.line ?? 0;
     const name = `${BUILDINGS[line]?.name ?? "Machine"}s`;
     const left = Math.ceil(ev.left);
-    if (crewWorking(this.state, line) > 0) return `Seam! ${name} staffed: ore x2 · ${left}s`;
-    return (this.state.crew[line] ?? 0) > 0 ? `Seam! ${name}: crew retooling · ${left}s` : `Seam! Crew to ${name} for x2 · ${left}s`;
+    if (crewWorking(this.state, line) > 0) return `Seam! ${name} staffed: ore x${TUNING.events.seamMult} · ${left}s`;
+    return (this.state.crew[line] ?? 0) > 0 ? `Seam! ${name}: crew retooling · ${left}s` : `Seam! Crew to ${name} for x${TUNING.events.seamMult} · ${left}s`;
   }
 
   private updateHud(dt: number): void {

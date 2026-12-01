@@ -76,7 +76,7 @@ There are no enemies. Challenge is how long the next purchase takes and how the 
 | Rock 2 and 3 | Each rock is 6x bigger (`rockGrowth`) while the permanent bonus grows by +1 (+2 with Orbital relay). Bands tested for a casual player with no doctrine: rock 2 between 25 and 60 minutes, rock 3 under 150 minutes. Status log figures: about 21, 36 and 111 minutes; with the best doctrine about 14, 16 and 39 | `rockCapacity`, `launchMultiplier`; `doctrine.test.ts` |
 | Machines | Deep Drill needs 30,000 ore; costs grow 1.15, 1.15, 1.12, 1.08 per owned | `TUNING.buildings` |
 | Metal | Starts with the first Smelter; upgrades from 160 metal; first affordable within 6 minutes and all within 21 minutes for 0.5, 1 and 3 taps/s | `metal.test.ts` |
-| Events | One every 55 to 110 s (weights vein 5, meteors 3, rich seam 2): vein 10 s, meteor shower 12 s (taps x4), rich seam 15 s (a random line the colony owns is named; while crew is working that line, all ore and metal x2; with no crew there it does nothing, which is the point). The rich seam replaced the old power surge (all buildings x2 with no action needed) on 1 Dec 2026 | `TUNING.events` |
+| Events | One every 55 to 110 s (weights vein 5, meteors 3, rich seam 3): vein 10 s, meteor shower 12 s (taps x4), rich seam 15 s (a random line the colony owns is named; while crew is working that line, all ore and metal x3; with no crew there it does nothing, which is the point). The rich seam replaced the old power surge (all buildings x2 with no action needed) on 1 Dec 2026 | `TUNING.events` |
 | Crew | 1 crew at the start; second at 15 machines; up to 8 with launches; 4 s retool; per-line effects in 1.3 | `TUNING.crew`; `src/crew.test.ts`, `src/crew-balance.test.ts` |
 | Goals | 23 listed goals: first drone, 5 built, first smelter, 15, first habitat, 30, first drill, 60, 1% mined, 100 built, then mined fractions up to "Launch!" | `GOALS` in `src/goals.ts` |
 
@@ -112,7 +112,7 @@ Figures are from the simulated best-value player at 3 taps/s unless stated; no p
 | Goal toast, confetti and coin sound | Each goal | Under 3 minutes apart (`goals.test.ts`) |
 | Achievement toast (12) | Conditions in `src/achievements.ts` | Irregular |
 | Ore event (vein, meteors, rich seam) | Timer, live play only | Every 55 to 110 s |
-| Crew moved onto a seam | Player action, within 15 s of the banner | About one event in five is a seam: roughly nine an hour of live play |
+| Crew moved onto a seam | Player action, within 15 s of the banner | About one event in four is a seam: roughly ten an hour of live play |
 | Launch screen: confetti 90, shake 1.0, rocket | Rock mined out | Once per 25 minutes or more |
 | Welcome back screen | Returning after 60 s or more with ore gained | Per return visit |
 
@@ -276,7 +276,7 @@ PixiJS `Graphics` and `Text`, no sprites and no physics. The economy (`src/sim/e
 - **Launch:** the prestige: with the rock mined out, buildings and ore reset, launches +1, the permanent multiplier becomes `1 + (1 + relay bonus) x launches`.
 - **Launch bonus:** that permanent multiplier on building output and on the base tap.
 - **Upgrade:** a one-time metal purchase, kept through launches. **Doctrine:** one of three exclusive options in each of three tiers, cleared at every launch.
-- **Event:** vein, meteor shower or rich seam. **Vein:** a tappable glow on the rock for 10 s. **Rich seam:** for 15 s a machine line is named; while crew is working that line all ore and metal are x2.
+- **Event:** vein, meteor shower or rich seam. **Vein:** a tappable glow on the rock for 10 s. **Rich seam:** for 15 s a machine line is named; while crew is working that line all ore and metal are x3.
 - **Crew:** the people you assign to machine lines (never the old doctrine "Cheap crews", now "Bulk orders"). **Pool:** crew you have (1, +1 per 15 machines up to +6, +1 per launch, at most 8). **Working crew:** assigned crew whose 4 s **retool** is over. **Free crew:** pool minus assigned.
 - **Goal:** a chip on the top strip (23 in `GOALS`); never blocks anything.
 - **Away credit:** ore made while the game was not running, capped at 8 hours (`offlineCapSeconds`), shown on the Welcome back screen if 60 s or more.
@@ -313,6 +313,22 @@ Shared Stage 3 lines from [game-quality-framework.md](../game-quality-framework.
 
 Status: as-built, 2026-11-27, commit e9c712f; Crew added 2026-12-01 (#305 step 1). After Crew: `npx vitest run games/idle-colony` passes with the new `crew.test.ts` (balance and rules) and `crew-balance.test.ts`; the pacing, ramp, doctrine and rate-audit tests are unchanged and pass because they run with no crew assigned. Not hand-played by anyone but the author, and the crew screens were only checked in screenshots. `npx vitest run games/idle-colony` (with three other games) passed 223 tests in 22 files on 2026-11-27. Not hand-played by anyone but the author.
 
+**Crew over three rocks (measured 1 Dec 2026, #305, simulated players, upgrades on, events modelled, mean of 3 event seeds, minutes to launch; one-off script, not a test).** The bands in `doctrine.test.ts` run with no crew and are unchanged.
+
+| Player | Policy | Rock 1 | Rock 2 | Rock 3 |
+|---|---|---|---|---|
+| 3 taps/s | none | 19.0 | 33.6 | 105.4 |
+| 3 taps/s | best (all crew on Drones) | 10.2 | 15.1 | 44.8 |
+| 1 tap/s | none | 27.3 | 48.4 | 150.0 |
+| 1 tap/s | best (spread on rock 1; Drones on rocks 2 and 3) | 17.4 | 29.3 | 90.8 |
+| 0.3 taps/s | none | 32.8 | 58.5 | 183.3 |
+| 0.3 taps/s | best (top ore line, or chase) | 22.3 | 36.1 | 112.5 |
+
+- Crew cuts rock 1 by 32 to 46%, and rocks 2 and 3 by 38 to 57%: it helps more later, not less. Each rock still takes longer than the one before for every policy, so crew does not make later rocks trivial. With a doctrine as well (Hand mining, Heavy industry, Orbital relay) the 3-taps player with all crew on Drones launches rock 3 at 14.6 minutes against 36.3 with none, so an engaged player now sees three rocks in about half an hour of play.
+- Who wins: Drones for the 3 and 1 taps players, the top ore line (or chasing seams) for the 0.3 taps player, spreading for the casual player on rock 1 only. No single policy is best for all three.
+- **Weak lines:** staffing only Smelters or only Habitats beats no crew by 9 to 12% on rock 1 but by 1 to 6% on rock 3 (36.0 and 34.3 against 36.3 with the doctrine above). Smelter crew speeds up metal, and once every upgrade and doctrine tier is bought metal has no use; Habitat crew only trims prices. Not tuned: the fix is a design choice (a metal sink, or a stronger cost effect), not a number. Step 2 could supply the sink if clearing a pad cost metal. Open.
+- **Rich seam:** before the tune, chasing seams (moving all crew onto the named line) was only 0 to 2% faster than never moving (rock 1: 9.2 against 9.3 minutes for the 3 taps player). Seams were too rare and too small to matter. Tuned: weight 2 to 3 and boost x2 to x3; chasing is now 1 to 4.5% faster. It is still not a reflex: all crew on Drones beats chasing for the tapper (9.8 against 12.7 minutes). Whether a person sees it as a choice is not known.
+
 Differences from the status log: the log says "No music" (code has a generated music bed); says safe-area insets are not handled (the shared `Game` insets the canvas); says only the Welcome back screen has a reward (still true); its "Changed from the plan" line says one resource (ore) only and no metal, which later sections of the same log replace (code: metal, upgrades and doctrine exist); it names a `TODO(sound)` marker in `src/play.ts` that is no longer in the code.
 
 | Risk or question | Test that would answer it |
@@ -320,7 +336,7 @@ Differences from the status log: the log says "No music" (code has a generated m
 | The core loop is the same as the nearest competitor (hook check says so); the metal, doctrine, events and crew layers are the only difference | Cold playtest: ask players what is different from other idle games they know |
 | Crew might still feel like "tap tap tap with a menu": the best staffing is guessable (put everyone on Drones if you tap, on the top ore line if you do not) | Cold playtest, 5 players: count assignments changed in 10 minutes, ask what they would do differently; success line in 6.3. If most never touch it, step 2 (pad grid) needs to carry the weight, or crew should unlock earlier |
 | Crew cuts rock 1 by up to 47% of its time for a bot that uses it, and later rocks were not re-measured; the 6x rock growth was balanced without crew | Run `simulate` with a crew policy for rocks 2 and 3 and compare with the bands in `doctrine.test.ts`; retune `rockGrowth` if rock 3 drops well under an hour |
-| A rich seam is the old "power surge" with one extra action; if the move is always obviously worth it (x2 for 11 s of 15) it is a reflex, not a choice | Cold playtest: count seams answered; consider making the seam line a harder pick (a line the player has not staffed lately) |
+| A rich seam is the old "power surge" with one extra action; bots gain only 1 to 4.5% by chasing it and the tapper does better to stay on Drones, so it may be too weak to notice rather than a reflex | Cold playtest: count seams answered; if few notice, raise the boost or the pay-off again |
 | Crew UI adds a second control row to each shop row at 15 machines, and the rows get wider and move left; not checked on a real phone | Phone playtest at 852 x 393: can a thumb hit "-" and "+" without hitting buy; screenshots were checked at 1280 x 720 and 852 x 393 only |
 | Staffing only Smelters or Habitats is only 7 to 12% faster than no crew for the bots, so two of the four lines are weak choices on their own | Watch whether players mix lines; raise `TUNING.crew.lines` for those lines if nobody does |
 | Launching gets worse each time: rock 3 takes about 111 minutes with no doctrine and each rock is slower than the one before, even with the best doctrine (`doctrine.test.ts`), so the prestige may feel like a punishment | Play rock 2 and 3 with a person; measure whether they launch again |
