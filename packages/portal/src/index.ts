@@ -7,6 +7,7 @@ import { ItchDriver } from "./itch";
 import { LocalDriver } from "./local";
 import { PlaygamaDriver } from "./playgama";
 import { PokiDriver } from "./poki";
+import { StaticHostDriver } from "./static-host";
 import { Y8Driver } from "./y8";
 import type { AdHooks } from "./types";
 
@@ -22,8 +23,9 @@ export { Y8Driver } from "./y8";
 export { GameMonetizeDriver } from "./gamemonetize";
 export { GamePixDriver } from "./gamepix";
 export { PlaygamaDriver } from "./playgama";
+export { StaticHostDriver } from "./static-host";
 
-export type PortalName = "local" | "poki" | "crazygames" | "gamedistribution" | "itch" | "y8" | "gamepix" | "gamemonetize" | "playgama";
+export type PortalName = "local" | "poki" | "crazygames" | "gamedistribution" | "itch" | "y8" | "gamepix" | "gamemonetize" | "playgama" | "fifthdoor" | "rosebud";
 
 /**
  * The portal for this build, from the VITE_PORTAL env var set by each game's
@@ -48,6 +50,7 @@ function buildDriver(): PortalDriver {
   if (portal === "gamemonetize") return new GameMonetizeDriver();
   if (portal === "gamepix") return new GamePixDriver();
   if (portal === "playgama") return new PlaygamaDriver();
+  if (portal === "fifthdoor" || portal === "rosebud") return new StaticHostDriver(portal);
   return new LocalDriver();
 }
 
@@ -70,6 +73,9 @@ export function driverFor(name: string): PortalDriver {
       return new GamePixDriver();
     case "playgama":
       return new PlaygamaDriver();
+    case "fifthdoor":
+    case "rosebud":
+      return new StaticHostDriver(name);
     default:
       return new LocalDriver();
   }

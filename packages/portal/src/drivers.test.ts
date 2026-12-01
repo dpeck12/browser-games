@@ -207,8 +207,25 @@ describe("createPortal", () => {
   });
 
   it("finds drivers by name and falls back to local", () => {
-    for (const name of ["poki", "crazygames", "gamedistribution", "itch"]) expect(driverFor(name).name).toBe(name);
+    for (const name of ["poki", "crazygames", "gamedistribution", "itch", "fifthdoor", "rosebud"]) expect(driverFor(name).name).toBe(name);
     expect(driverFor("nonsense").name).toBe("local");
+  });
+
+  it("static hosts (Fifth Door, Rosebud) have no ads and no SDK: every break resolves at once and rewards are granted (#307)", async () => {
+    for (const name of ["fifthdoor", "rosebud"]) {
+      const h = hooks();
+      const p = createPortal(h, driverFor(name));
+      expect(p.hasAds).toBe(false);
+      await p.init();
+      p.loadingFinished();
+      p.gameplayStart();
+      p.gameplayStop();
+      expect(await p.playBreak()).toBe(false);
+      expect(await p.commercialBreak()).toBe(false);
+      expect(await p.rewardedBreak()).toBe(true);
+      expect(p.saveBackend()).toBeUndefined();
+      expect(h.events).toEqual([]);
+    }
   });
 
   it("uses the default save backend unless the portal has its own", () => {

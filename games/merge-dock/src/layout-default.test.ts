@@ -19,7 +19,9 @@ const repoRoot = join(gameDir, "..", "..");
 const VAR = "VITE_MERGE_DOCK_LAYOUT";
 
 /** The default each portal mode builds with (a mode that is not listed must be landscape). */
-const EXPECTED: Record<string, "landscape" | "portrait" | "auto"> = { itch: "auto" }; // #294: itch follows the screen; portals stay landscape
+// #294: itch follows the screen; portals stay landscape. #307: the two static hosts that are not portals (Fifth Door, Rosebud) follow the screen too.
+const EXPECTED: Record<string, "landscape" | "portrait" | "auto"> = { itch: "auto", fifthdoor: "auto", rosebud: "auto" };
+const AUTO_MODES = Object.keys(EXPECTED).sort();
 
 /** The value `VAR` has in an env file's text, or undefined when it is not set there. */
 function valueIn(text: string): string | undefined {
@@ -34,7 +36,7 @@ describe("Merge Dock portal bundles stay landscape by default (#290)", () => {
 
   it("has one env file per portal mode", () => {
     // If this list changes, a portal was added or removed: check the new one is landscape too (the next tests cover it).
-    expect(modes).toEqual(["crazygames", "gamedistribution", "gamemonetize", "gamepix", "itch", "playgama", "y8"]);
+    expect(modes).toEqual(["crazygames", "fifthdoor", "gamedistribution", "gamemonetize", "gamepix", "itch", "playgama", "rosebud", "y8"]);
   });
 
   it.each(envFiles(gameDir))("%s does not change the layout default", (file) => {
@@ -68,19 +70,21 @@ describe("Merge Dock portal bundles stay landscape by default (#290)", () => {
     }
   });
 
-  it("only the itch env sets it, and only to auto (#294)", () => {
+  it("only the itch, Fifth Door and Rosebud envs set it, and only to auto (#294, #307)", () => {
     const setters = envFiles(gameDir).filter((f) => valueIn(readFileSync(join(gameDir, f), "utf8")) !== undefined);
-    expect(setters).toEqual([".env.itch"]);
-    expect(valueIn(readFileSync(join(gameDir, ".env.itch"), "utf8"))).toBe("auto");
+    expect(setters).toEqual(AUTO_MODES.map((m) => `.env.${m}`));
+    for (const m of AUTO_MODES) expect(valueIn(readFileSync(join(gameDir, `.env.${m}`), "utf8")), m).toBe("auto");
   });
 
-  it("itch follows the screen: portrait stage upright, landscape stage on its side; every other portal stays 1280x720 upright", () => {
-    const itch = parseLayoutMode(null, valueIn(readFileSync(join(gameDir, ".env.itch"), "utf8")));
-    expect(itch).toBe("auto");
-    expect(resolveLayout(itch, 393, 852).portrait).toBe(true);
-    expect(resolveLayout(itch, 852, 393).portrait).toBe(false);
-    expect(resolveLayout(itch, 960, 540).portrait).toBe(false);
-    for (const mode of modes.filter((m) => m !== "default" && m !== "itch")) {
+  it("itch, Fifth Door and Rosebud follow the screen: portrait stage upright, landscape stage on its side; every other portal stays 1280x720 upright", () => {
+    for (const m of AUTO_MODES) {
+      const picked = parseLayoutMode(null, valueIn(readFileSync(join(gameDir, `.env.${m}`), "utf8")));
+      expect(picked, m).toBe("auto");
+      expect(resolveLayout(picked, 393, 852).portrait, m).toBe(true);
+      expect(resolveLayout(picked, 852, 393).portrait, m).toBe(false);
+      expect(resolveLayout(picked, 960, 540).portrait, m).toBe(false);
+    }
+    for (const mode of modes.filter((m) => m !== "default" && !AUTO_MODES.includes(m))) {
       const l = resolveLayout(parseLayoutMode(null, valueIn(readFileSync(join(gameDir, `.env.${mode}`), "utf8"))), 393, 852);
       expect([l.portrait, l.W, l.H], mode).toEqual([false, 1280, 720]);
     }
