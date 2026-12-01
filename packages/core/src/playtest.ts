@@ -15,6 +15,15 @@ export interface PlaytestRun {
   durationMs: number | null;
 }
 
+/** A named thing the game reported (for example a crew change), with the time it happened. */
+export interface PlaytestEvent {
+  /** Milliseconds since the page opened. */
+  tMs: number;
+  name: string;
+  /** Short free text, such as a machine line id. */
+  detail?: string;
+}
+
 export interface PlaytestSummary {
   version: 1;
   gameId: string;
@@ -31,12 +40,18 @@ export interface PlaytestSummary {
   playMs: number;
   runCount: number;
   runs: PlaytestRun[];
+  /** Game-reported events in order (empty when the game reports none). Older logs have no such field. */
+  events: PlaytestEvent[];
 }
+
+/** The most events one log keeps: a long session cannot grow the file without bound. */
+export const MAX_EVENTS = 1000;
 
 export class PlaytestLog {
   private firstInputMs: number | null = null;
   private runs: PlaytestRun[] = [];
   private open: PlaytestRun | null = null;
+  private events: PlaytestEvent[] = [];
   private readonly openedAt: string;
 
   constructor(
@@ -67,12 +82,25 @@ export class PlaytestLog {
     this.open = null;
   }
 
+  /** The game reports something that happened (a crew change, a seam taken). Names and details are short codes, no personal data. */
+  event(name: string, detail?: string): void {
+    if (this.events.length >= MAX_EVENTS) return;
+    this.events.push({ tMs: Math.round(this.now()), name: name.slice(0, 40), ...(detail !== undefined ? { detail: detail.slice(0, 40) } : {}) });
+  }
+
   summary(): PlaytestSummary {
     const t = Math.round(this.now());
     const runs = this.runs.map((r) => ({ ...r }));
     const playMs = runs.reduce((sum, r) => sum + (r.durationMs ?? Math.max(0, t - r.startMs)), 0);
-    return { version: 1, gameId: this.gameId, who: this.who, openedAt: this.openedAt, viewport: this.viewport(), firstInputMs: this.firstInputMs, sessionMs: t, playMs, runCount: runs.length, runs };
+    return { version: 1, gameId: this.gameId, who: this.who, openedAt: this.openedAt, viewport: this.viewport(), firstInputMs: this.firstInputMs, sessionMs: t, playMs, runCount: runs.length, runs, events: this.events.map((e) => ({ ...e })) };
   }
+}
+
+let activeLog: PlaytestLog | null = null;
+
+/** Report a game event to the playtest log if `?playtest` is on; does nothing otherwise, so games can call it freely. */
+export function playtestEvent(name: string, detail?: string): void {
+  activeLog?.event(name, detail);
 }
 
 /** True when the address has `?playtest` (any value). Pass a search string for tests. */
@@ -94,6 +122,7 @@ export function attachPlaytest(gameId: string, portal: GameplaySource, search?: 
   if (typeof window === "undefined" || !playtestEnabled(search)) return null;
   const who = new URLSearchParams(search ?? location.search).get("who") ?? "";
   const log = new PlaytestLog(gameId, who.slice(0, 24));
+  activeLog = log;
   const key = `bg-playtest:${gameId}`;
   const save = (): void => {
     try {

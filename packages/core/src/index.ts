@@ -7,7 +7,7 @@ export { Rng, hashSeed } from "./rng";
 export { SafeStorage, type SaveBackend } from "./storage";
 export { fitScale, expandFit, DESIGN_WIDTH, DESIGN_HEIGHT, type Fit, type ViewFit } from "./scale";
 export { MuteButton } from "./mute-button";
-export { PlaytestLog, attachPlaytest, playtestEnabled, type GameplaySource, type PlaytestRun, type PlaytestSummary } from "./playtest";
+export { PlaytestLog, attachPlaytest, playtestEnabled, playtestEvent, type GameplaySource, type PlaytestEvent, type PlaytestRun, type PlaytestSummary } from "./playtest";
 export { EndPanel, goalFraction, itchLinks, openLink, ITCH_OWNER, type EndGoal, type EndLink } from "./end-panel";
 export { TeachOverlay, TeachProgress, handPose, TEACH_LOOP, type TeachStep, type TeachOptions, type HandPose } from "./teach";
 export {

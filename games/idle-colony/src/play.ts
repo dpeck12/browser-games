@@ -1,4 +1,4 @@
-import { Button, EndPanel, inkRect, MusicBed, MuteButton, Particles, PauseMenu, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
+import { Button, EndPanel, inkRect, MusicBed, MuteButton, Particles, PauseMenu, playtestEvent, Rng, Scene, Shake, TeachOverlay, bodyStyle, darken, displayFamily, displayStyle, hashSeed, itchLinks, openLink, themeCase, type Game, type GameAudio, type SoundName, type TapTarget } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
 import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
@@ -151,6 +151,8 @@ export class PlayScene extends Scene {
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
   /** Crew buttons on the shop rows, the free-crew line and the first-use ghost hand. */
   private readonly crew: CrewPanel;
+  /** The playtest log is told once per page when the crew buttons first show. */
+  private crewShownLogged = false;
   private readonly goalGfx = new Graphics();
   private readonly goalTexts = [0, 1, 2].map((i) => new Text({ text: "", style: bodyStyle(theme, theme.scale.caption) }));
   private readonly goalToast = new Text({ text: "", style: displayStyle(theme, 40, { fill: C.accent, stroke: { color: C.ink, width: 6 } }) });
@@ -477,6 +479,9 @@ export class PlayScene extends Scene {
     const crewHit = this.crew.hit(p, this.state);
     if (crewHit) {
       if (assignCrew(this.state, crewHit.line, crewHit.delta)) {
+        const id = BUILDINGS[crewHit.line]?.id;
+        playtestEvent(crewHit.delta === 1 ? "crew_assign" : "crew_unassign", id);
+        if (crewHit.delta === 1 && this.state.event?.kind === "seam" && this.state.event.line === crewHit.line) playtestEvent("seam_staffed", id);
         this.sfx("buy", "click", 0.5);
         this.save();
       } else this.sfx("nobuy", "lose", 0.5);
@@ -522,6 +527,7 @@ export class PlayScene extends Scene {
   }
 
   private onEventStart(ev: ColonyEvent): void {
+    if (ev.kind === "seam") playtestEvent("seam_start", BUILDINGS[ev.line ?? 0]?.id);
     this.audio.play(ev.kind === "vein" ? "coin" : "win", { volume: 0.4 });
     this.shake.add(0.25);
   }
@@ -917,6 +923,10 @@ export class PlayScene extends Scene {
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
     const seamLine = ev?.kind === "seam" && this.mode === "playing" ? (ev.line ?? -1) : -1;
     const crewShown = this.crew.shown(s);
+    if (crewShown && !this.crewShownLogged && this.mode === "playing") {
+      this.crewShownLogged = true;
+      playtestEvent("crew_buttons_shown");
+    }
     BUILDINGS.forEach((b, i) => {
       const r = this.crew.rowRect(i, s);
       const ok = canAfford(s, i);

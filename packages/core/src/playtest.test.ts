@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { PlaytestLog, attachPlaytest, playtestEnabled } from "./playtest";
-import { PASS, analyse, median, toMarkdown, type LogSummary } from "./playtest-analysis";
+import { MAX_EVENTS, PlaytestLog, attachPlaytest, playtestEnabled, playtestEvent } from "./playtest";
+import { PASS, analyse, crewChanged, median, toMarkdown, type LogEvent, type LogSummary } from "./playtest-analysis";
 
 function clock(start = 0) {
   let t = start;
@@ -32,6 +32,20 @@ describe("PlaytestLog", () => {
     expect(s.who).toBe("T1");
   });
 
+  it("records game events with their time, trims long text, and stops at the cap", () => {
+    const c = clock(100);
+    const log = new PlaytestLog("g", "", c.now, () => null);
+    expect(log.summary().events).toEqual([]);
+    log.event("crew_assign", "drone");
+    c.advance(900);
+    log.event("x".repeat(60));
+    const s = log.summary();
+    expect(s.events[0]).toEqual({ tMs: 100, name: "crew_assign", detail: "drone" });
+    expect(s.events[1]).toEqual({ tMs: 1000, name: "x".repeat(40) });
+    for (let i = 0; i < MAX_EVENTS + 5; i++) log.event("e");
+    expect(log.summary().events).toHaveLength(MAX_EVENTS);
+  });
+
   it("ignores a second start while a run is open and an end with no run", () => {
     const c = clock();
     const log = new PlaytestLog("g", "", c.now, () => null);
@@ -39,6 +53,12 @@ describe("PlaytestLog", () => {
     log.runStart();
     log.runStart();
     expect(log.summary().runCount).toBe(1);
+  });
+});
+
+describe("playtestEvent", () => {
+  it("does nothing when no playtest log is attached", () => {
+    expect(() => playtestEvent("crew_assign", "drone")).not.toThrow();
   });
 });
 
@@ -112,5 +132,45 @@ describe("analyse", () => {
   it("groups by game and skips entries with no game id", () => {
     const reports = analyse([log({ gameId: "a" }), log({ gameId: "b" }), log({ gameId: "a" }), {} as LogSummary]);
     expect(reports.map((r) => `${r.gameId}:${r.testers}`).sort()).toEqual(["a:2", "b:1"]);
+  });
+});
+
+describe("Pebble Colony crew check", () => {
+  const ev = (...xs: [number, string, string?][]): LogEvent[] => xs.map(([tMs, name, detail]) => ({ tMs, name, ...(detail ? { detail } : {}) }));
+  const shown: [number, string] = [60_000, "crew_buttons_shown"];
+  const colony = (events?: LogEvent[]): LogSummary => log({ gameId: "idle-colony", ...(events ? { events } : {}) });
+
+  it("counts a second crew decision within 10 minutes of the buttons showing, and not the first one alone", () => {
+    expect(crewChanged(colony(ev(shown, [70_000, "crew_assign", "drone"])))).toBe("no");
+    expect(crewChanged(colony(ev(shown, [70_000, "crew_assign", "drone"], [200_000, "crew_assign", "smelter"])))).toBe("yes");
+    expect(crewChanged(colony(ev(shown, [70_000, "crew_assign", "drone"], [200_000, "crew_unassign", "drone"])))).toBe("yes");
+  });
+
+  it("ignores a second decision made after the 10 minute window, or before the buttons showed", () => {
+    expect(crewChanged(colony(ev(shown, [70_000, "crew_assign", "drone"], [60_000 + PASS.crewWindowMs + 1, "crew_assign", "smelter"])))).toBe("no");
+    expect(crewChanged(colony(ev([10_000, "crew_assign", "drone"], [20_000, "crew_assign", "drone"], shown)))).toBe("no");
+  });
+
+  it("says never-shown when the buttons never appeared, and for logs with no events at all", () => {
+    expect(crewChanged(colony(ev([5000, "seam_start", "drone"])))).toBe("never-shown");
+    expect(crewChanged(colony())).toBe("never-shown");
+  });
+
+  it("adds the 3-of-5 check and notes for Pebble Colony only", () => {
+    const yes = colony(ev(shown, [70_000, "crew_assign", "drone"], [90_000, "crew_assign", "smelter"], [95_000, "seam_start", "smelter"], [99_000, "seam_staffed", "smelter"]));
+    const no = colony(ev(shown, [70_000, "crew_assign", "drone"]));
+    const never = colony();
+    const [pass] = analyse([yes, yes, yes, no, never]);
+    const crew = pass!.checks.find((c) => c.name === "Made a second crew decision")!;
+    expect(crew.value).toBe("3 of 5");
+    expect(crew.pass).toBe(true);
+    expect(pass!.notes.join(" ")).toContain("never appeared for 1 of 5");
+    expect(pass!.notes.join(" ")).toContain("Rich seams seen 3, answered with crew on the named line 3");
+    const [fail] = analyse([yes, yes, no, no, never]);
+    expect(fail!.checks.find((c) => c.name === "Made a second crew decision")!.pass).toBe(false);
+    const [other] = analyse([log({ gameId: "other" })]);
+    expect(other!.checks.some((c) => c.name === "Made a second crew decision")).toBe(false);
+    expect(other!.notes).toEqual([]);
+    expect(toMarkdown([pass!])).toContain("Rich seams seen");
   });
 });
