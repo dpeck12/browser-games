@@ -2,8 +2,9 @@ import { Container, Graphics, Text } from "pixi.js";
 import { darken, displayStyle, drawGlow, drawShadow, drawVignette, lightColour, mix, moodGradient, objectRadius, verticalGradient } from "@bg/core";
 import type { Cue } from "./sound";
 import { theme } from "./theme";
+import { prefersReducedMotion } from "./motion";
 import { L, SLOT, SLOT_GAP } from "./layout";
-import { SLOT_COUNT, TUNING, emptySlots, lineOf, tierOf, type DayState, type DockEvent } from "./sim/dock";
+import { DISCARD, SLOT_COUNT, TUNING, canDiscard, emptySlots, lineOf, tierOf, type DayState, type DockEvent } from "./sim/dock";
 
 // Dock layout: every position comes from layout.ts (landscape 1280x720, or portrait 720 wide and 1280 to 1680 tall, #286, #290),
 // read from `L` each time because the layout can change while the game runs.
@@ -111,6 +112,21 @@ export function inShipZone(x: number, y: number): boolean {
 }
 
 /**
+ * Overboard drop target (#308, only used while `DISCARD.enabled`): a 220 x 96 design px pad in the bottom-left corner of the
+ * ship zone, so it is derived from `L` and moves with the layout (landscape and every portrait height). It is checked after
+ * the ship, and only for a crate the ship does not want, so a drop near it never throws away cargo.
+ */
+export function discardRect(): { x: number; y: number; w: number; h: number } {
+  const z = L.SHIP_ZONE;
+  return { x: z.x + 10, y: z.y + z.h - 106, w: 220, h: 96 };
+}
+
+export function inDiscardZone(x: number, y: number): boolean {
+  const r = discardRect();
+  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+}
+
+/**
  * Draws the harbour with plain shapes from the simulation state each frame.
  * Tweens (slides, pops, ship sailing) are view-only and never touch the sim.
  */
@@ -145,9 +161,21 @@ export class DockView {
   /** Crate being dragged: drawn at the pointer instead of in its slot. */
   drag: { slot: number; x: number; y: number } | null = null;
 
+  /** Crate picked by a tap or by Enter (#308): ringed, with its targets lit like a drag. */
+  selected: number | null = null;
+  /** Keyboard cursor (#308): null until a key moves it, and again after a pointer press. */
+  cursor: number | null = null;
+  /** `prefers-reduced-motion`: no pops, arrival drops, bobbing, fog drift, shake, pulsing or particles. Re-read by PlayScene each day. */
+  reducedMotion = prefersReducedMotion();
+
+  /** Label on the Overboard pad (only visible while a crate that can go overboard is being dragged). */
+  private readonly discardLabel = new Text({ text: "Overboard", style: displayStyle(theme, 34, { fill: theme.colors.onPrimary, stroke: { color: theme.colors.ink, width: 6 } }) });
+
   constructor() {
     this.drawBackground();
-    this.root.addChild(this.bg, this.world, this.crates, this.top, this.popups);
+    this.discardLabel.anchor.set(0.5);
+    this.discardLabel.visible = false;
+    this.root.addChild(this.bg, this.world, this.crates, this.top, this.discardLabel, this.popups);
   }
 
   /** Picks the harbour palette (0 = Fishers' Quay, 1 = Tea Wharf) and redraws the backdrop. */
@@ -203,6 +231,7 @@ export class DockView {
   private onEvent(e: DockEvent, s: DayState, dropAt: { x: number; y: number } | null): void {
     switch (e.type) {
       case "arrive": {
+        if (this.reducedMotion) break;
         const f = this.fx[e.slot]!;
         f.oy = -90;
         f.scale = 0.2;
@@ -213,16 +242,17 @@ export class DockView {
         this.cue?.({ kind: "merge", tier: tierOf(e.tier) });
         const f = this.fx[e.to]!;
         f.ox = f.oy = 0;
-        f.scale = 1.45;
+        f.scale = this.reducedMotion ? 1 : 1.45;
         f.vs = 0;
         const c = slotCenter(e.to);
-        this.burst(c.x, c.y, (lookOf(e.tier)?.body ?? theme.colors.bg), 10 + tierOf(e.tier) * 3);
+        if (!this.reducedMotion) this.burst(c.x, c.y, (lookOf(e.tier)?.body ?? theme.colors.bg), 10 + tierOf(e.tier) * 3);
         this.popup(c.x, c.y - 60, mergeWord(tierOf(e.tier)), theme.colors.onPrimary);
         break;
       }
       case "move": {
         const from = dropAt ?? slotCenter(e.from);
         const c = slotCenter(e.to);
+        if (this.reducedMotion) break;
         this.fx[e.to]!.ox = from.x - c.x;
         this.fx[e.to]!.oy = from.y - c.y;
         break;
@@ -230,8 +260,14 @@ export class DockView {
       case "deliver": {
         this.cue?.({ kind: "deliver" });
         const from = dropAt ?? slotCenter(e.slot);
-        this.flyers.push({ tier: e.tier, x0: from.x, y0: from.y, t: 0 });
+        if (!this.reducedMotion) this.flyers.push({ tier: e.tier, x0: from.x, y0: from.y, t: 0 });
         this.popup(L.SHIP_X, L.SHIP_Y - 120, `+${2 ** (tierOf(e.tier) - 1)}`, theme.colors.bg);
+        break;
+      }
+      case "discard": {
+        const r = discardRect();
+        this.popup(r.x + r.w / 2, r.y - 20, "Overboard", theme.colors.onPrimary);
+        if (!this.reducedMotion) this.burst(r.x + r.w / 2, r.y + r.h / 2, lookOf(e.tier)?.body ?? theme.colors.bg, 12);
         break;
       }
       case "ship-arrive":
@@ -242,13 +278,13 @@ export class DockView {
       case "ship-sail": {
         this.cue?.({ kind: "sail", happy: e.happy });
         this.sailing = { offset: this.shipOffset, happy: e.happy, lines: s.ship?.order.lines ?? this.lastLines };
-        if (e.happy) this.burst(L.SHIP_X, L.SIGN_Y + 40, COLORS.tick, 24);
+        if (e.happy && !this.reducedMotion) this.burst(L.SHIP_X, L.SIGN_Y + 40, COLORS.tick, 24);
         this.shipOffset = -600;
         break;
       }
       case "lost":
         this.cue?.({ kind: "lost" });
-        this.shake = 0.5;
+        if (!this.reducedMotion) this.shake = 0.5;
         break;
       case "won":
         // The day-clear fanfare is the "day" sample that PlayScene plays when the day ends.
@@ -289,12 +325,12 @@ export class DockView {
         // Hidden by fog: a few drifting puffs where the crate is, until it clears.
         const k = Math.min(1, s.fog[i]! / 0.6);
         for (let p = 0; p < 4; p++) {
-          const a = time * 0.9 + p * 1.7 + i;
+          const a = (this.reducedMotion ? 0 : time * 0.9) + p * 1.7 + i;
           g.circle(c.x + Math.cos(a) * 26, c.y + Math.sin(a * 1.3) * 20, 46 - p * 4).fill({ color: theme.colors.surface, alpha: 0.86 * k + 0.1 });
         }
         continue;
       }
-      drawCrate(g, tier, c.x + f.ox, c.y + f.oy + Math.sin(time * 2 + i) * 1.5, SLOT * f.scale);
+      drawCrate(g, tier, c.x + f.ox, c.y + f.oy + (this.reducedMotion ? 0 : Math.sin(time * 2 + i) * 1.5), SLOT * f.scale);
     }
     for (const fl of this.flyers) {
       const k = easeInOut(Math.min(1, fl.t));
@@ -304,22 +340,38 @@ export class DockView {
     }
 
     const t = this.top.clear();
-    if (this.drag) {
-      const tier = s.slots[this.drag.slot] ?? 0;
+    this.discardLabel.visible = false;
+    // A crate in hand: dragged, or selected by a tap or Enter (#308). Its targets light up the same way.
+    const lifted = this.drag?.slot ?? this.selected ?? -1;
+    const pulse = this.reducedMotion ? 0 : Math.sin(time * 10);
+    if (lifted >= 0) {
+      const tier = s.slots[lifted] ?? 0;
       if (tier) {
         // Highlight where this crate can go.
         for (let i = 0; i < SLOT_COUNT; i++) {
-          if (i === this.drag.slot || s.slots[i] !== tier || tierOf(tier) >= TUNING.maxTier || s.fog[i]! > 0) continue;
+          if (i === lifted || s.slots[i] !== tier || tierOf(tier) >= TUNING.maxTier || s.fog[i]! > 0) continue;
           const c = slotCenter(i);
-          t.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).stroke({ color: COLORS.glow, width: 6, alpha: 0.6 + 0.4 * Math.sin(time * 10) });
+          t.roundRect(c.x - SLOT / 2, c.y - SLOT / 2, SLOT, SLOT, theme.shape.radius).stroke({ color: COLORS.glow, width: 6, alpha: 0.6 + 0.4 * pulse });
         }
         if (s.ship && (s.ship.needs[tier] ?? 0) > 0) {
           const z = L.SHIP_ZONE;
-          t.roundRect(z.x, z.y, z.w, z.h, theme.shape.panel).stroke({ color: COLORS.glow, width: 6, alpha: 0.5 + 0.4 * Math.sin(time * 10) });
+          t.roundRect(z.x, z.y, z.w, z.h, theme.shape.panel).stroke({ color: COLORS.glow, width: 6, alpha: 0.5 + 0.4 * pulse });
         }
-        drawCrate(t, tier, this.drag.x, this.drag.y - 10, SLOT * 1.1);
+        if (this.drag && DISCARD.enabled && canDiscard(s, this.drag.slot)) {
+          // Overboard pad: shown only while dragging a crate that can go (a charge is held, the ship does not want it).
+          const r = discardRect();
+          const over = inDiscardZone(this.drag.x, this.drag.y);
+          t.roundRect(r.x, r.y, r.w, r.h, theme.shape.panel).fill({ color: COLORS.hullDark, alpha: over ? 0.9 : 0.6 }).stroke({ color: COLORS.glow, width: over ? 8 : 4, alpha: 0.9 });
+          this.discardLabel.position.set(r.x + r.w / 2, r.y + r.h / 2);
+          this.discardLabel.visible = true;
+        }
+        if (this.drag) drawCrate(t, tier, this.drag.x, this.drag.y - 10, SLOT * 1.1);
       }
     }
+    // Selected crate: a solid ring with corner ticks, so it reads without colour or motion.
+    if (this.selected !== null && s.slots[this.selected]) this.drawMarker(t, this.selected, 10, 1);
+    // Keyboard cursor: a thinner ring with a gap at each side (dashed look), so it differs from the selection by shape.
+    if (this.cursor !== null) this.drawMarker(t, this.cursor, 5, 0.85, true);
     for (const p of this.particles) t.circle(p.x, p.y, 4 + 6 * p.life).fill({ color: p.color, alpha: Math.min(1, p.life * 2) });
   }
 
@@ -519,8 +571,31 @@ export class DockView {
     g.roundRect(x, y, Math.max(14, w * p), 14, 7).fill(free <= 2 ? COLORS.tideLow : theme.colors.bg);
   }
 
+  /** Ring round a slot. `dashed` leaves a gap in the middle of each side; solid also gets heavy corner ticks. */
+  private drawMarker(g: Graphics, slot: number, width: number, alpha: number, dashed = false): void {
+    const c = slotCenter(slot);
+    const h = SLOT / 2 + 4;
+    const x0 = c.x - h;
+    const y0 = c.y - h;
+    const x1 = c.x + h;
+    const y1 = c.y + h;
+    const style = { color: dashed ? theme.colors.ink : COLORS.glow, width, alpha, cap: "round" as const, join: "round" as const };
+    if (dashed) {
+      const q = h * 0.55;
+      g.moveTo(x0, y0 + q).lineTo(x0, y0).lineTo(x0 + q, y0).moveTo(x1 - q, y0).lineTo(x1, y0).lineTo(x1, y0 + q);
+      g.moveTo(x0, y1 - q).lineTo(x0, y1).lineTo(x0 + q, y1).moveTo(x1 - q, y1).lineTo(x1, y1).lineTo(x1, y1 - q);
+      g.stroke(style);
+      return;
+    }
+    g.roundRect(x0, y0, x1 - x0, y1 - y0, theme.shape.radius).stroke(style);
+    const t = 34;
+    g.moveTo(x0 - 6, y0 + t).lineTo(x0 - 6, y0 - 6).lineTo(x0 + t, y0 - 6).moveTo(x1 + 6 - t, y0 - 6).lineTo(x1 + 6, y0 - 6).lineTo(x1 + 6, y0 + t);
+    g.moveTo(x0 - 6, y1 - t).lineTo(x0 - 6, y1 + 6).lineTo(x0 + t, y1 + 6).moveTo(x1 + 6 - t, y1 + 6).lineTo(x1 + 6, y1 + 6).lineTo(x1 + 6, y1 - t);
+    g.stroke({ color: theme.colors.ink, width: 8, cap: "round", join: "round" });
+  }
+
   private drawShip(g: Graphics, x: number, time: number, s: DayState | null, happy: boolean): void {
-    const bob = Math.sin(time * 1.8) * 5;
+    const bob = this.reducedMotion ? 0 : Math.sin(time * 1.8) * 5;
     const y = L.SHIP_Y + bob;
     // Shadow and foam on the water under the hull (depth, #234).
     g.ellipse(x - 5, y + 62, 205, 16).fill({ color: "#000000", alpha: 0.16 });
@@ -560,7 +635,21 @@ export class DockView {
       const ship = s.ship;
       const p = ship.tide / ship.tideMax;
       g.roundRect(sx - signW / 2, sy + 80, signW, 22, 11).fill({ color: theme.colors.ink, alpha: 0.4 });
-      g.roundRect(sx - signW / 2, sy + 80, Math.max(22, signW * p), 22, 11).fill(p < 0.3 ? COLORS.tideLow : COLORS.tide);
+      const fillW = Math.max(22, signW * p);
+      const low = p < 0.3;
+      g.roundRect(sx - signW / 2, sy + 80, fillW, 22, 11).fill(low ? COLORS.tideLow : COLORS.tide);
+      if (low) {
+        // Not colour alone (#308): dark diagonal stripes across the low bar, a warning triangle at its left end, and (unless reduced
+        // motion is on) a slow pulse of the stripes.
+        const bx = sx - signW / 2;
+        const sa = this.reducedMotion ? 0.55 : 0.35 + 0.3 * (0.5 + 0.5 * Math.sin(time * 6));
+        for (let k = 10; k < fillW - 6; k += 22) g.poly([bx + k, sy + 82, bx + k + 9, sy + 82, bx + k + 1, sy + 100, bx + k - 8, sy + 100]).fill({ color: theme.colors.ink, alpha: sa });
+        const tx = bx + signW + 26;
+        const ty = sy + 91;
+        g.poly([tx, ty - 17, tx + 17, ty + 14, tx - 17, ty + 14]).fill(COLORS.tideLow).stroke({ color: theme.colors.ink, width: 3, join: "round" });
+        g.rect(tx - 2, ty - 8, 4, 12).fill(theme.colors.ink);
+        g.circle(tx, ty + 9, 2.5).fill(theme.colors.ink);
+      }
     } else if (happy) {
       // Big tick on a filled order as it sails.
       g.moveTo(sx - 40, sy).lineTo(sx - 10, sy + 30).lineTo(sx + 45, sy - 35).stroke({ color: COLORS.tick, width: 16, cap: "round", join: "round" });

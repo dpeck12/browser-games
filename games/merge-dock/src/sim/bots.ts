@@ -1,12 +1,19 @@
 import { Rng, FixedStep } from "@bg/core";
-import { canDeliver, canMerge, crateCode, deliver, filledCount, initialState, merge, stepDay, tierOf, usableCount, SLOT_COUNT, TUNING, type DayState, type LossReason } from "./dock";
+import { canDeliver, canDiscard, canMerge, crateCode, deliver, discard, emptySlots, filledCount, initialState, merge, stepDay, tierOf, usableCount, SLOT_COUNT, TUNING, type DayState, type LossReason } from "./dock";
 import { NO_UPGRADES, type DayConfig, type Upgrades } from "./types";
 
 /**
  * Bot players for tuning days in tests. A bot makes one drag every
  * `reaction` seconds, like a person who needs time to spot and drag a crate.
  */
-export type Action = { kind: "merge"; from: number; to: number } | { kind: "deliver"; slot: number };
+export type Action = { kind: "merge"; from: number; to: number } | { kind: "deliver"; slot: number } | { kind: "discard"; slot: number };
+
+/** Applies a bot action to the day. */
+function apply(s: DayState, a: Action): void {
+  if (a.kind === "merge") merge(s, a.from, a.to);
+  else if (a.kind === "deliver") deliver(s, a.slot);
+  else discard(s, a.slot);
+}
 export type Policy = (s: DayState, rng: Rng) => Action | null;
 
 /**
@@ -56,6 +63,30 @@ export const carelessPolicy: Policy = (s, rng) => {
   return options.length ? rng.pick(options) : null;
 };
 
+/**
+ * Adds the overboard valve to a policy: when the dock has one free slot or none and the policy has nothing
+ * to deliver, throw out the lowest crate that has no pair on the dock (else the lowest crate). A player
+ * who uses it only to get out of a crowded dock, never to farm.
+ */
+export const withDiscard =
+  (base: Policy): Policy =>
+  (s, rng) => {
+    const a = base(s, rng);
+    if (a?.kind === "deliver" || emptySlots(s).length > 1 || s.discards <= 0) return a;
+    let best = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      if (!canDiscard(s, i)) continue;
+      const hasPair = s.slots.some((c, j) => j !== i && c === s.slots[i]);
+      const score = (hasPair ? 100 : 0) + (s.slots[i]! % 10);
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    return best >= 0 ? { kind: "discard", slot: best } : a;
+  };
+
 /** A player who never merges, only drags matching crates to the ship. */
 export const noMergePolicy: Policy = (s) => {
   for (let i = 0; i < SLOT_COUNT; i++) if (canDeliver(s, i)) return { kind: "deliver", slot: i };
@@ -90,8 +121,7 @@ export function simulateDay(day: DayConfig, policy: Policy, reaction: number, se
         if (action) {
           const tide = s.ship?.tide ?? Infinity;
           const done = s.shipsDone;
-          if (action.kind === "merge") merge(s, action.from, action.to);
-          else deliver(s, action.slot);
+          apply(s, action);
           if (s.shipsDone > done) minTideLeft = Math.min(minTideLeft, tide);
           cooldown = reaction;
         }
@@ -134,8 +164,7 @@ export function simulateDayAtRate(day: DayConfig, policy: Policy, reaction: numb
       if (action) {
         const tide = s.ship?.tide ?? Infinity;
         const done = s.shipsDone;
-        if (action.kind === "merge") merge(s, action.from, action.to);
-        else deliver(s, action.slot);
+        apply(s, action);
         if (s.shipsDone > done) minTideLeft = Math.min(minTideLeft, tide);
         actions++;
         wait = reaction;

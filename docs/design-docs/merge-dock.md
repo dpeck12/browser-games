@@ -2,7 +2,7 @@
 
 - **Folder:** `games/merge-dock` (in-game name Merge Dock, game id `merge-dock`)
 - **Doc type:** as-built (written from the code on 2026-11-27)
-- **Last checked against the code:** 2026-11-27, commit e9c712f
+- **Last checked against the code:** 2026-12-01, commit c301266 (re-synced for #308; the body was first written from e9c712f on 2026-11-27 and has been updated since for the 27 to 30 Nov changes)
 - **Owner:** Dan Peck
 - **Related:** status log [docs/games/merge-dock.md](../games/merge-dock.md)
 
@@ -11,7 +11,7 @@
 ## 0. Concept
 
 - **Hook (one sentence, verb-led):** Drag matching crates together to merge them up a tier and onto the ship waiting at the dock before its tide runs out, without letting the dock fill.
-- **Audience and session:** Casual merge and puzzle players on phone or desktop, landscape (`orientation: "landscape"`, GamePix build `"any"`, `src/main.ts`), letterboxed to 1280 by 720 (no `fit: "expand"`). Played in a portal iframe (Playgama is the current portal, see NORTH-STAR) or on itch.io. Status log numbers for a sensible bot are 30 s to 2.5 min a day over 10 days (24 Nov, before tea and fog were added); what a person's session lasts is not known yet. Playgama's own yardstick is 9:00 average play time per play. The test is a cold playtest with `?playtest=1` (itch and local builds) and the first 100 Playgama plays.
+- **Audience and session:** Casual merge and puzzle players on phone or desktop. Landscape by default (`orientation: "landscape"`, GamePix build `"any"`, `src/main.ts`), letterboxed to 1280 by 720 (no `fit: "expand"`); the itch build defaults to `auto` and gives upright phones a portrait stage (3.5, #294). Played in a portal iframe (Playgama is the current portal, see NORTH-STAR) or on itch.io. Status log numbers for a sensible bot are 30 s to 2.5 min a day over 10 days (24 Nov, before tea and fog were added); what a person's session lasts is not known yet (pass line: median 8 minutes or more, measured as in 6.3). Playgama's own yardstick is 9:00 average play time per play. The test is a cold playtest with `?playtest=1` (itch and local builds) and the first 100 Playgama plays.
 - **Nearest live games and the difference:** From [hook-check-2026-11-25.md](../research/hook-check-2026-11-25.md) (search snippets only): Merge Haven (merge to complete orders, stars unlock renovation), Piece of Cake: Merge and Bake (match items for customer orders) and Candy Merge. The hook check's verdict is "thin difference": orders alone are not a hook. What is Merge Dock's own is the tide: a ship sails when its timer ends and a full dock loses the day, plus Rush and a daily harbour. Its hook task: pitch and thumbnail around the tide and the ship sailing away, not "merge crates".
 
 ## 1. Core loop and mechanics
@@ -167,25 +167,25 @@ What the player must read, in priority order:
 
 Skip (day 1 only) is deliberately last: it is a small soft pill (112 by 56 drawn, 55% opacity, text 31) inside its full 88 px tap target (`quietSkip` in `packages/core/src/teach.ts`), so it no longer outshines the sign. The orange disc that used to sit behind Skip in every play frame was the harbour's sun, drawn at (820, 52) inside the HUD band; it now sets on the horizon at (430, 128) between the header and Skip (`drawBackground` in `src/render.ts`). Header text is 36 units (day) and 40 (ship), coins 36, and the count pips on the order sign have radius 15 (30 across), all above the 31-unit rule; at 852 by 393 the header is about 19 and 21 px on screen.
 
-Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`); the upgrade shop's description lines are 26 px (`src/play.ts`, `desc` text), under the 31 px rule. The layout check in `docs/display-test-findings.md` (2026-11-26) reports tap size, safe area, text size and off-screen as ok on the title and first gameplay screen only.
+Minimum sizes: caption 31 design px, buttons 88 px (`theme.ts`); the upgrade shop's description lines use `theme.scale.caption` (31 px, `src/play.ts` `desc` text, checked in the code on 1 Dec 2026), so there is no text exception. The layout check in `docs/display-test-findings.md` (2026-11-26) reports tap size, safe area, text size and off-screen as ok on the title and first gameplay screen only.
 
 ### 3.3 Accessibility
 
 | Area | What is done | What is not done |
 |---|---|---|
 | Colour-blind | Crates differ by shape and size per tier (open crate with fish, barrel with hoops, snowflake crate, pallet of boxes, container with ridges) and carry tier pips along the bottom; tea crates carry a leaf, so cargo line and tier read without colour (`drawCrate` in `src/render.ts`). Order signs use pips. | The tide bar's warning state is a colour change (its length also shrinks). No simulator check. |
-| Text size | Canvas text 31 design px or more except the shop's 26 px descriptions. | No text-scale setting. |
-| Controls | Drag with mouse or touch; P pauses (Esc too, except the Playgama build where Esc is blocked); M mutes. | No keyboard or tap-to-select way to merge or deliver, so the game cannot be played without a pointer. No remapping. |
+| Text size | Canvas text 31 design px or more everywhere, including the shop descriptions. | No text-scale setting. |
+| Controls | Drag with mouse or touch, or tap to select then tap a target (a press moving 24 px or less is a tap): another crate merges, an empty slot moves, the ship delivers. Keyboard: arrows move a cursor, Enter or Space picks up and puts down, D delivers; P pauses (Esc too, except the Playgama build where Esc is blocked); M mutes. Added 1 Dec 2026 (#308), unit and e2e tested, not yet tried on a real phone. | No remapping. Day 1 hint still says "Drag". |
 | Audio cues | Merge, deliver, horn, sail and loss each have a visual twin (pop text, crate flight, sign, tick or cross). Mute button and M key; portal mute respected. | No captions. |
-| Motion | Pops, bounces and fog drift only; no shake. | No reduced-motion setting; the game does not read `prefers-reduced-motion`. The tide bar is the only timer. |
+| Motion | Pops, bounces and fog drift only; no shake. With `prefers-reduced-motion` on (`src/motion.ts`) there are no pops, drops, particles, flyers, bobbing, fog drift or pulses. Below 30% tide the bar also gets diagonal stripes and a warning triangle, not only red (#308). | Visuals not yet checked on screen. The tide bar is the only timer. |
 
 ### 3.4 Input and devices
 
 | Device | Input | Notes (orientation, safe area, iframe sizes) |
 |---|---|---|
-| Touch phone or tablet | Drag crates, tap buttons (88 px) | Landscape; upright shows the rotate notice and pauses the day. GamePix build allows any orientation. Safe area handled by `Game`. The itch build defaults to `auto` (#294): upright phones get the portrait layout with no rotate notice, landscape and desktop get the landscape stage, and it follows rotation. Every portal build stays landscape (see 3.5). |
+| Touch phone or tablet | Drag crates, tap buttons (88 px) | Landscape by default: upright shows the rotate notice and pauses the day. GamePix build allows any orientation (the stage is still the landscape layout). Safe area handled by `Game`. The itch build alone defaults to `auto` (#294): upright phones get the portrait layout with no rotate notice, landscape and desktop get the landscape stage, and it follows rotation. Every portal bundle (CrazyGames, GameDistribution, GameMonetize, GamePix, Playgama, Y8) keeps the landscape layout (see 3.5). |
 | Mouse | Same as touch | Letterboxed 16:9 stage, not expanded. |
-| Keyboard | P (and Esc, except Playgama) pause, M mute, Esc leaves the shop | No other keys. |
+| Keyboard | Arrows move a cursor, Enter or Space picks up and puts down, D delivers, Enter starts and continues from title and day end; P (and Esc, except Playgama) pause, M mute, Esc leaves the shop | No remapping. |
 | Portal iframe sizes | CrazyGames 800x450, 907x510, 1280x720, 1920x1080 in `e2e/iframe.spec.ts` | At 800x450 the stage scale is about 0.575, so a 150 px slot is about 86 px on screen; not otherwise checked beyond the first gameplay screen. |
 
 ### 3.5 Portrait layout (itch default since #294; prototype elsewhere, #286, #290)
@@ -267,8 +267,9 @@ PixiJS drawing, no physics engine. The sim (`src/sim/dock.ts`) is pure and deter
 | Free-form dock, more cargo lines, relaxed no-tide mode, hold-the-ship reward | Cut | not built; hold-the-ship was replaced by "double the coins" |
 | Check the bundle against the budget with the music file | Next | likely over 918 KB |
 | Cold playtests of days 1 to 6 (G1, G3) | Next | no player evidence yet |
-| Crate discard or an overflow queue, farming cap | Next (proposed) | design gaps in 6.4 |
-| Keyboard play, reduced motion, 31 px shop text | Next (proposed) | accessibility gaps in 3.3 |
+| Crate discard (overboard) | In, flag OFF (1 Dec) | built and bot-tested, no balance gain, waits for #239 (#308); overflow queue and farming cap still proposed |
+| Keyboard play, tap-to-select, reduced motion, non-colour tide cue | In (1 Dec) | accessibility gaps in 3.3 (#308); phone check still to do |
+| 31 px shop text | In (27 Nov) | `theme.scale.caption` in `src/play.ts` |
 
 Proposed items are not yet on the project board.
 
@@ -316,24 +317,35 @@ Proposed items are not yet on the project board.
 | Median total session | 8 minutes or more | same |
 | Input to first merge | under 10 s | same |
 | Playgama 30-day yardstick (NORTH-STAR) | 100 qualifying plays, 9:00 average play time, 0.30 ad shows per play | Playgama dashboard |
-| First-minute reach (G3) | day 1 cleared in the first session: no figure set | playtest summary; no baseline |
+| First-minute reach (G3) | 60% or more of cold testers (3 of 5) clear day 1 in their first session; at least 4 of 5 reach their first merge within 60 s | `?playtest=1` log plus the tester sheet in `docs/merge-dock-playtest.md` (#239). Baseline: none yet, so the first round of 5 sets it |
+| Real drag speed | median under 2 s per drag on day 1 (bots were tuned at 1.4 s) | drags that merge or deliver in the first 30 s of day 1 and day 3, per `docs/merge-dock-playtest.md`; 2 to 3 s or over triggers the retune table there |
+| Soft frustration | at most 1 missed drag (snap-back) or dock-full per ship on day 1 and 2 | missed drags counted by the observer on the same sheet |
 | Day loss rate by reason | no day lost by most testers | saved `losses` per day and the playtest log |
+| First-session length and minute 15 | median 8 minutes or more; at least 2 of 5 still playing at minute 15 | same log; settles the "not known yet" cells in 0, 2.1 and 2.2 |
+| In-play frame time and memory | p95 frame time under 20 ms and heap growth under 20 MB over a 15 minute soak on the throttled profile | `e2e/soak.spec.ts` and `e2e/perf.spec.ts`; on a real phone by hand (#276 asks for the automated version) |
+
+Pre-release human QA pass (not covered by any bot or test; do it before each upload, tick it in the versions log):
+
+- [ ] Listen to every `.ogg` cue and the music loop: seam, ducking under cues, no clipping, mute works (the audio is only checked by file metadata and LUFS today).
+- [ ] Play day 1 to day 3 at 800x450 (CrazyGames iframe) and in portrait at 360x800, 393x932 and 412x915 (itch `auto` build): no clipped text, every button reachable with a thumb.
+- [ ] View `release/itch-covers/merge-dock-cover-630x500.png` at 150 px and at 50 px: the title reads at both, and the ship and tide read at 150 px.
+- [ ] One real phone (Android and, if available, iOS Safari): notch and browser-chrome safe areas, drag feel, rotation mid-day.
 
 ### 6.4 Status, risks and open questions
 
-This is an as-built doc written on 2026-11-27 from commit e9c712f.
+This is an as-built doc, first written on 2026-11-27 from commit e9c712f and re-checked against the code on 2026-12-01 at commit c301266 (#308). Figures that changed after the first write are marked with their date.
 
 | Risk or question | Test that would answer it |
 |---|---|
 | Coin farming: every win on a cleared day banks coins again with no cap, so upgrades can be bought by repeating day 1 | Fixed 27 Nov 2026: each day now has a `coinMult` so coins per minute rise from day 1 (232) to day 10 (303); levels 2 and 3 of every upgrade cost double (all upgrades 6940 coins, 63 plays of day 1 or about two playthroughs). `src/economy.test.ts` guards the order. Rush and the daily multiply the day multiplier |
-| No discard and no split: unwanted high crates clog the dock and can only be delivered to a later ship; dock-full is instant | Measured 27 Nov 2026 (`src/dock-full.test.ts`, 8 seeds a day): a bot that over-merges never fills the dock more than the sensible bot (max 8 of 10 slots); only never merging loses by dock-full. But speed decides: the sensible bot at 1.4 s per drag wins every day, at 2.5 s per drag it loses every day from day 3 (mostly dock-full), at 3.5 s per drag it loses day 1 too. Real drag speed is unknown, so days may be too hard for ordinary players: time real players' drags on day 1 |
+| No discard and no split: unwanted high crates clog the dock and can only be delivered to a later ship; dock-full is instant | Measured 27 Nov 2026 (`src/dock-full.test.ts`, 8 seeds a day): a bot that over-merges never fills the dock more than the sensible bot (max 8 of 10 slots); only never merging loses by dock-full. But speed decides: the sensible bot at 1.4 s per drag wins every day, at 2.5 s per drag it loses every day from day 3 (mostly dock-full), at 3.5 s per drag it loses day 1 too. Real drag speed is unknown, so days may be too hard for ordinary players: time real players' drags on day 1. **Overboard discard built 1 Dec 2026 (#308), flag `DISCARD.enabled` in `src/sim/dock.ts`, OFF:** one charge per day, plus one per full ship (cap 1), no coins, never takes a crate the ship wants. Bot test (10 days x 8 seeds): wins unchanged at every speed; at 2.5 s dock-full losses fell 48 to 40 but became missed-ship losses; always-discard bot earns 3.7 coins/s vs 4.65 (no farming). It does not fix slow players (tide vs drag speed), so it stays off until #239 data |
 | The dock-full threat is nominal for sensible play (never above 4 slots on normal days); only Rush adds pressure | Compare Rush and normal days with real players |
-| Bundle was 1443 KB gzip, over the 918 KB budget, because of the 1.1 MB music file. Fixed 27 Nov 2026: the music now loads when the first day starts, so the start-up download is 342 KB gzip (2.05 s on slow 4G by arithmetic; not a measured load) | `npm run perf:bundle -- --fail`; re-run the load test |
+| Bundle size: the start-up download is 342 KB gzip, under the 918 KB budget, because the 1.1 MB music file loads when the first day starts (it was 1443 KB gzip before 27 Nov 2026). 2.05 s on slow 4G is arithmetic, not a measured load | `npm run perf:bundle -- --fail`; re-run the load test |
 | Recorded audio never heard by a person | Listen pass; LUFS check of a recorded session |
 | Shift is untested by real players: ramp, pay and the day 3 unlock are bot-tuned only; it may be too long, too hard or ignored | Playgama play time and the share of plays that start a shift; cold playtest |
 | Day 6 may be too sudden a jump (second cargo line plus 3 order lines) | Playtest loss rate on days 5, 6 and 7 |
 | Hook is thin: orders are common; the tide must carry the pitch and cover | 150 px thumbnail test (done 27 Nov 2026 on `release/itch-covers/merge-dock-cover-630x500.png`): at 150 px the title and the two-small-fish-make-a-big-fish idea read clearly, at 50 px only the title does. It shows no ship and no tide, so it sells a generic merge game (#133 wants the tide and the ship led with); first 100 Playgama plays |
-| Shop text is 26 px; no keyboard play; no reduced motion | Shop text raised to 31 px on 27 Nov 2026 (checked by screenshot at 1280x720). Still open: keyboard selection and a reduced-motion setting |
+| No keyboard or tap-to-select play, no reduced motion, tide warning leans on colour | Shop text is already 31 px (27 Nov 2026, `theme.scale.caption`). Built 1 Dec 2026 (#308): tap-to-select, keyboard play, `prefers-reduced-motion` and a striped, triangle tide cue; `src/selection.test.ts` and `e2e/merge-dock-tap-keys.spec.ts` pass. Still to check: portrait and a real phone, the reduced-motion and tide-cue visuals on screen, and the day 1 hint wording |
 | Portrait is a prototype: drags are long (about 500 px dock to ship), the dock-to-ship thumb reach is untested, and the layout is fixed at load | Phone playtest in portrait against landscape: first-goal reach, first-session length, drag errors (#286, G3) |
 | The daily harbour and streak use the device clock | Accept, or move to a server date later |
 | Fog is time-based, so it cannot be skilled around; two chains plus fog may be fiddly | Playtest days 7, 9, 10 |
@@ -357,7 +369,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 2.3 | 2 | Reward table with triggers and intervals, streak numbers, short versus long term. |
 | 2.4 | 2 | Exact ad rules and tests, optional rewarded offer once per session, itch behaviour. |
 | 3.1 | 1 | Load 2.7 s measured but stale; first-merge time not measured with a person. |
-| 3.2 | 2 | Two wireframes with coordinates, priority list, sizes and the 26 px exception. |
+| 3.2 | 2 | Two wireframes with coordinates, priority list, sizes; shop text is 31 px like the rest (code-checked 1 Dec). |
 | 3.3 | 2 | Table with tier shapes, pips and leaf done, and no keyboard play or reduced motion. |
 | 3.4 | 2 | Device table with letterbox, keys, Playgama Esc rule and 800x450 scale. |
 | 4.1 | 2 | Brief, hex palette, fonts, shapes, two harbours and how they serve the mechanic. |
@@ -369,7 +381,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 5.4 | 2 | Pause, ad calls, save keys, blocked storage and age rating stated. |
 | 6.1 | 2 | Glossary defines day, tier, line, tide, rush, balance and the bot. |
 | 6.2 | 2 | Nine situations with real behaviour, including the over-merge case. |
-| 6.3 | 1 | Pass lines and the Playgama yardstick, but no data and no baseline for G3. |
+| 6.3 | 1 | Explicit pass lines for G3, drag speed, frustration, session length and frame time, a test plan (#239) and a human QA checklist; still no data and no baseline, so it stays 1. |
 | 6.4 | 2 | As-built status and ten risks each with a test. |
 
-**Total:** 46 of 54 (85%). **Result:** pass. **Gaps to close:** Doc: 0.2, 1.2, 2.1, 2.2, 3.1, 4.3, 5.2, 6.3 need real players (drag speed first: `docs/merge-dock-playtest.md`, #239), a re-run of the load check and a cover that leads with the ship and tide. Game: done on 27 Nov: bundle (342 KB at start-up), coin farming (later days pay more per minute), ad cadence. Still open: retune the days if real players drag slower than 1.4 s, a way to discard crates, keyboard play and a 31 px shop.
+**Total:** 46 of 54 (85%). **Result:** pass. **Gaps to close:** Doc: 0.2, 1.2, 2.1, 2.2, 3.1, 4.3, 5.2, 6.3 need real players (drag speed first: `docs/merge-dock-playtest.md`, #239), a re-run of the load check and a cover that leads with the ship and tide. Game: done on 27 Nov: bundle (342 KB at start-up), coin farming (later days pay more per minute), ad cadence, 31 px shop text. Still open: retune the days if real players drag slower than 1.4 s, a way to discard crates, keyboard and tap-to-select play, reduced motion (#308). Parked design ideas (softer early tide, consolation coins, staggered day 6, interactive fog, new cover, keep-sailing prompt, harbour mini-goals) are in `docs/ideas.md` until the #239 drag-speed data is in.

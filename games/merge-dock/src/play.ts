@@ -12,10 +12,12 @@ import { addBonusCoins, dayCleared, liveDailyStreak, loadProgress, recordDailyWi
 import { RUSH_COIN_MULT, dailyConfig, rushOf } from "./modes";
 import { nextDayLine } from "./next-day";
 import { shiftDay, shiftOrders } from "./shift";
-import { DockView, inShipZone, slotAt, slotCenter } from "./render";
+import { DockView, inDiscardZone, inShipZone, slotAt, slotCenter } from "./render";
 import { L, layoutKey } from "./layout";
 import { UPGRADES, anyAffordable, balance, buyUpgrade, canAfford, firstBuyOffer, isMaxed, levelOf, nextCost, type UpgradeId } from "./upgrades";
-import { deliver, initialState, merge, move, stepDay, type DayState } from "./sim/dock";
+import { canDeliver, DISCARD, deliver, discard, initialState, merge, move, stepDay, SLOT_COUNT, TUNING, type DayState } from "./sim/dock";
+import { afterFailedAct, dirOfKey, isTap, moveCursor, resolveTap, startCursor, type Act, type DockTarget } from "./selection";
+import { prefersReducedMotion } from "./motion";
 import type { Policy } from "./sim/bots";
 import type { DayConfig } from "./sim/types";
 
@@ -32,6 +34,8 @@ type Mode = "title" | "ready" | "playing" | "paused" | "dayEnd" | "upgrades" | "
 
 /** Playgama forbids the Esc key (rule 1.5.2); pause stays on P and the pause button. */
 const NO_ESCAPE = import.meta.env.VITE_PORTAL === "playgama";
+/** Keys that move the keyboard cursor over the dock (#308). */
+const ARROW_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const;
 
 const { colors } = theme;
 
@@ -143,6 +147,8 @@ export class PlayScene extends Scene {
   /** Day-end extras: progress towards the next dock upgrade, and (itch only) Rate and More games links. */
   private readonly end: EndPanel;
   private pressOnSkip = false;
+  /** Where the current pointer press began, for telling a tap from a drag (#308); null when no press is in play. */
+  private pressStart: { x: number; y: number } | null = null;
 
   private readonly hud = new Container();
   // Header text (#237): 36 and 40 design units, well over the 31-unit minimum, so it still reads at 852x393 (about 19 and 21 px).
@@ -310,9 +316,16 @@ export class PlayScene extends Scene {
     const pausePressed = (!NO_ESCAPE && input.wasPressed("Escape")) || input.wasPressed("KeyP") || (input.pressed && this.pressOnPause);
     const tap = input.pressed && !this.pressOnPause && !this.pressOnMute && !this.pressOnSkip;
     let dropAt: { x: number; y: number } | null = null;
+    // A selection or cursor only lives while the day is running (#308).
+    if (this.mode !== "playing" && (this.view.selected !== null || this.view.cursor !== null)) this.view.selected = this.view.cursor = null;
+    const enter = input.wasPressed("Enter");
 
     switch (this.mode) {
       case "title":
+        if (this.sdkReady && enter && !this.pressOnMute) {
+          void this.play();
+          break;
+        }
         if (!this.sdkReady || !input.pressed || this.pressOnMute) break;
         if (hit(this.primary.rect, p) || (this.isFirstRun() && hit(L.TITLE_CARD, p))) void this.play();
         else if (this.prevDay.root.visible && hit(this.prevDay.rect, p)) this.pickDay(-1);
@@ -324,7 +337,7 @@ export class PlayScene extends Scene {
         break;
 
       case "ready":
-        if (tap) this.startDay();
+        if (tap || enter) this.startDay();
         break;
 
       case "playing":
@@ -334,6 +347,9 @@ export class PlayScene extends Scene {
           break;
         }
         dropAt = this.handleDrag(p);
+        this.handleKeys();
+        // The selected crate is gone (merged away, fogged, day over): drop the selection.
+        if (this.view.selected !== null && !this.canPick(this.view.selected)) this.view.selected = null;
         this.fixed.advance(dt, (step) => stepDay(this.state, step));
         if (this.state.status !== "playing") this.endDay();
         break;
@@ -347,6 +363,12 @@ export class PlayScene extends Scene {
         break;
 
       case "dayEnd": {
+        // Enter does what the big primary button does, so a keyboard player can carry on.
+        if (enter && !this.pressOnMute) {
+          if (this.rewardStage) this.showNextStage();
+          else void this.continueAfterDay();
+          break;
+        }
         if (!input.pressed || this.pressOnMute) break;
         const link = this.end.linkAt(p);
         if (link) {
@@ -383,31 +405,91 @@ export class PlayScene extends Scene {
 
   // --- dragging ---------------------------------------------------------
 
-  /** Press on a crate to pick it up; let go on a crate, an empty slot or the ship. */
+  /**
+   * Press on a crate to pick it up; let go on a crate, an empty slot or the ship. A press that barely moves is a tap (#308):
+   * it selects the crate (or, with one selected, merges, moves or delivers it), so a drag is never needed.
+   */
   private handleDrag(p: { x: number; y: number }): { x: number; y: number } | null {
     const input = this.game.input;
     const view = this.view;
-    if (input.pressed && !this.pressOnPause && !this.pressOnMute && !this.pressOnSkip) {
+    // Pointer presses only: a Space or Enter press has no pointer position and must not start a drag.
+    if (input.pointerPressed && !this.pressOnPause && !this.pressOnMute && !this.pressOnSkip) {
+      this.pressStart = { x: p.x, y: p.y };
+      view.cursor = null;
       const slot = slotAt(p.x, p.y);
       if (slot >= 0 && this.state.slots[slot]) view.drag = { slot, x: p.x, y: p.y };
     }
-    if (!view.drag) return null;
+    if (!view.drag) {
+      // A press that began on an empty slot, the ship or open water: a tap when let go close to where it began.
+      if (this.pressStart && !input.held) this.finishPress(p);
+      return null;
+    }
     view.drag.x = p.x;
     view.drag.y = p.y;
     // The crate can vanish under the finger only if the day ended; drop it then.
     if (!this.state.slots[view.drag.slot]) {
       view.drag = null;
+      this.pressStart = null;
       return null;
     }
     if (input.held) return null;
 
     const from = view.drag.slot;
     view.drag = null;
+    if (this.finishPress(p)) return null;
+    const to = this.targetAt(p);
+    const act: Act | null = to.kind === "none" || (to.kind === "slot" && to.slot === from) ? null : { from, to };
+    if (!(act && this.runAct(act))) view.snapBack(from, p.x, p.y);
+    return p;
+  }
+
+  /** What is under a design-space point: the overboard pad, the ship, a slot or open water. */
+  private targetAt(p: { x: number; y: number }): DockTarget {
+    if (DISCARD.enabled && inDiscardZone(p.x, p.y)) return { kind: "discard" };
+    if (inShipZone(p.x, p.y)) return { kind: "ship" };
+    const slot = slotAt(p.x, p.y);
+    return slot >= 0 ? { kind: "slot", slot } : { kind: "none" };
+  }
+
+  /** The pointer is up. A tap (little movement since the press) goes to the select logic; returns true when it was one. */
+  private finishPress(p: { x: number; y: number }): boolean {
+    const start = this.pressStart;
+    this.pressStart = null;
+    if (!start || !isTap(p.x - start.x, p.y - start.y)) return false;
+    this.applyTarget(this.targetAt(p));
+    return true;
+  }
+
+  /** A crate that can be picked up: there is one in the slot and fog is not hiding it. */
+  private readonly canPick = (slot: number): boolean => (this.state.slots[slot] ?? 0) > 0 && (this.state.fog[slot] ?? 0) <= 0;
+
+  /** Selection step shared by taps and keys: select, deselect, or run the move on the sim (and re-select after a refusal). */
+  private applyTarget(target: DockTarget): void {
+    const view = this.view;
+    const r = resolveTap(view.selected, target, this.canPick);
+    view.selected = r.selected;
+    if (!r.act) return;
+    if (this.runAct(r.act)) return;
+    view.selected = afterFailedAct(r.act, this.canPick);
+    // A small wobble says "not that": the crate is nudged and slides back (skipped under reduced motion).
+    if (!view.reducedMotion) {
+      const c = slotCenter(r.act.from);
+      view.snapBack(r.act.from, c.x + 14, c.y);
+    }
+  }
+
+  /** Runs a merge, move, delivery or discard on the sim, with the day 1 hints; false when the sim refused it. */
+  private runAct(act: Act): boolean {
     const s = this.state;
-    const target = slotAt(p.x, p.y);
-    let done = false;
-    if (inShipZone(p.x, p.y)) {
-      done = deliver(s, from);
+    const from = act.from;
+    if (act.to.kind === "discard" && !canDeliver(s, from)) {
+      // Overboard (#308): the pad sits in the ship zone but never takes a crate the ship wants.
+      const done = discard(s, from);
+      if (done) this.sound.play("move");
+      return done;
+    }
+    if (act.to.kind === "discard" || act.to.kind === "ship") {
+      const done = deliver(s, from);
       if (done) {
         if (this.teachDeliver) {
           this.teachDeliver = false;
@@ -415,28 +497,57 @@ export class PlayScene extends Scene {
         }
         this.teachShip.markTaught();
       }
-    } else if (target >= 0 && target !== from) {
-      if (merge(s, from, target)) {
-        done = true;
-        this.teachMerge = false;
-        this.hint.visible = false;
-        this.teach.markTaught();
-        // Next lesson: the goal is to deliver cargo to the ship.
-        if (this.teachDeliver) {
-          this.hint.text = "Drag cargo a ship wants onto the ship to fill its order";
-          this.hint.visible = true;
-        }
-      } else if (move(s, from, target)) {
-        done = true;
-        this.sound.play("move");
-      }
+      return done;
     }
-    if (!done) view.snapBack(from, p.x, p.y);
-    return p;
+    const target = act.to.slot;
+    if (target === from) return false;
+    if (merge(s, from, target)) {
+      this.teachMerge = false;
+      this.hint.visible = false;
+      this.teach.markTaught();
+      // Next lesson: the goal is to deliver cargo to the ship.
+      if (this.teachDeliver) {
+        this.hint.text = "Drag cargo a ship wants onto the ship to fill its order";
+        this.hint.visible = true;
+      }
+      return true;
+    }
+    if (move(s, from, target)) {
+      this.sound.play("move");
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Keyboard play (#308): arrows move a cursor over the dock (the first key press only shows it), Enter or Space picks up and puts
+   * down like a tap, D sends the selected crate (or the one under the cursor) to the ship. P, M and Esc are handled in update().
+   */
+  private handleKeys(): void {
+    const input = this.game.input;
+    const view = this.view;
+    const s = this.state;
+    let dir: ReturnType<typeof dirOfKey> = null;
+    for (const code of ARROW_KEYS) if (input.wasPressed(code)) dir = dirOfKey(code);
+    const pick = input.wasPressed("Enter") || input.wasPressed("Space");
+    const send = input.wasPressed("KeyD");
+    if (dir === null && !pick && !send) return;
+    const open = (i: number): boolean => !s.blocked[i];
+    if (view.cursor === null) {
+      view.cursor = view.selected ?? startCursor(SLOT_COUNT, this.canPick, open);
+      if (dir !== null) return;
+    }
+    if (dir !== null) view.cursor = moveCursor(view.cursor, dir, TUNING.cols, TUNING.rows, open);
+    else if (pick) this.applyTarget({ kind: "slot", slot: view.cursor });
+    else if (send) {
+      if (view.selected === null && this.canPick(view.cursor)) view.selected = view.cursor;
+      this.applyTarget({ kind: "ship" });
+    }
   }
 
   private cancelDrag(): void {
     this.view.drag = null;
+    this.pressStart = null;
   }
 
   // --- flow -------------------------------------------------------------
@@ -450,6 +561,9 @@ export class PlayScene extends Scene {
     this.state = initialState(this.cfg, this.shift ? shiftOrders(this.shiftSeed) : undefined, this.progress.upgrades);
     this.view.setHarbour(this.cfg.harbour ?? 0);
     this.view.reset();
+    this.view.selected = this.view.cursor = null;
+    this.view.reducedMotion = prefersReducedMotion();
+    this.pressStart = null;
     this.fixed.reset();
   }
 

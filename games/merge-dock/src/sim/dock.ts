@@ -32,6 +32,15 @@ export const TUNING = {
 
 export const SLOT_COUNT = TUNING.cols * TUNING.rows;
 
+/**
+ * Overboard (#308): drop one crate into the sea to free a slot. The cost keeps it from replacing order math:
+ * the crate's units are simply lost (nothing pays for a discard), there is one charge at the start of a day,
+ * and a charge comes back only when a ship sails full, never more than `max` held. So a day gets at most one
+ * bail-out per ship, and a bail-out never makes coins. OFF by default: the numbers in
+ * `discard.test.ts` decide when it ships (design doc 6.4). Not frozen so tests can switch it on and restore it.
+ */
+export const DISCARD: { enabled: boolean; start: number; max: number; perShip: number } = { enabled: false, start: 1, max: 1, perShip: 1 };
+
 export const TIER_NAMES = ["", "Fish", "Fish barrel", "Cold crate", "Pallet", "Container"] as const;
 
 /**
@@ -63,6 +72,7 @@ export type DockEvent =
   | { type: "merge"; from: number; to: number; tier: number }
   | { type: "move"; from: number; to: number }
   | { type: "deliver"; slot: number; tier: number }
+  | { type: "discard"; slot: number; tier: number }
   | { type: "ship-arrive" }
   | { type: "ship-sail"; happy: boolean }
   | { type: "won" }
@@ -103,6 +113,8 @@ export interface DayState {
   blocked: boolean[];
   /** Seconds until the crane next merges a pair (only with crane level 1+). */
   craneTimer: number;
+  /** Overboard charges held (see `DISCARD`); always 0 while the feature is off. */
+  discards: number;
   /** Events since the view last drained them. */
   events: DockEvent[];
   rng: Rng;
@@ -180,7 +192,7 @@ export function craneInterval(u: Upgrades): number {
   return u.crane <= 0 ? Infinity : TUNING.craneInterval[Math.min(u.crane, TUNING.craneInterval.length) - 1]!;
 }
 
-export function initialState(day: DayConfig, orders: Order[] = generateOrders(day), upgrades: Upgrades = NO_UPGRADES): DayState {
+export function initialState(day: DayConfig, orders: Order[] = generateOrders(day), upgrades: Upgrades = NO_UPGRADES, discards: number = DISCARD.enabled ? DISCARD.start : 0): DayState {
   const rng = new Rng(daySeed(day));
   const slots = new Array<number>(SLOT_COUNT).fill(0);
   // Starting crates go in the middle of the dock so the first merge is obvious.
@@ -203,6 +215,7 @@ export function initialState(day: DayConfig, orders: Order[] = generateOrders(da
     upgrades,
     blocked: blockedSlots(upgrades),
     craneTimer: craneInterval(upgrades),
+    discards,
     events: [],
     rng,
   };
@@ -315,6 +328,24 @@ export function move(s: DayState, from: number, to: number): boolean {
   return true;
 }
 
+/**
+ * A crate can go overboard when there is a charge, it is not hidden by fog, and the ship does not want it
+ * (a wanted crate is delivered instead, so a drop near the edge of the ship zone never throws away cargo).
+ */
+export function canDiscard(s: DayState, slot: number): boolean {
+  return s.status === "playing" && s.discards > 0 && (s.slots[slot] ?? 0) > 0 && s.fog[slot] === 0 && !canDeliver(s, slot);
+}
+
+/** Drop the crate in `slot` into the sea. Costs one charge and pays nothing. */
+export function discard(s: DayState, slot: number): boolean {
+  if (!canDiscard(s, slot)) return false;
+  const tier = s.slots[slot]!;
+  s.slots[slot] = 0;
+  s.discards--;
+  s.events.push({ type: "discard", slot, tier });
+  return true;
+}
+
 export function canDeliver(s: DayState, slot: number): boolean {
   const t = s.slots[slot] ?? 0;
   return s.status === "playing" && !!s.ship && t > 0 && (s.ship.needs[t] ?? 0) > 0 && s.fog[slot] === 0;
@@ -334,6 +365,7 @@ export function deliver(s: DayState, slot: number): boolean {
     s.coins += Math.round(Math.ceil(ship.tide) * TUNING.tideBonusPerSecond * mult);
     s.ship = null;
     s.shipsDone++;
+    if (s.discards < DISCARD.max && DISCARD.enabled) s.discards = Math.min(DISCARD.max, s.discards + DISCARD.perShip);
     s.events.push({ type: "ship-sail", happy: true });
     if (s.shipsDone >= s.orders.length) {
       s.status = "won";
