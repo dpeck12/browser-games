@@ -59,9 +59,27 @@ export function rosebudLayoutPlugin(folders: readonly string[] = ["fonts", "musi
  * Playgama build only (`--mode playgama`). Their Bridge SDK must be the FIRST script in `<head>`, loaded
  * normally (not async) and not added from code, and `playgama-bridge-config.json` must ship next to
  * index.html (https://wiki.playgama.com/playgama/bridge-sdk/api.md, required steps 1 and 2). The config has
- * no required keys, so an empty object is valid; add module settings here if a game needs them.
+ * no required keys, so an empty object is valid. A game with a Bridge SaaS leaderboard passes `leaderboard`
+ * (https://wiki.playgama.com/playgama/bridge-sdk/saas/leaderboards.md): the game's public token and the id the
+ * game code uses. The token is public by design (it is shown in the developer dashboard and ships in the build).
  */
-export function playgamaPlugin(): Plugin {
+export interface PlaygamaLeaderboardConfig {
+  publicToken: string;
+  id: string;
+}
+
+/** The `playgama-bridge-config.json` text for a build: `{}` unless a SaaS leaderboard is configured. */
+export function playgamaBridgeConfig(options: { leaderboard?: PlaygamaLeaderboardConfig } = {}): string {
+  const lb = options.leaderboard;
+  if (!lb) return "{}\n";
+  const config = {
+    saas: { publicToken: lb.publicToken, leaderboards: { platforms: ["playgama", "qa_tool"] } },
+    leaderboards: [{ id: lb.id }],
+  };
+  return `${JSON.stringify(config, null, 2)}\n`;
+}
+
+export function playgamaPlugin(options: { leaderboard?: PlaygamaLeaderboardConfig } = {}): Plugin {
   return {
     name: "playgama-bridge",
     transformIndexHtml: {
@@ -71,7 +89,7 @@ export function playgamaPlugin(): Plugin {
       ],
     },
     generateBundle() {
-      this.emitFile({ type: "asset", fileName: "playgama-bridge-config.json", source: "{}\n" });
+      this.emitFile({ type: "asset", fileName: "playgama-bridge-config.json", source: playgamaBridgeConfig(options) });
     },
   };
 }

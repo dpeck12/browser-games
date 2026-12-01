@@ -39,6 +39,22 @@ export interface Portal {
    * Always tell the player beforehand that an ad will play.
    */
   rewardedBreak(): Promise<boolean>;
+  /**
+   * True when this build shows a leaderboard the game can read and write (Playgama's Bridge SaaS board).
+   * False everywhere else: the game then draws no leaderboard UI. Valid after `init()`.
+   */
+  leaderboardSupported?(): boolean;
+  /** Send the player's score for a leaderboard id. Fire and forget: failures are swallowed, never thrown. */
+  submitScore?(id: string, score: number): void;
+  /** The top entries of a leaderboard, or null if there is no answer (no support, SDK error, timeout). Never rejects. */
+  leaderboardEntries?(id: string): Promise<LeaderboardEntry[] | null>;
+}
+
+/** One row of a leaderboard, already cleaned by the driver (name cut, numbers whole). */
+export interface LeaderboardEntry {
+  rank: number;
+  name: string;
+  score: number;
 }
 
 /** Same shape as `@bg/core`'s SaveBackend: the part of Web Storage saves need. */

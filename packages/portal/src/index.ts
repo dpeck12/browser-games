@@ -11,7 +11,7 @@ import { StaticHostDriver } from "./static-host";
 import { Y8Driver } from "./y8";
 import type { AdHooks } from "./types";
 
-export type { Portal, AdHooks, SaveBackend } from "./types";
+export type { Portal, AdHooks, SaveBackend, LeaderboardEntry } from "./types";
 export { GuardedPortal, type PortalDriver } from "./guarded";
 export { RunBreaks } from "./run-breaks";
 export { LocalDriver } from "./local";

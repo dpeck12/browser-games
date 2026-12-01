@@ -1,6 +1,6 @@
 import type { PortalDriver } from "./guarded";
 import { withTimeout } from "./script";
-import type { SaveBackend } from "./types";
+import type { LeaderboardEntry, SaveBackend } from "./types";
 
 /**
  * Playgama Bridge SDK driver. API per https://wiki.playgama.com/playgama/bridge-sdk
@@ -54,6 +54,38 @@ export interface PlaygamaBridge {
     get(keys: string[]): Promise<unknown>;
     set(keys: string[], values: unknown[]): Promise<unknown>;
   };
+  /**
+   * Leaderboards (bridge-sdk/api/leaderboards.md). `type` is "not_available", "in_game", "native" or "native_popup";
+   * a Bridge SaaS leaderboard enabled for the platform in the config works as "in_game". Absent on old Bridge builds.
+   */
+  leaderboards?: {
+    type: string;
+    setScore(id: string, score: number): Promise<unknown>;
+    getEntries(id: string): Promise<unknown>;
+  };
+}
+
+/** Rows a leaderboard list shows, and the longest player name kept. */
+export const LEADERBOARD_ROWS = 10;
+export const LEADERBOARD_NAME_MAX = 16;
+
+/**
+ * Turns whatever `getEntries` resolved into clean rows: objects with a finite score, a rank (the position
+ * when missing), a name cut to 16 characters ("Player" when missing). Anything else is dropped, never thrown.
+ */
+export function normaliseEntries(raw: unknown): LeaderboardEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: LeaderboardEntry[] = [];
+  raw.forEach((item: unknown, i) => {
+    if (!item || typeof item !== "object") return;
+    const e = item as Record<string, unknown>;
+    const score = Number(e.score);
+    if (!Number.isFinite(score)) return;
+    const rank = Number(e.rank);
+    const name = typeof e.name === "string" ? e.name.trim().slice(0, LEADERBOARD_NAME_MAX) : "";
+    rows.push({ rank: Number.isFinite(rank) && rank > 0 ? Math.floor(rank) : i + 1, name: name || "Player", score: Math.floor(score) });
+  });
+  return rows.slice(0, LEADERBOARD_ROWS);
 }
 
 declare global {
@@ -149,6 +181,23 @@ export class PlaygamaDriver implements PortalDriver {
       console.warn("[portal:playgama] could not read saved data; starting fresh", error);
     }
     this.store = store;
+  }
+
+  /** Only an "in_game" leaderboard can be written and read by us; native ones draw their own UI or none. */
+  leaderboardSupported(): boolean {
+    return this.bridge?.leaderboards?.type === "in_game";
+  }
+
+  async submitScore(id: string, score: number): Promise<void> {
+    const lb = this.bridge?.leaderboards;
+    if (lb?.type !== "in_game" || !Number.isFinite(score)) return;
+    await lb.setScore(id, Math.floor(score));
+  }
+
+  async leaderboardEntries(id: string): Promise<LeaderboardEntry[]> {
+    const lb = this.bridge?.leaderboards;
+    if (lb?.type !== "in_game") return [];
+    return normaliseEntries(await lb.getEntries(id));
   }
 
   /** `game_ready` is required, once the first playable frame is up and no loading screen shows. */

@@ -5,6 +5,7 @@ import { dailyLevel, dayKey, recordDaily } from "./daily";
 import { createMeta, dailyLine, dailyShare, dailyStreakLine, recordSolveMeta } from "./meta";
 import { drawBackdrop, drawBoardShadow, drawMotes } from "./backdrop";
 import { endGoal } from "./goal";
+import { LEADERBOARD_ID, LeaderboardPanel } from "./leaderboard";
 import { LEVELS } from "./levels";
 import { hasSeenHint, loadProgress, markHintSeen, recordAttempt, recordHint, recordSolve, recordTime, saveProgress, type Progress } from "./progress";
 import { BoardView, COLOR_HEX } from "./render";
@@ -18,14 +19,15 @@ import { HintCard, IconButton } from "./ui";
 /**
  * title     title screen with Play (Play -> playBreak)
  * select    level select grid
- * ready     level on screen, waiting for a tap before play (after Play or any ad)
+ * leaderboard  the Playgama total-stars list over the select screen (only where the portal has one)
+ * ready    level on screen, waiting for a tap before play (after Play or any ad)
  * playing   player is solving; gameplayStart sent on their first input
  * won       short pause so the lit lanterns register, then complete
  * complete  level-complete overlay: Next / Levels (commercialBreak here only)
  * paused    paused overlay: Resume / Levels
  * busy      waiting on an ad; ignores input
  */
-type Mode = "title" | "select" | "ready" | "playing" | "won" | "complete" | "paused" | "busy";
+type Mode = "title" | "select" | "leaderboard" | "ready" | "playing" | "won" | "complete" | "paused" | "busy";
 
 const WON_PAUSE_S = 0.7;
 /** HUD text floor in design px (the shared minimum is 31). */
@@ -121,6 +123,9 @@ export class PlayScene extends Scene {
   private readonly levelMarks = new Graphics();
   private readonly levelRects: { x: number; y: number; w: number; h: number }[] = [];
   private readonly dailyButton = new Button(theme, "Daily", "primary", 200, 88);
+  /** Playgama only (#309): shown on the select screen when `portal.leaderboardSupported()`. */
+  private readonly leaderboardButton = new Button(theme, "Leaderboard", "secondary", 300, 88);
+  private readonly leaderboard = new LeaderboardPanel(theme);
   private readonly dailyText = new Text({ text: "", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
   private readonly starsText = new Text({ text: "", style: displayStyle(theme, scale.body, { fill: STAR_ON }) });
   private readonly gateText = new Text({ text: "", style: bodyStyle(theme, scale.caption, { fill: colors.textMuted }) });
@@ -207,6 +212,7 @@ export class PlayScene extends Scene {
     this.progress = loadProgress(this.game.storage);
     this.meta = createMeta(this.game.storage);
     this.sdkReady = true;
+    this.submitStars(); // a player who already has stars joins the leaderboard without having to solve a level first
     this.playButton.setEnabled(true);
     this.playButton.setText("Play");
   }
@@ -247,11 +253,16 @@ export class PlayScene extends Scene {
         if (!tap) break;
         if (this.selectBack.contains(p)) this.showTitle();
         else if (this.dailyButton.contains(p)) this.openDaily();
+        else if (this.leaderboardButton.root.visible && this.leaderboardButton.contains(p)) this.openLeaderboard();
         else {
           const i = this.levelButtons.findIndex((b) => b.contains(p));
           // Picking a level is the tap that starts play; gameplayStart comes with the first move.
           if (i >= 0) this.openLevel(i, false);
         }
+        break;
+
+      case "leaderboard":
+        if (this.confirmKey() || (tap && this.leaderboard.closeContains(p))) this.closeLeaderboard();
         break;
 
       case "ready":
@@ -610,6 +621,7 @@ export class PlayScene extends Scene {
     this.levelTime = 0;
     if (this.levelIndex === 0) markHintSeen(this.progress, "goal");
     saveProgress(this.game.storage, this.progress);
+    if (!this.daily && levelStars(this.progress, this.level) > prevStars) this.submitStars();
     this.breaks.runEnded();
     if (!this.audio.playSample("win", 0.7)) this.audio.play("win");
 
@@ -727,6 +739,22 @@ export class PlayScene extends Scene {
     this.refreshSelect();
   }
 
+  /** Total stars on the Playgama leaderboard (#309). Best mode, so sending the current total again is harmless. */
+  private submitStars(): void {
+    const total = totalStars(this.progress, LEVELS);
+    if (total > 0) this.portal.submitScore?.(LEADERBOARD_ID, total);
+  }
+
+  private openLeaderboard(): void {
+    this.mode = "leaderboard";
+    this.leaderboard.show(totalStars(this.progress, LEVELS), async () => (await this.portal.leaderboardEntries?.(LEADERBOARD_ID)) ?? null);
+  }
+
+  private closeLeaderboard(): void {
+    this.leaderboard.hide();
+    this.mode = "select";
+  }
+
   private startGameplay(): void {
     if (this.gameplayOn) return;
     this.gameplayOn = true;
@@ -743,7 +771,7 @@ export class PlayScene extends Scene {
 
   private build(): void {
     // Mute is a child of the root, above the overlay, so it is visible and tappable on every screen.
-    this.root.addChild(this.bg, this.motes, this.titleLayer, this.selectLayer, this.playLayer, this.overlay, this.mute.root);
+    this.root.addChild(this.bg, this.motes, this.titleLayer, this.selectLayer, this.playLayer, this.overlay, this.leaderboard.root, this.mute.root);
 
     this.titleText.anchor.set(0.5);
     this.titleTag.anchor.set(0.5);
@@ -764,7 +792,9 @@ export class PlayScene extends Scene {
       this.dailyText,
       this.starsText,
       this.gateText,
+      this.leaderboardButton.root,
     );
+    this.leaderboardButton.root.visible = false; // refreshSelect shows it where the portal has a leaderboard
 
     this.tipText.anchor.set(0.5);
     this.playLayer.addChild(
@@ -816,6 +846,9 @@ export class PlayScene extends Scene {
     this.dailyText.position.set(w - 104 - 16 - 100, 104);
     this.starsText.position.set(w / 2, 66);
     this.gateText.position.set(w / 2, 104);
+    // Under the last level row (ends at y 606) and clear of the 720 px stage edge.
+    this.leaderboardButton.place(w / 2, 668);
+    this.leaderboard.layout(theme, w, h);
     const cols = 10; // 40 levels fit as 10 x 4 under the 720 px stage height
     const bw = 100;
     const bh = 92;
@@ -924,6 +957,7 @@ export class PlayScene extends Scene {
     const gate = nextGate(this.progress, LEVELS);
     this.gateText.text = gate ? `World ${gate.world} opens at ${gate.stars} stars` : "All worlds open";
     this.dailyText.text = dailyLine(this.meta);
+    this.leaderboardButton.root.visible = this.portal.leaderboardSupported?.() === true;
   }
 
   private drawPlay(dt: number): void {

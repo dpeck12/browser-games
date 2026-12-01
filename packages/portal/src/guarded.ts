@@ -1,5 +1,5 @@
 import { withTimeout } from "./script";
-import type { AdHooks, Portal, SaveBackend } from "./types";
+import type { AdHooks, LeaderboardEntry, Portal, SaveBackend } from "./types";
 
 /**
  * Low-level SDK calls a concrete portal implements. `GuardedPortal` wraps
@@ -28,12 +28,20 @@ export interface PortalDriver {
   watchMute?(listener: (muted: boolean) => void): void;
   /** Subscribe to the portal pausing and resuming the game (Playgama), if it does that. */
   watchPause?(listener: (paused: boolean) => void): void;
+  /** True if the platform has a leaderboard this driver can read and write (see `Portal.leaderboardSupported`). */
+  leaderboardSupported?(): boolean;
+  /** Rejects on failure; `GuardedPortal` swallows that. */
+  submitScore?(id: string, score: number): Promise<void>;
+  /** Rejects on failure; `GuardedPortal` turns that into null. */
+  leaderboardEntries?(id: string): Promise<LeaderboardEntry[]>;
 }
 
 /** Longest we wait for an SDK to initialise before playing without it. */
 export const INIT_TIMEOUT_MS = 8_000;
 /** Longest an ad can hold the game paused. A silent SDK must never block play. */
 export const AD_TIMEOUT_MS = 120_000;
+/** Longest the leaderboard list waits for an answer before the game shows "unavailable". */
+export const LEADERBOARD_TIMEOUT_MS = 6_000;
 
 export class GuardedPortal implements Portal {
   private playing = false;
@@ -92,6 +100,36 @@ export class GuardedPortal implements Portal {
     } catch (err) {
       console.warn(`[portal:${this.driver.name}] save backend unavailable, using default`, err);
       return undefined;
+    }
+  }
+
+  leaderboardSupported(): boolean {
+    try {
+      return this.driver.leaderboardSupported?.() === true;
+    } catch (err) {
+      console.warn(`[portal:${this.driver.name}] leaderboard check failed`, err);
+      return false;
+    }
+  }
+
+  submitScore(id: string, score: number): void {
+    const send = this.driver.submitScore;
+    if (!send || !this.leaderboardSupported()) return;
+    try {
+      send.call(this.driver, id, score).catch((err: unknown) => console.warn(`[portal:${this.driver.name}] score not sent`, err));
+    } catch (err) {
+      console.warn(`[portal:${this.driver.name}] score not sent`, err);
+    }
+  }
+
+  async leaderboardEntries(id: string): Promise<LeaderboardEntry[] | null> {
+    const read = this.driver.leaderboardEntries;
+    if (!read || !this.leaderboardSupported()) return null;
+    try {
+      return await withTimeout<LeaderboardEntry[] | null>(read.call(this.driver, id), LEADERBOARD_TIMEOUT_MS, null);
+    } catch (err) {
+      console.warn(`[portal:${this.driver.name}] leaderboard not read`, err);
+      return null;
     }
   }
 
