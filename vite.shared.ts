@@ -1,5 +1,59 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin, type UserConfig } from "vite";
+
+const escapeHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Every file under `dir` (relative paths with forward slashes). */
+function filesUnder(dir: string, prefix = ""): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const rel = prefix ? `${prefix}/${name}` : name;
+    return statSync(join(dir, name)).isDirectory() ? filesUnder(join(dir, name), rel) : [rel];
+  });
+}
+
+/**
+ * Rosebud build only (`--mode rosebud`, #307). Rosebud accepts text files as HTML, JS, CSS and JSON, and binary media only
+ * inside `assets/` (it rejects `fonts/barlow-600.woff2` with `media_path`). So after the bundle is written this moves the
+ * public media folders under `assets/`, points the `./<folder>/` string constants in the bundle at the new place, and folds
+ * every `.md` and `.txt` file (credits, licences; the Barlow font's OFL text must travel with it) into one `credits.html`.
+ * `folders` are the public subfolders that hold media.
+ */
+export function rosebudLayoutPlugin(folders: readonly string[] = ["fonts", "music", "sfx"]): Plugin {
+  return {
+    name: "rosebud-layout",
+    apply: "build",
+    writeBundle(options) {
+      const dir = options.dir;
+      if (!dir) return;
+      // 1. Text notices into one page.
+      const notices = filesUnder(dir).filter((f) => /\.(md|txt)$/i.test(f)).sort();
+      const sections = notices.map((f) => `<h2>${escapeHtml(f)}</h2>\n<pre>${escapeHtml(readFileSync(join(dir, f), "utf8"))}</pre>`);
+      for (const f of notices) rmSync(join(dir, f));
+      for (const sub of readdirSync(dir)) {
+        const p = join(dir, sub);
+        if (statSync(p).isDirectory() && sub !== "assets" && filesUnder(p).length === 0) rmSync(p, { recursive: true });
+      }
+      if (sections.length) {
+        const html = `<!doctype html>\n<html lang="en"><head><meta charset="UTF-8"><title>Credits and licences</title></head><body>\n<h1>Credits and licences</h1>\n${sections.join("\n")}\n</body></html>\n`;
+        writeFileSync(join(dir, "credits.html"), html);
+      }
+      // 2. Media under assets/.
+      mkdirSync(join(dir, "assets"), { recursive: true });
+      const moved = folders.filter((f) => existsSync(join(dir, f)));
+      for (const f of moved) renameSync(join(dir, f), join(dir, "assets", f));
+      // 3. References.
+      for (const rel of filesUnder(dir).filter((f) => /\.(js|css|html)$/.test(f))) {
+        const file = join(dir, rel);
+        let text = readFileSync(file, "utf8");
+        const before = text;
+        for (const f of moved) text = text.split(`./${f}/`).join(`./assets/${f}/`);
+        if (text !== before) writeFileSync(file, text);
+      }
+    },
+  };
+}
 
 /**
  * Playgama build only (`--mode playgama`). Their Bridge SDK must be the FIRST script in `<head>`, loaded
