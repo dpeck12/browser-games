@@ -1,5 +1,58 @@
 import { Rng } from "@bg/core";
-import { BUILDINGS, DOCTRINES, UPGRADES, advance, buy, buyUpgrade, buildingOutput, canLaunch, chooseDoctrine, collectVein, colonyLaunchMultiplier, costOf, ratePerSecond, stepEvent, tap, tapValue, type ColonyState } from "./economy";
+import { BUILDINGS, DOCTRINES, UPGRADES, advance, assignCrew, buy, buyUpgrade, buildingOutput, canLaunch, chooseDoctrine, collectVein, colonyLaunchMultiplier, costOf, crewMultiplier, crewTotal, ratePerSecond, stepEvent, tap, tapValue, type ColonyState } from "./economy";
+
+/**
+ * How a simulated player staffs the machine lines (`none` leaves crew unassigned, so older pacing tests are unchanged).
+ * Each fixed policy puts everyone on one line (the top ore line while the wanted line is not owned yet):
+ *   ore     the line that makes the most ore
+ *   tap     the Drones (taps pay more)
+ *   metal   the Smelters (metal comes faster)
+ *   cost    the Habitats (every machine is cheaper)
+ *   spread  crew shared evenly over the lines owned
+ *   chase   like `ore`, but moves everyone onto the line with a rich seam while it lasts (when the player notices it)
+ */
+export type CrewPolicy = "none" | "ore" | "tap" | "metal" | "cost" | "spread" | "chase";
+
+/** Line each fixed policy wants (undefined = the top ore line). */
+const POLICY_LINE: Partial<Record<CrewPolicy, number>> = { tap: 0, metal: 1, cost: 2 };
+
+/** The line with the most ore per second before crew (ties go to the later, dearer line). */
+function topLine(s: ColonyState): number {
+  let best = 0;
+  let bestOre = -1;
+  for (let i = 0; i < BUILDINGS.length; i++) {
+    const ore = ((s.counts[i] ?? 0) * buildingOutput(s, i)) / crewMultiplier(s, i);
+    if (ore >= bestOre && (s.counts[i] ?? 0) > 0) {
+      bestOre = ore;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** Crew per line the policy wants right now. */
+function crewTarget(s: ColonyState, policy: CrewPolicy, seamLine: number | null): number[] {
+  const total = crewTotal(s);
+  const out = BUILDINGS.map(() => 0);
+  const owned = BUILDINGS.map((_, i) => i).filter((i) => (s.counts[i] ?? 0) > 0);
+  if (owned.length === 0) return out;
+  if (policy === "spread") {
+    for (let k = 0; k < total; k++) out[owned[k % owned.length]!]!++;
+    return out;
+  }
+  let line = topLine(s);
+  const wanted = POLICY_LINE[policy];
+  if (wanted !== undefined && (s.counts[wanted] ?? 0) > 0) line = wanted;
+  if (policy === "chase" && seamLine !== null) line = seamLine;
+  out[line] = total;
+  return out;
+}
+
+/** Moves crew to match `target`: takes them off first, then puts the freed ones on. Only lines that change retool. */
+function staff(s: ColonyState, target: number[]): void {
+  for (let i = 0; i < BUILDINGS.length; i++) while ((s.crew[i] ?? 0) > (target[i] ?? 0)) assignCrew(s, i, -1);
+  for (let i = 0; i < BUILDINGS.length; i++) while ((s.crew[i] ?? 0) < (target[i] ?? 0) && assignCrew(s, i, 1));
+}
 
 /**
  * Simulated player for pacing tests: taps at a steady pace and always buys
@@ -25,6 +78,8 @@ export interface SimOptions {
    * probability (0 = never notices, 1 = always). Left undefined, events are off, so the base pacing tests are unchanged.
    */
   events: { attention: number; seed?: number };
+  /** How crew is assigned (re-checked every 5 s and when a rich seam starts). Default `none`. */
+  crew: CrewPolicy;
 }
 
 export interface SimResult {
@@ -62,12 +117,15 @@ export function bestValue(s: ColonyState, income: number): number {
 }
 
 export function simulate(s: ColonyState, opts: Partial<SimOptions> = {}): SimResult {
-  const { tapsPerSecond = 3, step = 0.1, maxSeconds = 3 * 3600, upgrades = false, doctrine = [], events } = opts;
+  const { tapsPerSecond = 3, step = 0.1, maxSeconds = 3 * 3600, upgrades = false, doctrine = [], events, crew = "none" } = opts;
   const rng = new Rng(events?.seed ?? 7);
   const upgradeTimes = UPGRADES.map(() => Infinity);
   const purchases: { t: number; index: number }[] = [];
   let t = 0;
   let tapDebt = 0;
+  let crewClock = 0;
+  /** The line of a rich seam the player has noticed (null when none, or missed). */
+  let seamLine: number | null = null;
   let firstDrone = Infinity;
   let lastBuy = 0;
   let longestWait = 0;
@@ -82,6 +140,13 @@ export function simulate(s: ColonyState, opts: Partial<SimOptions> = {}): SimRes
     if (events) {
       const started = stepEvent(s, step, rng);
       if (started?.kind === "vein" && rng.next() < events.attention) collectVein(s);
+      if (started?.kind === "seam") seamLine = rng.next() < events.attention ? (started.line ?? null) : null;
+      if (s.event?.kind !== "seam") seamLine = null;
+    }
+    crewClock += step;
+    if (crew !== "none" && (crewClock >= 5 || (seamLine !== null && s.event?.left === 15))) {
+      crewClock = 0;
+      staff(s, crewTarget(s, crew, seamLine));
     }
     for (let tier = 0; tier < DOCTRINES.length; tier++) if ((doctrine[tier] ?? -1) >= 0) chooseDoctrine(s, tier, doctrine[tier]!);
     if (upgrades) for (let u = 0; u < UPGRADES.length; u++) if (buyUpgrade(s, u)) upgradeTimes[u] = t;

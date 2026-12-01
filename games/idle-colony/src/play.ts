@@ -4,12 +4,17 @@ import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
 import { formatDuration, formatNumber } from "./format";
 import { currentGoal, formatPercent, GOALS, isPurchaseMilestone, totalBuildings, visibleGoals } from "./goals";
+import { CrewPanel, inside } from "./crew-ui";
 import { loadColony, saveColony } from "./progress";
 import { endGoal } from "./goal";
 import { ColonyView, drawRocket, hexNum, ROCK } from "./render";
 import {
   advance,
+  assignCrew,
   BUILDINGS,
+  buildingOutput,
+  colonyLaunchMultiplier,
+  crewWorking,
   DOCTRINES,
   UPGRADES,
   buy,
@@ -143,7 +148,8 @@ export class PlayScene extends Scene {
 
   private readonly shop = new Graphics();
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
-  private readonly shopRects: Rect[] = BUILDINGS.map((_, i) => ({ x: 790, y: 104 + i * 112, w: 460, h: 100 }));
+  /** Crew buttons on the shop rows, the free-crew line and the first-use ghost hand. */
+  private readonly crew: CrewPanel;
   private readonly goalGfx = new Graphics();
   private readonly goalTexts = [0, 1, 2].map((i) => new Text({ text: "", style: bodyStyle(theme, theme.scale.caption) }));
   private readonly goalToast = new Text({ text: "", style: displayStyle(theme, 40, { fill: C.accent, stroke: { color: C.ink, width: 6 } }) });
@@ -208,6 +214,7 @@ export class PlayScene extends Scene {
     this.music = MusicBed.forAudio(audio, "pebbleColony");
     this.end = new EndPanel(theme);
     this.teach = new TeachOverlay(game.storage, "first-mine", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
+    this.crew = new CrewPanel(game.storage);
     this.buttonA.place(this.rectA.x + this.rectA.w / 2, this.rectA.y + this.rectA.h / 2);
     this.buttonB.place(this.rectB.x + this.rectB.w / 2, this.rectB.y + this.rectB.h / 2);
     this.goalSeen = currentGoal(this.state);
@@ -241,7 +248,7 @@ export class PlayScene extends Scene {
     const out: TapTarget[] = [];
     if (this.mode === "playing") {
       out.push({ ...this.pauseRect, label: "pause" });
-      this.shopRects.forEach((r, i) => out.push({ ...r, label: `shop ${i + 1}` }));
+      out.push(...this.crew.tapTargets(this.state));
       out.push({ ...this.launchRect, label: "launch" });
       out.push({ ...this.upgradesRect, label: "upgrades" });
     }
@@ -354,7 +361,7 @@ export class PlayScene extends Scene {
       this.goalToast.alpha = Math.min(1, this.toastLife * 2);
       this.goalToast.y = 150 - (1.6 - Math.max(0, this.toastLife)) * 12;
     }
-    this.updateHud();
+    this.updateHud(dt);
   }
 
   // --- flow -------------------------------------------------------------
@@ -466,8 +473,16 @@ export class PlayScene extends Scene {
       this.mineTap(p.x, p.y);
       return;
     }
-    for (let i = 0; i < this.shopRects.length; i++) {
-      if (inside(p, this.shopRects[i]!)) {
+    const crewHit = this.crew.hit(p, this.state);
+    if (crewHit) {
+      if (assignCrew(this.state, crewHit.line, crewHit.delta)) {
+        this.sfx("buy", "click", 0.5);
+        this.save();
+      } else this.sfx("nobuy", "lose", 0.5);
+      return;
+    }
+    for (let i = 0; i < BUILDINGS.length; i++) {
+      if (inside(p, this.crew.buyRect(i, this.state))) {
         if (buy(this.state, i)) this.onBought(i);
         else this.sfx("nobuy", "lose", 0.5);
         return;
@@ -635,7 +650,7 @@ export class PlayScene extends Scene {
 
   private onBought(i: number): void {
     this.sfx("buy", "click", 0.6);
-    const r = this.shopRects[i]!;
+    const r = this.crew.rowRect(i, this.state);
     const color = BUILD_COLORS[i] ?? hexNum(M.gold!);
     this.fx.burst(r.x + r.w - 50, r.y + r.h / 2, { count: 10, colors: [color, WHITE], speed: [90, 260], life: [0.3, 0.6], size: [3, 6], gravity: 300 });
     // The new machine appears on the rock: a puff where the rock meets the shop.
@@ -757,7 +772,7 @@ export class PlayScene extends Scene {
     const ur = this.upgradesRect;
     this.upgradesBtn.place(ur.x + ur.w / 2, ur.y + ur.h / 2);
     this.upgradesBtnHot.place(ur.x + ur.w / 2, ur.y + ur.h / 2);
-    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesBtn.root, this.upgradesBtnHot.root, this.teach.root);
+    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesBtn.root, this.upgradesBtnHot.root, this.teach.root, this.crew.root);
 
     // Upgrades and achievements screen (hidden until opened; above the HUD, below the mute button).
     this.upgTitle.visible = false;
@@ -803,14 +818,12 @@ export class PlayScene extends Scene {
     this.mute.place(this.pauseRect.x - BUTTON - 12, this.pauseRect.y);
     // The top-centre holds the shop buttons here, so Skip goes in the gap between the rock and the shop column.
     this.teach.placeSkip(674, 596, 108);
-    for (const rect of this.shopRects) {
+    for (let i = 0; i < BUILDINGS.length; i++) {
       const name = new Text({ text: "", style: displayStyle(theme, 31) });
       const info = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });
       const cost = new Text({ text: "", style: displayStyle(theme, 34, { fill: M.gold! }) });
-      name.position.set(rect.x + 28, rect.y + 12);
-      info.position.set(rect.x + 28, rect.y + 56);
       cost.anchor.set(1, 0.5);
-      cost.position.set(rect.x + rect.w - 28, rect.y + rect.h / 2);
+      // Positions follow the row (it widens when the crew buttons appear): see updateHud.
       this.hud.addChild(name, info, cost);
       this.shopTexts.push({ name, info, cost });
     }
@@ -856,7 +869,16 @@ export class PlayScene extends Scene {
     });
   }
 
-  private updateHud(): void {
+  /** Banner for a rich seam: asks for crew on its line, then shows the boost running. */
+  private seamLabel(ev: ColonyEvent): string {
+    const line = ev.line ?? 0;
+    const name = `${BUILDINGS[line]?.name ?? "Machine"}s`;
+    const left = Math.ceil(ev.left);
+    if (crewWorking(this.state, line) > 0) return `Seam! ${name} staffed: ore x2 · ${left}s`;
+    return (this.state.crew[line] ?? 0) > 0 ? `Seam! ${name}: crew retooling · ${left}s` : `Seam! Crew to ${name} for x2 · ${left}s`;
+  }
+
+  private updateHud(dt: number): void {
     const s = this.state;
     setText(this.oreText, `${formatNumber(s.ore)} ore`);
     const bonus = s.launches > 0 ? `  ·  launch bonus x${launchMultiplier(s.launches)}` : "";
@@ -879,7 +901,7 @@ export class PlayScene extends Scene {
     // Metal (shown once there is any), the running event and the Upgrades button with a badge when something is affordable.
     setText(this.metalText, s.metalTotal > 0 || (s.counts[BUILDINGS.findIndex((b) => b.id === "smelter")] ?? 0) > 0 ? `Metal ${formatNumber(s.metal)}  ·  +${formatNumber(metalPerSecond(s))}/s` : "");
     const ev = s.event;
-    const evLabel = !ev ? "" : ev.kind === "vein" ? "Ore vein! Tap the glow" : ev.kind === "meteors" ? `Meteor shower! Taps pay more · ${Math.ceil(ev.left)}s` : `Power surge! Ore x2 · ${Math.ceil(ev.left)}s`;
+    const evLabel = !ev ? "" : ev.kind === "vein" ? "Ore vein! Tap the glow" : ev.kind === "meteors" ? `Meteor shower! Taps pay more · ${Math.ceil(ev.left)}s` : this.seamLabel(ev);
     setText(this.eventText, this.mode === "playing" ? evLabel : "");
     this.eventText.style.fill = ev?.kind === "vein" ? M.gold! : ev?.kind === "meteors" ? M.fire! : M.glow!;
     const upgAffordable = UPGRADES.some((_, i) => canAffordUpgrade(s, i)) || DOCTRINES.some((t, ti) => t.options.some((_, oi) => canChooseDoctrine(s, ti, oi)));
@@ -892,18 +914,26 @@ export class PlayScene extends Scene {
 
     const g = this.shop.clear();
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
+    const seamLine = ev?.kind === "seam" && this.mode === "playing" ? (ev.line ?? -1) : -1;
+    const crewShown = this.crew.shown(s);
     BUILDINGS.forEach((b, i) => {
-      const r = this.shopRects[i]!;
+      const r = this.crew.rowRect(i, s);
       const ok = canAfford(s, i);
       const owned = s.counts[i] ?? 0;
       inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, ok ? FILL_OK : FILL_NO);
       if (ok) inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, C.accent, { wash: 0, width: owned === 0 ? 3 + pulse * 3 : 3 });
+      if (seamLine === i) inkRect(g, theme, r.x - 4, r.y - 4, r.w + 8, r.h + 8, PANEL_R, M.glow!, { wash: 0, width: 4 + pulse * 3 });
       const t = this.shopTexts[i]!;
+      t.name.position.set(r.x + 28, r.y + 12);
+      t.info.position.set(r.x + 28, r.y + 56);
+      t.cost.position.set(r.x + (crewShown ? 328 : r.w - 28), r.y + r.h / 2);
       setText(t.name, `${b.name}  ×${owned}`);
-      setText(t.info, `+${formatNumber(b.rate * launchMultiplier(s.launches))} ore/s each`);
+      const each = formatNumber(buildingOutput(s, i) * colonyLaunchMultiplier(s));
+      setText(t.info, crewShown ? `+${each}/s each` : `+${each} ore/s each`);
       setText(t.cost, formatNumber(costOf(s, i)));
       t.name.alpha = t.info.alpha = t.cost.alpha = ok ? 1 : 0.55;
     });
+    this.crew.draw(s, this.time, dt, this.mode === "playing" || this.mode === "ready", seamLine);
 
     const lr = this.launchRect;
     const ready = canLaunch(s);
@@ -919,10 +949,6 @@ export class PlayScene extends Scene {
     if (this.overlay.visible) this.overlayPrompt.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);
     if (this.rocket.visible) drawRocket(this.rocket, 640, 545 - ((this.time * 40) % 40), Math.abs(Math.sin(this.time * 20)));
   }
-}
-
-function inside(p: { x: number; y: number }, b: Rect): boolean {
-  return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 }
 
 function setText(t: Text, value: string): void {

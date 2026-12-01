@@ -142,6 +142,7 @@ describe("ore events", () => {
   it("is deterministic for a seed and uses all three kinds over a long session", () => {
     const run = (seed: number) => {
       const s = newColony();
+      s.counts = BUILDINGS.map(() => 1); // a rich seam needs a line to boost
       const rng = new Rng(seed);
       const kinds: string[] = [];
       for (let t = 0; t < 3 * 3600; t++) {
@@ -152,7 +153,7 @@ describe("ore events", () => {
     };
     expect(run(5)).toEqual(run(5));
     const kinds = run(5);
-    expect(new Set(kinds)).toEqual(new Set(["vein", "meteors", "surge"]));
+    expect(new Set(kinds)).toEqual(new Set(["vein", "meteors", "seam"]));
     // About one event a minute and a half, so a three-hour session has well over 60.
     expect(kinds.length).toBeGreaterThan(60);
     expect(kinds.length).toBeLessThan(200);
@@ -174,15 +175,15 @@ describe("ore events", () => {
     expect(collectVein(fresh)).toBeGreaterThan(0); // a new colony still gets something worth tapping
   });
 
-  it("a meteor shower multiplies taps and a surge multiplies production, only while they last", () => {
+  it("a meteor shower multiplies taps and a rich seam needs crew on its line, only while they last", () => {
     const s = withBuildings({ drone: 20 });
     const rate = ratePerSecond(s);
     const tapV = tapValue(s);
     s.event = { kind: "meteors", left: 5, angle: 0 };
     expect(tapValue(s)).toBeGreaterThan(tapV * 3);
     expect(ratePerSecond(s)).toBe(rate);
-    s.event = { kind: "surge", left: 5, angle: 0 };
-    expect(ratePerSecond(s)).toBeCloseTo(rate * TUNING.events.surgeMult, 6);
+    s.event = { kind: "seam", left: 5, angle: 0, line: 0 };
+    expect(ratePerSecond(s)).toBe(rate); // a rich seam pays only with crew on its line (crew.test.ts)
     s.event = null;
     expect(ratePerSecond(s)).toBe(rate);
   });
@@ -197,7 +198,7 @@ describe("ore events", () => {
 
   it("ends with the rock when the colony launches", () => {
     const s = newColony();
-    s.event = { kind: "surge", left: 9, angle: 0 };
+    s.event = { kind: "seam", left: 9, angle: 0, line: 0 };
     s.mined = 1e12;
     launch(s);
     expect(s.event).toBeNull();
@@ -264,7 +265,7 @@ describe("save version 3 fields", () => {
     s.veins = 4;
     s.achievements = ["first-drone", "vein"];
     const save = toSave(s, 1234);
-    expect(save.v).toBe(4); // v4 added the doctrine (doctrine.test.ts); the v3 fields round-trip unchanged
+    expect(save.v).toBe(5); // v5 added crew; v4 added the doctrine (doctrine.test.ts); the v3 fields round-trip unchanged
     expect(save.upgrades.bits).toBe(1);
     const back = fromSave(JSON.parse(JSON.stringify(save))).state;
     expect([back.metal, back.metalTotal, back.upgrades, back.veins, back.achievements]).toEqual([12.5, 80, s.upgrades, 4, ["first-drone", "vein"]]);

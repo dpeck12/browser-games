@@ -91,7 +91,7 @@ describe("what each option does", () => {
     chooseDoctrine(s, 0, opt(0, "prospect"));
     expect(veinValue(s)).toBeCloseTo(veinValue(base) * 3, 6);
     const gap = (c: ColonyState) => {
-      c.event = { kind: "surge", left: 0.01, angle: 0 };
+      c.event = { kind: "meteors", left: 0.01, angle: 0 };
       stepEvent(c, 1, new Rng(3));
       return c.nextEvent;
     };
@@ -197,7 +197,7 @@ describe("saves (version 4)", () => {
     chooseDoctrine(s, 0, opt(0, "prospect"));
     chooseDoctrine(s, 2, opt(2, "relay"));
     const save = toSave(s, 5);
-    expect(save.v).toBe(4);
+    expect(save.v).toBe(5); // v5 added crew (crew.test.ts)
     expect(fromSave(JSON.parse(JSON.stringify(save))).state.doctrine).toEqual([opt(0, "prospect"), -1, opt(2, "relay")]);
   });
 

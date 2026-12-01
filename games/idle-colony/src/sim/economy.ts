@@ -47,15 +47,45 @@ export const TUNING = {
     gap: [55, 110] as const,
     firstGap: 40,
     /** How long each lasts, in seconds. */
-    life: { vein: 10, meteors: 12, surge: 15 },
+    life: { vein: 10, meteors: 12, seam: 15 },
     /** Relative chance of each. */
-    weights: { vein: 5, meteors: 3, surge: 2 },
+    weights: { vein: 5, meteors: 3, seam: 2 },
     /** A vein pays this many seconds of production (at least `veinMinTaps` taps' worth). */
     veinSeconds: 30,
     veinMinTaps: 15,
-    /** Meteor shower: taps pay this many times as much. Surge: buildings produce this many times as much. */
+    /** Meteor shower: taps pay this many times as much. Rich seam: all ore and metal are this many times as much while crew is working the seam's line. */
     meteorTapMult: 4,
-    surgeMult: 2,
+    seamMult: 2,
+  },
+  /**
+   * Crew: people the colony can put on a machine line. The pool grows with machines owned and with launches.
+   * A line with crew makes (and smelts metal) more, with diminishing returns, so spreading and stacking both cost something.
+   * Crew that was just moved to a line does nothing for `retool` seconds.
+   */
+  crew: {
+    /** Crew a new colony has. */
+    start: 1,
+    /** One more crew for every this many machines owned on the current rock... */
+    perMachines: 15,
+    /** ...up to this many from machines. */
+    machineCap: 6,
+    /** The pool never exceeds this, launches included. */
+    hardCap: 8,
+    /** Seconds before newly assigned crew starts working. */
+    retool: 4,
+    /** Working crew `c` on a line counts as `c ** exponent` (diminishing returns); each line turns that into its own effects. */
+    exponent: 0.7,
+    /**
+     * What a line's crew does, per unit of `c ** exponent`, in `BUILDINGS` order. `ore`: that line makes this much more;
+     * `tap`: taps pay this much more; `metal`: all metal comes this much faster; `cost`: every machine costs this much less (never below `costFloor`).
+     */
+    lines: [
+      { ore: 0.1, tap: 0.8 },
+      { ore: 0.1, metal: 1.5 },
+      { ore: 0.1, cost: 0.12 },
+      { ore: 0.15 },
+    ] as { ore: number; tap?: number; metal?: number; cost?: number }[],
+    costFloor: 0.7,
   },
 } as const;
 
@@ -136,7 +166,7 @@ export const DOCTRINES: readonly DoctrineTier[] = [
     name: "Expansion",
     cost: 2_500,
     options: [
-      { id: "crews", name: "Cheap crews", desc: "Every building costs 45% less", effects: { costMult: { all: 0.55 } } },
+      { id: "crews", name: "Bulk orders", desc: "Every building costs 45% less", effects: { costMult: { all: 0.55 } } },
       { id: "industry", name: "Heavy industry", desc: "Habitats and Deep Drills make 25% more", effects: { buildingMult: { habitat: 1.25, drill: 1.25 } } },
       { id: "alloys", name: "Alloys", desc: "Metal x3, and upgrades work 50% better", effects: { metalMult: 3, upgradePower: 1.5 } },
     ],
@@ -174,7 +204,7 @@ export function doctrineEffects(s: { doctrine: number[] }): DoctrineEffects {
   return out;
 }
 
-export type EventKind = "vein" | "meteors" | "surge";
+export type EventKind = "vein" | "meteors" | "seam";
 
 /** A live ore event. A vein is a spot on the rock to tap; the others change the numbers while they last. */
 export interface ColonyEvent {
@@ -183,6 +213,8 @@ export interface ColonyEvent {
   left: number;
   /** Where a vein sits on the rock, as an angle in radians (unused by the other kinds). */
   angle: number;
+  /** The machine line a rich seam wants crew on, as an index into `BUILDINGS` (unused by the other kinds). */
+  line?: number;
 }
 
 export interface ColonyState {
@@ -213,6 +245,12 @@ export interface ColonyState {
   achievements: string[];
   /** Chosen option per doctrine tier, or -1. Cleared at every launch. */
   doctrine: number[];
+  /** Crew assigned to each machine line, in `BUILDINGS` order. Cleared at every launch. */
+  crew: number[];
+  /** How many of that line's crew were assigned recently and are not working yet. Not saved. */
+  fresh: number[];
+  /** Seconds until that line's fresh crew starts working (0 = none waiting). Not saved. */
+  retool: number[];
 }
 
 export function newColony(): ColonyState {
@@ -231,6 +269,9 @@ export function newColony(): ColonyState {
     nextEvent: TUNING.events.firstGap,
     achievements: [],
     doctrine: DOCTRINES.map(() => -1),
+    crew: BUILDINGS.map(() => 0),
+    fresh: BUILDINGS.map(() => 0),
+    retool: BUILDINGS.map(() => 0),
   };
 }
 
@@ -251,11 +292,102 @@ export function colonyLaunchMultiplier(s: ColonyState): number {
   return launchMultiplier(s.launches, doctrineEffects(s).launchBonusAdd);
 }
 
-/** Ore per second one building of this kind makes (before the launch bonus), counting upgrades and doctrine. */
+/** Machines owned on the current rock, all lines. */
+export function machinesOwned(s: ColonyState): number {
+  return s.counts.reduce((a, n) => a + n, 0);
+}
+
+/** How many crew the colony has: a start, one per 15 machines (up to 6), one per launch, never more than 8. */
+export function crewTotal(s: ColonyState): number {
+  const c = TUNING.crew;
+  const fromMachines = Math.min(c.machineCap, Math.floor(machinesOwned(s) / c.perMachines));
+  return Math.min(c.hardCap, c.start + fromMachines + s.launches);
+}
+
+export function crewAssigned(s: ColonyState): number {
+  return s.crew.reduce((a, n) => a + n, 0);
+}
+
+export function crewFree(s: ColonyState): number {
+  return Math.max(0, crewTotal(s) - crewAssigned(s));
+}
+
+/** Crew on a line that is working now (assigned crew still retooling does not count). */
+export function crewWorking(s: ColonyState, index: number): number {
+  return Math.max(0, (s.crew[index] ?? 0) - (s.fresh[index] ?? 0));
+}
+
+/** What a line's working crew multiply that line's ore by. */
+export function crewMultiplier(s: ColonyState, index: number): number {
+  const c = TUNING.crew;
+  return 1 + (c.lines[index]?.ore ?? 0) * crewWorking(s, index) ** c.exponent;
+}
+
+/** Sum over all lines of one crew effect (`tap`, `metal` or `cost`) times the working crew on that line. */
+function crewEffect(s: ColonyState, key: "tap" | "metal" | "cost"): number {
+  const c = TUNING.crew;
+  let sum = 0;
+  for (let i = 0; i < BUILDINGS.length; i++) sum += (c.lines[i]?.[key] ?? 0) * crewWorking(s, i) ** c.exponent;
+  return sum;
+}
+
+/** Drone crew: how much more a tap pays (1 = no change). */
+export function crewTapMultiplier(s: ColonyState): number {
+  return 1 + crewEffect(s, "tap");
+}
+
+/** Smelter crew: how much more metal comes in (1 = no change). */
+export function crewMetalMultiplier(s: ColonyState): number {
+  return 1 + crewEffect(s, "metal");
+}
+
+/** Habitat crew: what every machine's price is multiplied by (1 = no change, never below the floor). */
+export function crewCostMultiplier(s: ColonyState): number {
+  return Math.max(TUNING.crew.costFloor, 1 - crewEffect(s, "cost"));
+}
+
+/** A live rich seam pays only while crew is working its line: then all ore and metal are multiplied by this (1 = no change). */
+export function seamBoost(s: ColonyState): number {
+  const ev = s.event;
+  return ev?.kind === "seam" && ev.line !== undefined && crewWorking(s, ev.line) > 0 ? TUNING.events.seamMult : 1;
+}
+
+/**
+ * Moves one crew member onto (`+1`) or off (`-1`) a line. Putting crew on needs a free one and starts the retool wait;
+ * taking crew off frees them at once. Returns true if anything changed.
+ */
+export function assignCrew(s: ColonyState, index: number, delta: 1 | -1): boolean {
+  if (index < 0 || index >= BUILDINGS.length) return false;
+  if (delta === 1) {
+    if (crewFree(s) <= 0) return false;
+    s.crew[index] = (s.crew[index] ?? 0) + 1;
+    s.fresh[index] = (s.fresh[index] ?? 0) + 1;
+    s.retool[index] = TUNING.crew.retool;
+    return true;
+  }
+  if ((s.crew[index] ?? 0) <= 0) return false;
+  s.crew[index]!--;
+  s.fresh[index] = Math.min(s.fresh[index] ?? 0, s.crew[index]!);
+  if (s.fresh[index] === 0) s.retool[index] = 0;
+  return true;
+}
+
+/** After a load or a change of machines: never more crew assigned than the pool holds (takes from the last lines first). */
+export function trimCrew(s: ColonyState): void {
+  let over = crewAssigned(s) - crewTotal(s);
+  for (let i = BUILDINGS.length - 1; i >= 0 && over > 0; i--) {
+    const take = Math.min(over, s.crew[i] ?? 0);
+    s.crew[i] = (s.crew[i] ?? 0) - take;
+    s.fresh[i] = Math.min(s.fresh[i] ?? 0, s.crew[i]!);
+    over -= take;
+  }
+}
+
+/** Ore per second one building of this kind makes (before the launch bonus), counting upgrades, doctrine and the line's crew (not a seam). */
 export function buildingOutput(s: ColonyState, index: number): number {
   const b = BUILDINGS[index]!;
   const d = doctrineEffects(s);
-  return b.rate * upgradeMultiplier(s, b.id) * (d.buildingMult[b.id] ?? 1) * d.rateMult;
+  return b.rate * upgradeMultiplier(s, b.id) * (d.buildingMult[b.id] ?? 1) * d.rateMult * crewMultiplier(s, index);
 }
 
 /** Product of the multipliers of the bought upgrades that apply to `building` (or to taps if undefined). */
@@ -268,23 +400,22 @@ export function upgradeMultiplier(s: ColonyState, building?: string): number {
   return m;
 }
 
-/** Ore per second from buildings (a surge event doubles it while it lasts). */
+/** Ore per second from buildings (a rich seam doubles it while crew is working its line). */
 export function ratePerSecond(s: ColonyState): number {
   let r = 0;
   for (let i = 0; i < BUILDINGS.length; i++) r += (s.counts[i] ?? 0) * buildingOutput(s, i);
-  const surge = s.event?.kind === "surge" ? TUNING.events.surgeMult : 1;
-  return r * colonyLaunchMultiplier(s) * surge;
+  return r * colonyLaunchMultiplier(s) * seamBoost(s);
 }
 
-/** Metal per second: smelters, habitats and drills each make a little. */
+/** Metal per second: smelters, habitats and drills each make a little; Smelter crew and a staffed rich seam count. */
 export function metalPerSecond(s: ColonyState): number {
   let r = 0;
   for (let i = 0; i < BUILDINGS.length; i++) r += (s.counts[i] ?? 0) * (TUNING.metalPerSecond[BUILDINGS[i]!.id] ?? 0);
-  return r * doctrineEffects(s).metalMult;
+  return r * doctrineEffects(s).metalMult * crewMetalMultiplier(s) * seamBoost(s);
 }
 
 export function tapValue(s: ColonyState): number {
-  const base = (TUNING.tapBase * colonyLaunchMultiplier(s) + ratePerSecond(s) * TUNING.tapRateSeconds) * upgradeMultiplier(s) * doctrineEffects(s).tapMult;
+  const base = (TUNING.tapBase * colonyLaunchMultiplier(s) + ratePerSecond(s) * TUNING.tapRateSeconds) * upgradeMultiplier(s) * doctrineEffects(s).tapMult * crewTapMultiplier(s);
   return base * (s.event?.kind === "meteors" ? TUNING.events.meteorTapMult : 1);
 }
 
@@ -326,7 +457,7 @@ export function buildingCost(index: number, owned: number, costMult = 1): number
 export function costOf(s: ColonyState, index: number): number {
   const d = doctrineEffects(s);
   const id = BUILDINGS[index]!.id;
-  return buildingCost(index, s.counts[index] ?? 0, (d.costMult[id] ?? 1) * (d.costMult.all ?? 1));
+  return buildingCost(index, s.counts[index] ?? 0, (d.costMult[id] ?? 1) * (d.costMult.all ?? 1) * crewCostMultiplier(s));
 }
 
 export function canAfford(s: ColonyState, index: number): boolean {
@@ -357,13 +488,32 @@ export function tap(s: ColonyState): number {
   return mine(s, tapValue(s));
 }
 
-/** Runs buildings for `seconds`. Returns the ore gained. Same code for live and offline time. */
+/**
+ * Runs buildings for `seconds`. Returns the ore gained. Same code for live and offline time.
+ * Runs in pieces so crew that finishes retooling starts working at the right moment.
+ */
 export function advance(s: ColonyState, seconds: number): number {
   if (!(seconds > 0)) return 0;
-  const made = metalPerSecond(s) * seconds;
-  s.metal += made;
-  s.metalTotal += made;
-  return mine(s, ratePerSecond(s) * seconds);
+  let left = seconds;
+  let gained = 0;
+  while (left > 0) {
+    let dt = left;
+    for (const r of s.retool) if (r > 0 && r < dt) dt = r;
+    const made = metalPerSecond(s) * dt;
+    s.metal += made;
+    s.metalTotal += made;
+    gained += mine(s, ratePerSecond(s) * dt);
+    left -= dt;
+    for (let i = 0; i < s.retool.length; i++) {
+      const r = s.retool[i] ?? 0;
+      if (r <= 0) continue;
+      if (r - dt <= 1e-9) {
+        s.retool[i] = 0;
+        s.fresh[i] = 0;
+      } else s.retool[i] = r - dt;
+    }
+  }
+  return gained;
 }
 
 /** Minimal random source for events: anything with `next()` in [0, 1). The scene passes a seeded Rng. */
@@ -389,10 +539,14 @@ export function stepEvent(s: ColonyState, dt: number, rng: RandomSource): Colony
   }
   s.nextEvent -= dt;
   if (s.nextEvent > 0) return null;
-  const total = ev.weights.vein + ev.weights.meteors + ev.weights.surge;
+  const total = ev.weights.vein + ev.weights.meteors + ev.weights.seam;
   let roll = rng.next() * total;
-  const kind: EventKind = (roll -= ev.weights.vein) < 0 ? "vein" : (roll -= ev.weights.meteors) < 0 ? "meteors" : "surge";
-  s.event = { kind, left: ev.life[kind], angle: -Math.PI * 0.15 - rng.next() * Math.PI * 0.7 };
+  let kind: EventKind = (roll -= ev.weights.vein) < 0 ? "vein" : (roll -= ev.weights.meteors) < 0 ? "meteors" : "seam";
+  // A rich seam needs a line to boost: one the colony owns, picked evenly. With no machines yet it is a vein instead.
+  const owned = BUILDINGS.map((_, i) => i).filter((i) => (s.counts[i] ?? 0) > 0);
+  if (kind === "seam" && owned.length === 0) kind = "vein";
+  const line = kind === "seam" ? owned[Math.floor(rng.next() * owned.length)]! : undefined;
+  s.event = { kind, left: ev.life[kind], angle: -Math.PI * 0.15 - rng.next() * Math.PI * 0.7, ...(line !== undefined ? { line } : {}) };
   return s.event;
 }
 
@@ -426,6 +580,10 @@ export function launch(s: ColonyState): boolean {
   // Metal and upgrades are permanent, like the launch bonus. Doctrines are not: each rock gets a fresh choice. A running event ends with the rock.
   s.event = null;
   s.doctrine = DOCTRINES.map(() => -1);
+  // Crew goes back to the pool (it is one bigger: a launch is a crew each); lines start unstaffed on the new rock.
+  s.crew = BUILDINGS.map(() => 0);
+  s.fresh = BUILDINGS.map(() => 0);
+  s.retool = BUILDINGS.map(() => 0);
   return true;
 }
 

@@ -1,6 +1,6 @@
 import type { SafeStorage } from "@bg/core";
 import { ACHIEVEMENTS } from "./achievements";
-import { BUILDINGS, DOCTRINES, UPGRADES, newColony, type ColonyState } from "./sim/economy";
+import { BUILDINGS, DOCTRINES, UPGRADES, newColony, trimCrew, type ColonyState } from "./sim/economy";
 
 /**
  * Saves. One key, one JSON object with a version number. Every older version
@@ -10,15 +10,16 @@ import { BUILDINGS, DOCTRINES, UPGRADES, newColony, type ColonyState } from "./s
  *   v2  adds the rock (mined), launches and lifetime stats
  *   v3  adds metal, upgrades, veins tapped and achievements
  *   v4  adds the doctrine chosen in each tier for the current rock
+ *   v5  adds the crew assigned to each machine line (keyed by building id)
  *
  * Building counts are keyed by id, so reordering or adding buildings never
  * shifts a saved count onto the wrong building.
  */
 export const SAVE_KEY = "colony";
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
-export interface SaveV4 {
-  v: 4;
+export interface SaveV5 {
+  v: 5;
   ore: number;
   mined: number;
   counts: Record<string, number>;
@@ -36,6 +37,8 @@ export interface SaveV4 {
   achievements: string[];
   /** Option chosen in each doctrine tier for the current rock, or -1. */
   doctrine: number[];
+  /** Crew assigned per machine line, by building id. Keyed by id so adding or reordering lines is safe. */
+  crew: Record<string, number>;
 }
 
 export interface Loaded {
@@ -44,7 +47,7 @@ export interface Loaded {
   lastSeen: number | null;
 }
 
-export function toSave(s: ColonyState, nowMs: number): SaveV4 {
+export function toSave(s: ColonyState, nowMs: number): SaveV5 {
   const counts: Record<string, number> = {};
   BUILDINGS.forEach((b, i) => (counts[b.id] = s.counts[i] ?? 0));
   return {
@@ -62,6 +65,7 @@ export function toSave(s: ColonyState, nowMs: number): SaveV4 {
     veins: s.veins,
     achievements: [...s.achievements],
     doctrine: [...s.doctrine],
+    crew: Object.fromEntries(BUILDINGS.map((b, i) => [b.id, s.crew[i] ?? 0])),
   };
 }
 
@@ -89,6 +93,10 @@ export function fromSave(raw: unknown): Loaded {
   // v4: the doctrine for this rock. Older saves had none; an out-of-range choice is dropped.
   const d = Array.isArray(r.doctrine) ? r.doctrine : [];
   state.doctrine = DOCTRINES.map((tier, t) => (Number.isInteger(d[t]) && (d[t] as number) >= 0 && (d[t] as number) < tier.options.length ? (d[t] as number) : -1));
+  // v5: crew per line. Older saves had none (all unassigned). Loaded crew is working at once, and never exceeds the pool.
+  const crew = (r.crew && typeof r.crew === "object" ? r.crew : {}) as Record<string, unknown>;
+  state.crew = BUILDINGS.map((b) => Math.floor(num(crew[b.id])));
+  trimCrew(state);
   const lastSeen = typeof r.lastSeen === "number" && Number.isFinite(r.lastSeen) ? r.lastSeen : null;
   return { state, lastSeen };
 }
