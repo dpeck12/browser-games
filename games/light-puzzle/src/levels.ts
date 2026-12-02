@@ -3,7 +3,7 @@ import type { Level } from "./sim/types";
 
 // Hand-made levels, easiest first. Map format: see sim/parse.ts.
 // `par` is the solver's minimum move count; levels.test.ts fails if it drifts.
-const TEXT: LevelText[] = [
+export const TEXT: LevelText[] = [
   {
     id: "first-light",
     name: "First Light",
