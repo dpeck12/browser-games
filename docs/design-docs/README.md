@@ -15,7 +15,7 @@ All 20 docs below are **as-built**: written on 2026-11-27 from the code (commit 
 | Beam Blend | light-puzzle | [light-puzzle.md](light-puzzle.md) | 44/54 (81%) |
 | Merge Dock | merge-dock | [merge-dock.md](merge-dock.md) | 46/54 (85%) |
 | Ring Keep | ring-defense | [ring-defense.md](ring-defense.md) | 46/54 (85%) |
-| Pebble Colony | idle-colony | [idle-colony.md](idle-colony.md) | 47/54 (87%) |
+| Pebble Colony | idle-colony | [idle-colony.md](idle-colony.md) | 46/54 (85%) |
 | Blast Chain | blast-chain | [blast-chain.md](blast-chain.md) | 47/54 (87%) |
 | Block Spin | block-spin | [block-spin.md](block-spin.md) | 44/54 (81%) |
 | Hold Still | hold-still | [hold-still.md](hold-still.md) | 43/54 (80%) |

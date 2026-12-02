@@ -3,6 +3,7 @@ import { fromSave, toSave } from "./progress";
 import {
   BUILDINGS,
   DOCTRINES,
+  TUNING,
   UPGRADES,
   advance,
   canChooseDoctrine,
@@ -17,10 +18,11 @@ import {
   rockCapacity,
   stepEvent,
   tapValue,
-  veinValue,
+  glintValue,
   type ColonyState,
 } from "./sim/economy";
 import { simulate, type SimOptions } from "./sim/player";
+import { stock, colonyWith } from "./sim/testkit";
 import { Rng } from "@bg/core";
 
 const idx = (id: string) => BUILDINGS.findIndex((b) => b.id === id);
@@ -30,11 +32,7 @@ const rich = (): ColonyState => {
   s.metal = 1e9;
   return s;
 };
-const stocked = (): ColonyState => {
-  const s = newColony();
-  s.counts = BUILDINGS.map(() => 10);
-  return s;
-};
+const stocked = (): ColonyState => stock(newColony(), [5, 5, 5, 5]);
 
 describe("doctrine structure", () => {
   it("has three tiers of three options each, with rising metal costs", () => {
@@ -70,11 +68,11 @@ describe("doctrine structure", () => {
 });
 
 describe("what each option does", () => {
-  it("Hand mining doubles taps and nothing else", () => {
+  it("Hand mining makes taps pay four times as much and changes nothing else", () => {
     const base = stocked();
     const s = stocked();
     chooseDoctrine(Object.assign(s, { metal: 1e9 }), 0, opt(0, "hands"));
-    expect(tapValue(s)).toBeCloseTo(tapValue(base) * 2, 6);
+    expect(tapValue(s)).toBeCloseTo(tapValue(base) * 4, 6);
     expect(ratePerSecond(s)).toBe(ratePerSecond(base));
   });
 
@@ -85,11 +83,11 @@ describe("what each option does", () => {
     expect(ratePerSecond(s)).toBeCloseTo(ratePerSecond(base) * 1.2, 6);
   });
 
-  it("Prospecting brings events twice as often and veins pay triple", () => {
+  it("Prospecting brings events twice as often and glints pay triple", () => {
     const base = stocked();
     const s = Object.assign(stocked(), { metal: 1e9 });
     chooseDoctrine(s, 0, opt(0, "prospect"));
-    expect(veinValue(s)).toBeCloseTo(veinValue(base) * 3, 6);
+    expect(glintValue(s)).toBeCloseTo(glintValue(base) * 3, 6);
     const gap = (c: ColonyState) => {
       c.event = { kind: "meteors", left: 0.01, angle: 0 };
       stepEvent(c, 1, new Rng(3));
@@ -98,29 +96,25 @@ describe("what each option does", () => {
     expect(gap(s)).toBeCloseTo(gap(base) * 0.5, 6);
   });
 
-  it("Cheap crews takes 45% off every building", () => {
+  it("Bulk orders takes 25% off every building", () => {
     const base = newColony();
     const s = Object.assign(newColony(), { metal: 1e9 });
     chooseDoctrine(s, 1, opt(1, "crews"));
-    BUILDINGS.forEach((_, i) => expect(costOf(s, i)).toBeCloseTo(costOf(base, i) * 0.55, -1));
+    BUILDINGS.forEach((_, i) => expect(costOf(s, i)).toBeCloseTo(costOf(base, i) * 0.75, -1));
   });
 
-  it("Heavy industry boosts only habitats and drills", () => {
-    const only = (id: string): ColonyState => {
-      const c = newColony();
-      c.counts[idx(id)] = 10;
-      return c;
-    };
+  it("Heavy industry boosts only habitats and drills, by half", () => {
+    const only = (id: string): ColonyState => colonyWith({ [id]: 10 });
     for (const id of ["drone", "smelter", "habitat", "drill"]) {
       const base = only(id);
       const s = Object.assign(only(id), { metal: 1e9 });
       chooseDoctrine(s, 1, opt(1, "industry"));
-      const want = id === "habitat" || id === "drill" ? 1.25 : 1;
+      const want = id === "habitat" || id === "drill" ? 1.5 : 1;
       expect(ratePerSecond(s) / ratePerSecond(base), id).toBeCloseTo(want, 6);
     }
   });
 
-  it("Alloys triples metal and makes the flat upgrades work 50% better", () => {
+  it("Alloys triples metal and makes the flat upgrades work twice as well", () => {
     const base = stocked();
     const s = Object.assign(stocked(), { metal: 1e9 });
     chooseDoctrine(s, 1, opt(1, "alloys"));
@@ -130,8 +124,8 @@ describe("what each option does", () => {
     s.upgrades[pick] = 1;
     const plain = tapValue(Object.assign(stocked(), { upgrades: base.upgrades }));
     const withAlloys = tapValue(s);
-    // The pick adds +50%; with Alloys it adds +75%.
-    expect(withAlloys / (plain / 1.5)).toBeCloseTo(1.75 * 1, 1);
+    // The pick adds +50%; with Alloys it adds +100%.
+    expect(withAlloys / (plain / 1.5)).toBeCloseTo(2, 1);
   });
 
   it("Overclock is a trade: buildings make 40% more but everything costs 25% more", () => {
@@ -160,7 +154,7 @@ describe("what each option does", () => {
   });
 
   it("no choices means no effect at all", () => {
-    expect(doctrineEffects(newColony())).toMatchObject({ tapMult: 1, rateMult: 1, metalMult: 1, rockMult: 1, launchBonusAdd: 0, eventGapMult: 1, veinMult: 1, upgradePower: 1 });
+    expect(doctrineEffects(newColony())).toMatchObject({ tapMult: 1, rateMult: 1, metalMult: 1, rockMult: 1, launchBonusAdd: 0, eventGapMult: 1, glintMult: 1, upgradePower: 1 });
   });
 });
 
@@ -176,16 +170,16 @@ describe("a fresh choice every rock", () => {
     expect(launch(s)).toBe(true);
     expect(s.doctrine).toEqual([-1, -1, -1]);
     expect([s.metal, s.upgrades[0], s.achievements]).toEqual([metal, 1, ["tapper"]]);
-    expect(rockCapacity(s)).toBeCloseTo(6e0 * 460_000_000, -3); // survey no longer applies to the new rock
+    expect(rockCapacity(s)).toBeCloseTo(TUNING.rockGrowth * TUNING.rockSize, -3); // survey no longer applies to the new rock
     expect(chooseDoctrine(s, 0, opt(0, "auto"))).toBe(true); // and a different pick is possible now
   });
 
   it("keeps metal making: the second resource does not stop at a launch", () => {
     const s = newColony();
-    s.counts[idx("smelter")] = 5;
+    stock(s, [0, 5, 0, 0]);
     s.mined = rockCapacity(s);
     launch(s);
-    s.counts[idx("smelter")] = 5;
+    stock(s, [0, 5, 0, 0]);
     advance(s, 100);
     expect(s.metal).toBeGreaterThan(0);
   });
@@ -197,7 +191,7 @@ describe("saves (version 4)", () => {
     chooseDoctrine(s, 0, opt(0, "prospect"));
     chooseDoctrine(s, 2, opt(2, "relay"));
     const save = toSave(s, 5);
-    expect(save.v).toBe(5); // v5 added crew (crew.test.ts)
+    expect(save.v).toBe(6); // v5 added crew, v6 the factory grid (grid tests, progress.test.ts)
     expect(fromSave(JSON.parse(JSON.stringify(save))).state.doctrine).toEqual([opt(0, "prospect"), -1, opt(2, "relay")]);
   });
 
@@ -233,7 +227,7 @@ describe("strategies: the best choice depends on how you play (simulated players
     expect(t.hands![at([3, 0])]).toBeLessThan(t.prospect![at([3, 0])]!);
     // Hardly taps, ignores events.
     expect(t.auto![at([0.3, 0])]).toBeLessThan(t.hands![at([0.3, 0])]!);
-    // Hardly taps but taps every vein.
+    // Hardly taps but taps every glint.
     expect(t.prospect![at([0.3, 1])]).toBeLessThan(t.hands![at([0.3, 1])]!);
     expect(t.prospect![at([0.3, 1])]).toBeLessThan(t.auto![at([0.3, 1])]!);
   });
@@ -244,11 +238,11 @@ describe("strategies: the best choice depends on how you play (simulated players
     expect(winners).toEqual(new Set(["hands", "auto", "prospect"]));
   });
 
-  it("Expansion: no option is a trap or runs away with it (all within 18% of each other for every player)", () => {
+  it("Expansion: no option is a trap or runs away with it (all within 25% of each other for every player)", () => {
     const t = tierTimes(1);
     contexts.forEach((_, c) => {
       const times = Object.values(t).map((v) => v[c]!);
-      expect(Math.max(...times) / Math.min(...times)).toBeLessThan(1.18);
+      expect(Math.max(...times) / Math.min(...times)).toBeLessThan(1.25);
     });
     // And each is a real improvement on taking nothing for the player it suits best.
     const none = contexts.map(([tps, att]) => minutes(tps, att, [-1, -1, -1]));
@@ -297,19 +291,24 @@ describe("later rocks", () => {
     return out;
   };
 
-  it("with no doctrine a casual player takes about 20 to 25 minutes, then under an hour, then under 2.5 hours", () => {
-    const [r1, r2, r3] = rocks([-1, -1, -1]) as [number, number, number];
+  // Rocks 2 and 3 are quicker than rock 1: the metal upgrades and the launch bonus carry over and the board gets bigger (24 and 30 tiles),
+  // while a rock is 100 times the size of the one before. From rock 4 on the board is as big as it gets and the rocks outgrow it.
+  it("with no doctrine a casual player takes about 20 minutes, then under half an hour twice, then a long haul", () => {
+    const [r1, r2, r3, r4] = rocks([-1, -1, -1], 4) as [number, number, number, number];
     expect(r1).toBeGreaterThan(18);
     expect(r1).toBeLessThan(28);
-    expect(r2).toBeGreaterThan(25);
-    expect(r2).toBeLessThan(60);
-    expect(r3).toBeLessThan(150);
+    expect(r2).toBeGreaterThan(10);
+    expect(r2).toBeLessThan(30);
+    expect(r3).toBeGreaterThan(15);
+    expect(r3).toBeLessThan(45);
+    expect(r4).toBeGreaterThan(60);
+    expect(r4).toBeLessThan(240);
   });
 
-  it("each rock takes longer than the one before even with the best doctrine (rocks grow faster than the bonus)", () => {
-    const [r1, r2, r3] = rocks([0, 1, opt(2, "relay")]) as [number, number, number];
-    expect(r2).toBeGreaterThan(r1);
-    expect(r3).toBeGreaterThan(r2);
+  it("with the best doctrine every rock is still more than 3 minutes and rock 4 takes longer than rock 3", () => {
+    const [r1, r2, r3, r4] = rocks([0, 1, opt(2, "relay")], 4) as [number, number, number, number];
+    expect(Math.min(r1, r2, r3)).toBeGreaterThan(3);
+    expect(r4).toBeGreaterThan(r3 * 2);
     expect(r1).toBeGreaterThan(10);
   });
 

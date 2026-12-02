@@ -4,39 +4,45 @@ import { Container, Graphics, Text } from "pixi.js";
 import { ACHIEVEMENTS, awardNew } from "./achievements";
 import { formatDuration, formatNumber } from "./format";
 import { currentGoal, formatPercent, GOALS, isPurchaseMilestone, totalBuildings, visibleGoals } from "./goals";
-import { CrewPanel, inside } from "./crew-ui";
+import { bestTile, BOARD_AREA, explainTile, fullRule, geometryOf, inside, previewsFor, shortRule, tileAt, tileRect, type Rect, type TilePreview } from "./board";
 import { loadColony, saveColony } from "./progress";
 import { endGoal } from "./goal";
-import { ColonyView, drawRocket, hexNum, ROCK } from "./render";
+import { ColonyView, drawRocket, hexNum, KIND_COLORS, NO_MARKS, type BoardMarks } from "./render";
 import {
   advance,
-  assignCrew,
   BUILDINGS,
-  buildingOutput,
-  colonyLaunchMultiplier,
-  crewWorking,
-  DOCTRINES,
-  UPGRADES,
-  buy,
+  buyMark,
   buyUpgrade,
   canAfford,
   canAffordUpgrade,
   canChooseDoctrine,
-  chooseDoctrine,
   canLaunch,
-  collectVein,
+  canUndo,
+  chooseDoctrine,
+  collectGlint,
+  colonyLaunchMultiplier,
   costOf,
+  DOCTRINES,
   launch,
   launchMultiplier,
+  markCost,
+  machinesOwned,
   metalPerSecond,
   mine,
+  moveCostAt,
+  moveMachine,
   offlineSeconds,
+  place,
+  placeCost,
   ratePerSecond,
+  refundAt,
   rockCapacity,
   rockLeft,
+  sellAt,
   stepEvent,
   tap,
-  TUNING,
+  undo,
+  UPGRADES,
   upgradeBought,
   type ColonyEvent,
   type ColonyState,
@@ -72,20 +78,21 @@ const PANEL_R = theme.shape.panel;
 /** Particle colours (the particle system takes numbers). */
 const ORE_COLORS = [M.gold!, M.sand!, M.fire!, C.text].map(hexNum);
 const CONFETTI_COLORS = [M.gold!, C.text, M.glow!, M.crystal!, M.fire!].map(hexNum);
-/** One puff colour per shop row: drone, smelter, habitat, deep drill. */
-const BUILD_COLORS = [M.sand!, M.fire!, M.glow!, M.crystal!].map(hexNum);
 const WHITE = hexNum(C.text);
 /** Row fills: affordable, not affordable, bought. */
 const FILL_OK = C.secondary;
 const FILL_NO = C.surface;
 const FILL_DONE = darken(C.positive, 0.65);
 
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+/** Shop column: one row per machine kind, with a Mark button inside the row. */
+const SHOP = { x: 700, y: 108, w: 556, h: 88, step: 96, markW: 128 };
+const shopRect = (i: number): Rect => ({ x: SHOP.x, y: SHOP.y + i * SHOP.step, w: SHOP.w, h: SHOP.h });
+/** The part of a row that picks the kind (left of the Mark button). */
+const pickRect = (i: number): Rect => ({ ...shopRect(i), w: SHOP.w - SHOP.markW - 8 });
+const markRect = (i: number): Rect => ({ x: SHOP.x + SHOP.w - SHOP.markW, y: SHOP.y + i * SHOP.step + 8, w: SHOP.markW, h: SHOP.h - 16 });
+/** The two action buttons under the shop: Mine and Undo, or (a machine selected) Sell and Move. */
+const ACTION_A: Rect = { x: 700, y: 500, w: 270, h: 88 };
+const ACTION_B: Rect = { x: 986, y: 500, w: 270, h: 88 };
 
 export class PlayScene extends Scene {
   private state: ColonyState;
@@ -104,7 +111,7 @@ export class PlayScene extends Scene {
   private readonly rng = new Rng(hashSeed(`colony-events-${Date.now()}`));
   private readonly metalText = new Text({ text: "", style: bodyStyle(theme, 31, { fill: M.metal! }) });
   private readonly eventText = new Text({ text: "", style: displayStyle(theme, 31, { stroke: { color: C.ink, width: 6 } }) });
-  private readonly upgradesRect: Rect = { x: 24, y: 612, w: 220, h: 88 };
+  private readonly upgradesRect: Rect = { x: 700, y: 612, w: 220, h: 88 };
   private readonly upgradesBtn = new Button(theme, "Upgrades", "secondary", 220);
   private readonly upgradesBtnHot = new Button(theme, "Upgrades!", "primary", 220);
   // Upgrades and awards screen.
@@ -149,10 +156,14 @@ export class PlayScene extends Scene {
 
   private readonly shop = new Graphics();
   private readonly shopTexts: { name: Text; info: Text; cost: Text }[] = [];
-  /** Crew buttons on the shop rows, the free-crew line and the first-use ghost hand. */
-  private readonly crew: CrewPanel;
-  /** The playtest log is told once per page when the crew buttons first show. */
-  private crewShownLogged = false;
+  /** The machine kind picked in the shop (-1 = none): tapping a tile places one. */
+  private armed = -1;
+  /** The tile whose machine is selected (for Sell and Move), and the tile a machine is being moved from. */
+  private selected = -1;
+  private moving = -1;
+  private marks: BoardMarks = NO_MARKS;
+  private readonly actionTexts = [0, 1].map(() => new Text({ text: "", style: displayStyle(theme, 34) }));
+  private readonly markTexts = BUILDINGS.map(() => new Text({ text: "", style: displayStyle(theme, 31) }));
   private readonly goalGfx = new Graphics();
   private readonly goalTexts = [0, 1, 2].map((i) => new Text({ text: "", style: bodyStyle(theme, theme.scale.caption) }));
   private readonly goalToast = new Text({ text: "", style: displayStyle(theme, 40, { fill: C.accent, stroke: { color: C.ink, width: 6 } }) });
@@ -161,7 +172,7 @@ export class PlayScene extends Scene {
   private goalSeen = 0;
   private readonly fx = new Particles(300);
   private readonly shake = new Shake(14, 0.008, 1.8, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 1);
-  private readonly launchRect: Rect = { x: 790, y: 560, w: 460, h: 110 };
+  private readonly launchRect: Rect = { x: 936, y: 604, w: 320, h: 104 };
   private readonly launchText = new Text({ text: "", style: displayStyle(theme, 34) });
   private readonly launchSub = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });
 
@@ -217,7 +228,6 @@ export class PlayScene extends Scene {
     this.music = MusicBed.forAudio(audio, "pebbleColony");
     this.end = new EndPanel(theme);
     this.teach = new TeachOverlay(game.storage, "first-mine", { color: C.text, textColor: C.text, panelColor: C.surface, fontFamily: displayFamily(theme) });
-    this.crew = new CrewPanel(game.storage);
     this.buttonA.place(this.rectA.x + this.rectA.w / 2, this.rectA.y + this.rectA.h / 2);
     this.buttonB.place(this.rectB.x + this.rectB.w / 2, this.rectB.y + this.rectB.h / 2);
     this.goalSeen = currentGoal(this.state);
@@ -251,7 +261,10 @@ export class PlayScene extends Scene {
     const out: TapTarget[] = [];
     if (this.mode === "playing") {
       out.push({ ...this.pauseRect, label: "pause" });
-      out.push(...this.crew.tapTargets(this.state));
+      out.push({ ...ACTION_A, label: this.selected >= 0 ? "sell" : "mine" }, { ...ACTION_B, label: this.selected >= 0 ? "move" : "undo" });
+      BUILDINGS.forEach((b, i) => out.push({ ...pickRect(i), label: `pick ${b.id}` }, { ...markRect(i), label: `mark ${b.id}` }));
+      const geo = geometryOf(this.state);
+      this.state.grid.forEach((_, i) => out.push({ ...tileRect(geo, i), label: `tile ${i}` }));
       out.push({ ...this.launchRect, label: "launch" });
       out.push({ ...this.upgradesRect, label: "upgrades" });
     }
@@ -318,7 +331,7 @@ export class PlayScene extends Scene {
           this.pause();
           break;
         }
-        if (space) this.mineTap(ROCK.x, ROCK.y - ROCK.r * 0.6);
+        if (space) this.mineTap(ACTION_A.x + ACTION_A.w / 2, ACTION_A.y);
         if (click) this.handlePlayClick(click);
         break;
 
@@ -351,8 +364,9 @@ export class PlayScene extends Scene {
     this.saveTimer += dt;
     if (this.saveTimer >= SAVE_EVERY_S && this.mode !== "title") this.save();
 
-    this.view.draw(this.state, this.time, dt, this.mode === "playing" || this.mode === "ready");
-    this.view.drawEvent(this.mode === "playing" || this.mode === "upgrades" ? this.state.event : null, this.time);
+    this.updateMarks();
+    this.view.draw(this.state, this.time, dt, this.marks);
+    this.view.drawEvent(this.state, this.mode === "playing" || this.mode === "upgrades" ? this.state.event : null, this.time);
     this.checkAchievements();
     this.fx.update(dt);
     this.shake.update(dt);
@@ -364,7 +378,7 @@ export class PlayScene extends Scene {
       this.goalToast.alpha = Math.min(1, this.toastLife * 2);
       this.goalToast.y = 150 - (1.6 - Math.max(0, this.toastLife)) * 12;
     }
-    this.updateHud(dt);
+    this.updateHud();
   }
 
   // --- flow -------------------------------------------------------------
@@ -430,7 +444,8 @@ export class PlayScene extends Scene {
     this.save();
     this.mode = "launch";
     this.sfx("launch", "win", 0.7);
-    this.fx.burst(ROCK.x, ROCK.y, { count: 90, colors: CONFETTI_COLORS, speed: [200, 700], life: [0.7, 1.4], size: [4, 9], gravity: 350 });
+    this.clearPicks();
+    this.fx.burst(BOARD_AREA.x + BOARD_AREA.w / 2, BOARD_AREA.y + BOARD_AREA.h / 2, { count: 90, colors: CONFETTI_COLORS, speed: [200, 700], life: [0.7, 1.4], size: [4, 9], gravity: 350 });
     this.shake.add(1);
     this.showOverlay(
       "Colony launched!",
@@ -452,52 +467,170 @@ export class PlayScene extends Scene {
     this.showReady("A new rock! Tap to mine");
   }
 
+  private clearPicks(): void {
+    this.armed = -1;
+    this.selected = -1;
+    this.moving = -1;
+  }
+
   private handlePlayClick(p: { x: number; y: number }): void {
+    const s = this.state;
     if (inside(p, this.upgradesRect)) {
       this.openUpgrades();
       return;
     }
-    // A vein sits on the rock, so it is checked before a plain rock tap.
-    const ev = this.state.event;
-    if (ev?.kind === "vein") {
-      const vx = ROCK.x + Math.cos(ev.angle) * ROCK.r * 0.78;
-      const vy = ROCK.y + Math.sin(ev.angle) * ROCK.r * 0.78;
-      if ((p.x - vx) ** 2 + (p.y - vy) ** 2 <= 56 * 56) {
-        const got = collectVein(this.state);
+    // A glint sits beside the board, so it is checked before anything under it.
+    const ev = s.event;
+    if (ev?.kind === "glint") {
+      const g = this.view.glintPosition(s, ev.angle);
+      if ((p.x - g.x) ** 2 + (p.y - g.y) ** 2 <= 56 * 56) {
+        const got = collectGlint(s);
         this.sfx("buy", "coin", 0.7);
-        this.view.tapAt(vx, vy, `+${formatNumber(got)}`);
-        this.celebrate(`Ore vein! +${formatNumber(got)}`, 0.4, 24);
+        this.view.popAt(g.x, g.y, `+${formatNumber(got)}`);
+        this.celebrate(`Ore glint! +${formatNumber(got)}`, 0.4, 24);
         return;
       }
     }
-    const dx = p.x - ROCK.x;
-    const dy = p.y - ROCK.y;
-    if (dx * dx + dy * dy <= ROCK.r * ROCK.r * 1.1) {
-      this.mineTap(p.x, p.y);
+    // Action buttons: Mine and Undo, or Sell and Move while a machine is selected.
+    if (inside(p, ACTION_A)) {
+      if (this.selected >= 0) this.sellSelected();
+      else this.mineTap(ACTION_A.x + ACTION_A.w / 2, ACTION_A.y + 10);
       return;
     }
-    const crewHit = this.crew.hit(p, this.state);
-    if (crewHit) {
-      if (assignCrew(this.state, crewHit.line, crewHit.delta)) {
-        const id = BUILDINGS[crewHit.line]?.id;
-        playtestEvent(crewHit.delta === 1 ? "crew_assign" : "crew_unassign", id);
-        if (crewHit.delta === 1 && this.state.event?.kind === "seam" && this.state.event.line === crewHit.line) playtestEvent("seam_staffed", id);
-        this.sfx("buy", "click", 0.5);
+    if (inside(p, ACTION_B)) {
+      if (this.selected >= 0) {
+        this.moving = this.selected;
+        this.selected = -1;
+        this.armed = -1;
+        this.sfx("buy", "click", 0.4);
+      } else if (undo(s)) {
+        playtestEvent("undo");
+        this.sfx("nobuy", "click", 0.5);
         this.save();
       } else this.sfx("nobuy", "lose", 0.5);
       return;
     }
     for (let i = 0; i < BUILDINGS.length; i++) {
-      if (inside(p, this.crew.buyRect(i, this.state))) {
-        if (buy(this.state, i)) this.onBought(i);
-        else this.sfx("nobuy", "lose", 0.5);
+      if (inside(p, markRect(i))) {
+        if (buyMark(s, i)) {
+          playtestEvent("mark", BUILDINGS[i]!.id);
+          this.onMark(i);
+        } else this.sfx("nobuy", "lose", 0.5);
+        return;
+      }
+      if (inside(p, pickRect(i))) {
+        this.armed = this.armed === i ? -1 : i;
+        this.selected = -1;
+        this.moving = -1;
+        this.sfx("tap", "click", 0.3);
         return;
       }
     }
-    if (inside(p, this.launchRect) && canLaunch(this.state)) this.doLaunch();
+    const tile = tileAt(geometryOf(s), p);
+    if (tile >= 0) {
+      this.tileClick(tile);
+      return;
+    }
+    if (inside(p, this.launchRect) && canLaunch(s)) {
+      this.doLaunch();
+      return;
+    }
+    // A tap on empty background puts everything down.
+    this.clearPicks();
   }
 
-  /** The first tap on the rock: a ghost hand taps it until the player does, or Skip. Never again after that. */
+  private tileClick(tile: number): void {
+    const s = this.state;
+    if (this.moving >= 0) {
+      if (moveMachine(s, this.moving, tile)) {
+        playtestEvent("move");
+        this.sfx("buy", "click", 0.5);
+        this.puffAt(tile, KIND_COLORS[s.grid[tile] ?? 0] ?? C.text);
+        this.save();
+        this.moving = -1;
+      } else if ((s.grid[tile] ?? -1) >= 0) {
+        this.moving = -1;
+        this.selected = tile;
+      } else this.sfx("nobuy", "lose", 0.5);
+      return;
+    }
+    if (this.armed >= 0) {
+      const kind = this.armed;
+      if ((s.grid[tile] ?? -1) === kind) {
+        this.selected = tile;
+        this.armed = -1;
+        return;
+      }
+      const before = totalBuildings(s);
+      const wasBest = tile === this.marks.best;
+      if (place(s, kind, tile)) {
+        playtestEvent(wasBest ? "place_best" : "place_other", BUILDINGS[kind]!.id);
+        this.onPlaced(kind, tile, before);
+      } else this.sfx("nobuy", "lose", 0.5);
+      return;
+    }
+    this.selected = (s.grid[tile] ?? -1) >= 0 && this.selected !== tile ? tile : -1;
+    if (this.selected >= 0) this.sfx("tap", "click", 0.3);
+  }
+
+  private sellSelected(): void {
+    const tile = this.selected;
+    const kind = this.state.grid[tile] ?? -1;
+    if (kind < 0) return;
+    const got = sellAt(this.state, tile);
+    playtestEvent("sell", BUILDINGS[kind]!.id);
+    this.sfx("nobuy", "click", 0.5);
+    this.view.popAt(...this.tileCentre(tile), `+${formatNumber(got)}`);
+    this.selected = -1;
+    this.save();
+  }
+
+  private tileCentre(tile: number): [number, number] {
+    const r = tileRect(geometryOf(this.state), tile);
+    return [r.x + r.w / 2, r.y + r.h / 2];
+  }
+
+  private puffAt(tile: number, color: string): void {
+    const [x, y] = this.tileCentre(tile);
+    this.fx.burst(x, y, { count: 10, colors: [hexNum(color), WHITE], speed: [90, 260], life: [0.3, 0.6], size: [3, 6], gravity: 300 });
+  }
+
+  private onPlaced(kind: number, tile: number, totalBefore: number): void {
+    this.sfx("buy", "click", 0.6);
+    this.puffAt(tile, KIND_COLORS[kind] ?? C.text);
+    this.shake.add(0.2);
+    this.selected = -1;
+    this.save();
+    const total = totalBuildings(this.state);
+    if (total > totalBefore && isPurchaseMilestone(total)) {
+      this.celebrate(`${total} machines!`, 0.55, 26);
+      this.audio.play("win", { volume: 0.5 });
+    }
+  }
+
+  private onMark(kind: number): void {
+    this.sfx("buy", "click", 0.6);
+    const r = shopRect(kind);
+    this.fx.burst(r.x + r.w - 60, r.y + r.h / 2, { count: 10, colors: [hexNum(KIND_COLORS[kind] ?? C.text), WHITE], speed: [90, 260], life: [0.3, 0.6], size: [3, 6], gravity: 300 });
+    this.shake.add(0.15);
+    this.save();
+  }
+
+  /** What the board shows this frame: previews for the picked kind, the best tile, the selection. */
+  private updateMarks(): void {
+    const s = this.state;
+    if (this.mode !== "playing" && this.mode !== "ready") {
+      this.marks = NO_MARKS;
+      return;
+    }
+    if (this.selected >= 0 && (s.grid[this.selected] ?? -1) < 0) this.selected = -1;
+    if (this.moving >= 0 && (s.grid[this.moving] ?? -1) < 0) this.moving = -1;
+    const previews: (TilePreview | null)[] = this.armed >= 0 ? previewsFor(s, this.armed) : [];
+    const canPay = this.armed >= 0 && canAfford(s, this.armed);
+    this.marks = { armed: this.armed, previews, best: bestTile(previews), selected: this.selected, moving: this.moving, canPay };
+  }
+
+  /** The first tap on Mine: a ghost hand taps it until the player does, or Skip. Never again after that. */
   private updateTeach(dt: number): void {
     if (this.teach.progress.taught) {
       this.teach.root.visible = false;
@@ -511,7 +644,7 @@ export class PlayScene extends Scene {
       this.teach.root.visible = false;
       return;
     }
-    const at = { x: ROCK.x, y: ROCK.y - ROCK.r * 0.3 };
+    const at = { x: ACTION_A.x + ACTION_A.w / 2, y: ACTION_A.y + ACTION_A.h / 2 };
     const cur = this.teach.progress.step;
     if (!this.teach.active || !cur || cur.kind !== "tap" || cur.at.x !== at.x || cur.at.y !== at.y) this.teach.start([{ kind: "tap", at }]);
     this.teach.root.visible = true;
@@ -521,14 +654,13 @@ export class PlayScene extends Scene {
   private mineTap(x: number, y: number): void {
     const got = tap(this.state);
     this.sfx("tap", "click", 0.4);
-    this.view.tapAt(x, y, got > 0 ? `+${formatNumber(got)}` : "Mined out!");
+    this.view.popAt(x, y, got > 0 ? `+${formatNumber(got)}` : "Mined out!");
     if (got > 0) this.fx.burst(x, y, { count: 6, colors: ORE_COLORS, speed: [70, 230], spread: Math.PI * 1.1, angle: -Math.PI / 2, life: [0.25, 0.5], size: [2.5, 5], gravity: 520 });
     this.shake.add(0.2);
   }
 
   private onEventStart(ev: ColonyEvent): void {
-    if (ev.kind === "seam") playtestEvent("seam_start", BUILDINGS[ev.line ?? 0]?.id);
-    this.audio.play(ev.kind === "vein" ? "coin" : "win", { volume: 0.4 });
+    this.audio.play(ev.kind === "glint" ? "coin" : "win", { volume: 0.4 });
     this.shake.add(0.25);
   }
 
@@ -655,24 +787,9 @@ export class PlayScene extends Scene {
     });
   }
 
-  private onBought(i: number): void {
-    this.sfx("buy", "click", 0.6);
-    const r = this.crew.rowRect(i, this.state);
-    const color = BUILD_COLORS[i] ?? hexNum(M.gold!);
-    this.fx.burst(r.x + r.w - 50, r.y + r.h / 2, { count: 10, colors: [color, WHITE], speed: [90, 260], life: [0.3, 0.6], size: [3, 6], gravity: 300 });
-    // The new machine appears on the rock: a puff where the rock meets the shop.
-    this.fx.burst(ROCK.x + ROCK.r * 0.6, ROCK.y - ROCK.r * 0.3, { count: 8, colors: [color, WHITE], speed: [60, 200], life: [0.3, 0.6], size: [3, 6], gravity: 200 });
-    this.shake.add(0.3);
-    const total = totalBuildings(this.state);
-    if (isPurchaseMilestone(total)) {
-      this.celebrate(`${total} buildings!`, 0.55, 26);
-      this.audio.play("win", { volume: 0.5 });
-    }
-  }
-
-  /** A burst of confetti over the rock, a shake and a toast line. */
+  /** A burst of confetti over the board, a shake and a toast line. */
   private celebrate(text: string, trauma: number, count: number): void {
-    this.fx.burst(ROCK.x, ROCK.y - ROCK.r * 0.2, { count, colors: CONFETTI_COLORS, speed: [160, 460], life: [0.5, 1], size: [3, 7], gravity: 500 });
+    this.fx.burst(BOARD_AREA.x + BOARD_AREA.w / 2, BOARD_AREA.y + BOARD_AREA.h * 0.3, { count, colors: CONFETTI_COLORS, speed: [160, 460], life: [0.5, 1], size: [3, 7], gravity: 500 });
     this.shake.add(trauma);
     this.goalToast.text = text;
     this.toastLife = 1.6;
@@ -753,9 +870,9 @@ export class PlayScene extends Scene {
   private buildHud(): void {
     this.oreText.position.set(40, 20);
     this.rateText.position.set(42, 82);
-    this.rockText.position.set(270, 662);
+    this.rockText.position.set(24, 668);
     this.hint.anchor.set(0.5);
-    this.hint.position.set(ROCK.x, 128);
+    this.hint.position.set(BOARD_AREA.x + BOARD_AREA.w / 2, 176);
 
     const r = this.pauseRect;
     const k = r.w / 56;
@@ -767,7 +884,7 @@ export class PlayScene extends Scene {
       .fill(C.text);
 
     this.goalToast.anchor.set(0.5);
-    this.goalToast.position.set(ROCK.x, 150);
+    this.goalToast.position.set(BOARD_AREA.x + BOARD_AREA.w / 2, 150);
     this.goalToast.visible = false;
     this.goalTexts.forEach((t, i) => {
       t.anchor.set(0, 0.5);
@@ -775,11 +892,11 @@ export class PlayScene extends Scene {
     });
     this.metalText.position.set(42, 114);
     this.eventText.anchor.set(0.5);
-    this.eventText.position.set(ROCK.x, 172);
+    this.eventText.position.set(BOARD_AREA.x + BOARD_AREA.w / 2, 160);
     const ur = this.upgradesRect;
     this.upgradesBtn.place(ur.x + ur.w / 2, ur.y + ur.h / 2);
     this.upgradesBtnHot.place(ur.x + ur.w / 2, ur.y + ur.h / 2);
-    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesBtn.root, this.upgradesBtnHot.root, this.teach.root, this.crew.root);
+    this.hud.addChild(this.shop, this.goalGfx, ...this.goalTexts, this.rockBar, this.oreText, this.rateText, this.metalText, this.rockText, this.pauseButton, this.hint, this.goalToast, this.eventText, this.upgradesBtn.root, this.upgradesBtnHot.root, this.teach.root);
 
     // Upgrades and achievements screen (hidden until opened; above the HUD, below the mute button).
     this.upgTitle.visible = false;
@@ -823,21 +940,33 @@ export class PlayScene extends Scene {
     this.upg.visible = false;
     // Mute is added to the scene root (above the overlay) in the constructor; 12 px gap from pause.
     this.mute.place(this.pauseRect.x - BUTTON - 12, this.pauseRect.y);
-    // The top-centre holds the shop buttons here, so Skip goes in the gap between the rock and the shop column.
-    this.teach.placeSkip(674, 596, 108);
+    // The first-tap demo points at Mine; Skip sits on the empty board, clear of the hand.
+    this.teach.placeSkip(290, 604, 108);
     for (let i = 0; i < BUILDINGS.length; i++) {
       const name = new Text({ text: "", style: displayStyle(theme, 31) });
       const info = new Text({ text: "", style: bodyStyle(theme, 31, { fill: C.textMuted }) });
       const cost = new Text({ text: "", style: displayStyle(theme, 34, { fill: M.gold! }) });
       cost.anchor.set(1, 0.5);
-      // Positions follow the row (it widens when the crew buttons appear): see updateHud.
-      this.hud.addChild(name, info, cost);
+      const r = shopRect(i);
+      name.position.set(r.x + 22, r.y + 8);
+      info.position.set(r.x + 22, r.y + 46);
+      cost.position.set(r.x + r.w - SHOP.markW - 24, r.y + 24);
+      const mark = this.markTexts[i]!;
+      mark.anchor.set(0.5);
+      mark.position.set(markRect(i).x + markRect(i).w / 2, markRect(i).y + markRect(i).h / 2);
+      this.hud.addChild(name, info, cost, mark);
       this.shopTexts.push({ name, info, cost });
     }
+    this.actionTexts.forEach((t, i) => {
+      t.anchor.set(0.5);
+      const a = i === 0 ? ACTION_A : ACTION_B;
+      t.position.set(a.x + a.w / 2, a.y + a.h / 2);
+      this.hud.addChild(t);
+    });
     this.launchText.anchor.set(0.5);
-    this.launchText.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 36);
+    this.launchText.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 34);
     this.launchSub.anchor.set(0.5);
-    this.launchSub.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 76);
+    this.launchSub.position.set(this.launchRect.x + this.launchRect.w / 2, this.launchRect.y + 72);
     this.hud.addChild(this.launchText, this.launchSub);
     // The upgrades screen goes last so it covers the shop texts.
     this.hud.addChild(this.upg);
@@ -876,41 +1005,52 @@ export class PlayScene extends Scene {
     });
   }
 
-  /** Banner for a rich seam: asks for crew on its line, then shows the boost running. */
-  private seamLabel(ev: ColonyEvent): string {
-    const line = ev.line ?? 0;
-    const name = `${BUILDINGS[line]?.name ?? "Machine"}s`;
-    const left = Math.ceil(ev.left);
-    if (crewWorking(this.state, line) > 0) return `Seam! ${name} staffed: ore x${TUNING.events.seamMult} · ${left}s`;
-    return (this.state.crew[line] ?? 0) > 0 ? `Seam! ${name}: crew retooling · ${left}s` : `Seam! Crew to ${name} for x${TUNING.events.seamMult} · ${left}s`;
+  /** One line of advice above the board, from what is picked and how far the colony has got. */
+  private coachLine(): string {
+    const s = this.state;
+    if (this.moving >= 0) return `Tap an empty tile to move it (fee ${formatNumber(moveCostAt(s, this.moving))})`;
+    if (this.armed >= 0) {
+      const p = this.marks.previews;
+      const best = this.marks.best;
+      return best >= 0 && p[best] ? `${BUILDINGS[this.armed]!.name}: ${fullRule(this.armed)}` : `${BUILDINGS[this.armed]!.name}: ${fullRule(this.armed)}`;
+    }
+    if (this.selected >= 0) return explainTile(s, this.selected);
+    const owned = machinesOwned(s);
+    if (owned === 0) return canAfford(s, 0) ? "Tap Drone, then a tile" : "Tap Mine to dig some ore";
+    if (owned < 5) return "Pick a machine, then a tile: gold diamonds make x2";
+    return "";
   }
 
-  private updateHud(dt: number): void {
+  private updateHud(): void {
     const s = this.state;
     setText(this.oreText, `${formatNumber(s.ore)} ore`);
     const bonus = s.launches > 0 ? `  ·  launch bonus x${launchMultiplier(s.launches)}` : "";
     setText(this.rateText, `+${formatNumber(ratePerSecond(s))}/s${bonus}`);
 
     const frac = Math.min(1, s.mined / rockCapacity(s));
-    const bw = 400;
-    const bx = 270;
+    const bw = 640;
+    const bx = 24;
     this.rockBar
       .clear()
-      .roundRect(bx, 640, bw, 12, 6)
+      .roundRect(bx, 650, bw, 12, 6)
       .fill({ color: "#000000", alpha: 0.4 })
-      .roundRect(bx, 640, Math.max(12, bw * frac), 12, 6)
+      .roundRect(bx, 650, Math.max(12, bw * frac), 12, 6)
       .fill(M.gold!);
     // Progress line toward the first launch: percent mined (with a decimal while small) and a time left at the current rate.
     const rate = ratePerSecond(s);
-    const eta = rate > 0 && rockLeft(s) > 0 ? `  ·  about ${formatDuration(rockLeft(s) / rate)} to launch` : "";
+    // No estimate while it is absurd (a rate of a few ore per second against a rock of billions).
+    const eta = rate > 0 && rockLeft(s) > 0 && rockLeft(s) / rate < 100 * 3600 ? `  ·  about ${formatDuration(rockLeft(s) / rate)} to launch` : "";
     setText(this.rockText, canLaunch(s) ? "Rock mined out: launch!" : `Rock ${formatPercent(frac)} mined${eta}`);
 
     // Metal (shown once there is any), the running event and the Upgrades button with a badge when something is affordable.
     setText(this.metalText, s.metalTotal > 0 || (s.counts[BUILDINGS.findIndex((b) => b.id === "smelter")] ?? 0) > 0 ? `Metal ${formatNumber(s.metal)}  ·  +${formatNumber(metalPerSecond(s))}/s` : "");
     const ev = s.event;
-    const evLabel = !ev ? "" : ev.kind === "vein" ? "Ore vein! Tap the glow" : ev.kind === "meteors" ? `Meteor shower! Taps pay more · ${Math.ceil(ev.left)}s` : this.seamLabel(ev);
-    setText(this.eventText, this.mode === "playing" ? evLabel : "");
-    this.eventText.style.fill = ev?.kind === "vein" ? M.gold! : ev?.kind === "meteors" ? M.fire! : M.glow!;
+    const evLabel = !ev ? "" : ev.kind === "glint" ? "Ore glint! Tap the glow" : `Meteor shower! Taps pay more · ${Math.ceil(ev.left)}s`;
+    // The line above the board: the running event, or else a hint about what is picked.
+    setText(this.eventText, this.mode === "playing" || this.mode === "ready" ? evLabel || this.coachLine() : "");
+    this.eventText.scale.set(1);
+    this.eventText.scale.set(Math.min(1, (BOARD_AREA.w - 8) / Math.max(1, this.eventText.width)));
+    this.eventText.style.fill = ev?.kind === "glint" ? M.gold! : ev?.kind === "meteors" ? M.fire! : C.text;
     const upgAffordable = UPGRADES.some((_, i) => canAffordUpgrade(s, i)) || DOCTRINES.some((t, ti) => t.options.some((_, oi) => canChooseDoctrine(s, ti, oi)));
     const showUpg = this.mode === "playing" || this.mode === "ready";
     this.upgradesBtn.root.visible = showUpg && !upgAffordable;
@@ -921,30 +1061,43 @@ export class PlayScene extends Scene {
 
     const g = this.shop.clear();
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
-    const seamLine = ev?.kind === "seam" && this.mode === "playing" ? (ev.line ?? -1) : -1;
-    const crewShown = this.crew.shown(s);
-    if (crewShown && !this.crewShownLogged && this.mode === "playing") {
-      this.crewShownLogged = true;
-      playtestEvent("crew_buttons_shown");
-    }
     BUILDINGS.forEach((b, i) => {
-      const r = this.crew.rowRect(i, s);
+      const r = shopRect(i);
       const ok = canAfford(s, i);
       const owned = s.counts[i] ?? 0;
       inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, ok ? FILL_OK : FILL_NO);
-      if (ok) inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, C.accent, { wash: 0, width: owned === 0 ? 3 + pulse * 3 : 3 });
-      if (seamLine === i) inkRect(g, theme, r.x - 4, r.y - 4, r.w + 8, r.h + 8, PANEL_R, M.glow!, { wash: 0, width: 4 + pulse * 3 });
+      if (this.armed === i) inkRect(g, theme, r.x - 3, r.y - 3, r.w + 6, r.h + 6, PANEL_R, C.accent, { wash: 0, width: 5 });
+      else if (ok && machinesOwned(s) === 0) inkRect(g, theme, r.x, r.y, r.w, r.h, PANEL_R, C.accent, { wash: 0, width: 3 + pulse * 3 });
       const t = this.shopTexts[i]!;
-      t.name.position.set(r.x + 28, r.y + 12);
-      t.info.position.set(r.x + 28, r.y + 56);
-      t.cost.position.set(r.x + (crewShown ? 328 : r.w - 28), r.y + r.h / 2);
-      setText(t.name, `${b.name}  ×${owned}`);
-      const each = formatNumber(buildingOutput(s, i) * colonyLaunchMultiplier(s));
-      setText(t.info, crewShown ? `+${each}/s each` : `+${each} ore/s each`);
+      setText(t.name, `${b.name}  ×${owned}  Mk${(s.mk[i] ?? 0) + 1}`);
+      setText(t.info, shortRule(i));
+      t.info.scale.set(1);
+      t.info.scale.set(Math.min(1, (SHOP.w - SHOP.markW - 40) / Math.max(1, t.info.width)));
       setText(t.cost, formatNumber(costOf(s, i)));
-      t.name.alpha = t.info.alpha = t.cost.alpha = ok ? 1 : 0.55;
+      t.name.alpha = t.info.alpha = t.cost.alpha = ok || this.armed === i ? 1 : 0.55;
+      // The Mark button: every machine of this kind makes more.
+      const mr = markRect(i);
+      const mc = markCost(s, i);
+      const mok = mc !== null && s.ore >= mc;
+      inkRect(g, theme, mr.x, mr.y, mr.w, mr.h, PANEL_R, mok ? C.primary : FILL_NO);
+      if (mok) inkRect(g, theme, mr.x, mr.y, mr.w, mr.h, PANEL_R, C.accent, { wash: 0, width: 3 });
+      const mt = this.markTexts[i]!;
+      setText(mt, mc === null ? "Mk max" : `Mk${(s.mk[i] ?? 0) + 2}\n${formatNumber(mc)}`);
+      mt.style.fill = mok ? C.onPrimary : C.text;
+      mt.alpha = mok ? 1 : 0.6;
     });
-    this.crew.draw(s, this.time, dt, this.mode === "playing" || this.mode === "ready", seamLine);
+    // Mine and Undo, or (a machine selected) Sell and Move.
+    const sel = this.selected;
+    const selKind = sel >= 0 ? (s.grid[sel] ?? -1) : -1;
+    const labels = selKind >= 0 ? [`Sell +${formatNumber(refundAt(s, sel))}`, `Move -${formatNumber(moveCostAt(s, sel))}`] : ["Mine", canUndo(s) ? "Undo" : "Undo"];
+    const enabled = selKind >= 0 ? [true, s.ore >= moveCostAt(s, sel)] : [true, canUndo(s)];
+    [ACTION_A, ACTION_B].forEach((a, i) => {
+      inkRect(g, theme, a.x, a.y, a.w, a.h, PANEL_R, enabled[i] ? (i === 0 && selKind < 0 ? C.primary : FILL_OK) : FILL_NO);
+      const at = this.actionTexts[i]!;
+      setText(at, labels[i]!);
+      at.style.fill = enabled[i] && i === 0 && selKind < 0 ? C.onPrimary : C.text;
+      at.alpha = enabled[i] ? 1 : 0.5;
+    });
 
     const lr = this.launchRect;
     const ready = canLaunch(s);
@@ -953,7 +1106,7 @@ export class PlayScene extends Scene {
     this.launchText.style.fill = ready ? C.onPrimary : C.text;
     this.launchSub.style.fill = ready ? C.onPrimary : C.textMuted;
     setText(this.launchText, ready ? "Launch colony" : "Launch");
-    setText(this.launchSub, ready ? `Permanent bonus → x${launchMultiplier(s.launches + 1)}` : "Mine out the rock to launch");
+    setText(this.launchSub, ready ? `Bonus → x${launchMultiplier(s.launches + 1)}` : "Mine out the rock");
     this.launchText.alpha = ready ? 1 : 0.55;
 
     if (this.hint.visible) this.hint.alpha = 0.65 + 0.35 * Math.sin(this.time * 4);

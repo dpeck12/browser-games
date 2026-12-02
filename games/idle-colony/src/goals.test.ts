@@ -64,15 +64,15 @@ describe("first-session goals", () => {
     expect(longest).toBeLessThanOrEqual(180);
   });
 
-  it("fires a milestone every 10 purchases", () => {
+  it("fires a milestone every 5 machines", () => {
     const s = newColony();
     const hits: number[] = [];
     s.ore = 1e12;
-    for (let i = 1; i <= 35; i++) {
-      buy(s, 0);
-      if (isPurchaseMilestone(totalBuildings(s))) hits.push(i);
+    for (let i = 1; i <= 25; i++) {
+      // The board has 20 tiles, so the last five buys find it full.
+      if (buy(s, 0) && isPurchaseMilestone(totalBuildings(s))) hits.push(i);
     }
-    expect(hits).toEqual([10, 20, 30]);
+    expect(hits).toEqual([5, 10, 15, 20]);
     expect(isPurchaseMilestone(0)).toBe(false);
   });
 

@@ -11,26 +11,24 @@ import {
   buy,
   buyUpgrade,
   canAffordUpgrade,
-  collectVein,
+  collectGlint,
   launch,
   metalPerSecond,
   newColony,
   ratePerSecond,
+  refreshLayout,
   stepEvent,
   tap,
   tapValue,
   upgradeMultiplier,
-  veinValue,
+  glintValue,
   type ColonyState,
 } from "./sim/economy";
 import { simulate } from "./sim/player";
+import { colonyWith } from "./sim/testkit";
 
 const idx = (id: string) => BUILDINGS.findIndex((b) => b.id === id);
-const withBuildings = (counts: Record<string, number>): ColonyState => {
-  const s = newColony();
-  for (const [id, n] of Object.entries(counts)) s.counts[idx(id)] = n;
-  return s;
-};
+const withBuildings = (counts: Record<string, number>): ColonyState => colonyWith(counts);
 
 describe("metal, the second resource", () => {
   it("drones make none; smelters, habitats and drills each make some, more for the later ones", () => {
@@ -69,7 +67,7 @@ describe("metal, the second resource", () => {
     const s = withBuildings({ smelter: 3 });
     s.metal = 500;
     s.upgrades[0] = 1;
-    s.mined = 1e12;
+    s.mined = 1e30;
     expect(launch(s)).toBe(true);
     expect([s.metal, s.upgrades[0], s.counts.every((c) => c === 0)]).toEqual([500, 1, true]);
   });
@@ -98,7 +96,7 @@ describe("upgrades", () => {
     const s = withBuildings({ drone: 10, smelter: 5 });
     const base = ratePerSecond(s);
     s.upgrades[UPGRADES.findIndex((u) => u.id === "bits")] = 1; // drones
-    const dronePart = 10 * BUILDINGS[idx("drone")]!.rate;
+    const dronePart = s.layout.sum[idx("drone")]! * BUILDINGS[idx("drone")]!.rate;
     expect(ratePerSecond(s)).toBeCloseTo(base + dronePart * 0.25, 6);
     expect(upgradeMultiplier(s, "smelter")).toBe(1);
     const t = newColony();
@@ -107,15 +105,15 @@ describe("upgrades", () => {
     expect(tapValue(t)).toBeCloseTo(before * 1.5, 6);
   });
 
-  it("pacing: the first is affordable within 6 minutes, all within 20, and they speed the first rock up without trivialising it", () => {
+  it("pacing: the first is affordable within 6 minutes, all within 27, and they speed the first rock up without trivialising it", () => {
     for (const tps of [3, 1]) {
       const base = simulate(newColony(), { tapsPerSecond: tps });
       const up = simulate(newColony(), { tapsPerSecond: tps, upgrades: true });
       expect(Math.min(...up.upgradeTimes) / 60, `${tps} taps/s`).toBeLessThan(6);
-      expect(Math.max(...up.upgradeTimes) / 60, `${tps} taps/s`).toBeLessThan(21);
+      expect(Math.max(...up.upgradeTimes) / 60, `${tps} taps/s`).toBeLessThan(27);
       expect(up.launchAt, `${tps} taps/s`).toBeLessThan(base.launchAt);
       expect(up.launchAt / 60, `${tps} taps/s`).toBeGreaterThan(18);
-      expect(up.longestWait, `${tps} taps/s`).toBeLessThan(120);
+      expect(up.longestWait, `${tps} taps/s`).toBeLessThan(210);
     }
   });
 });
@@ -139,10 +137,9 @@ describe("ore events", () => {
     expect(s.nextEvent).toBeLessThanOrEqual(TUNING.events.gap[1]);
   });
 
-  it("is deterministic for a seed and uses all three kinds over a long session", () => {
+  it("is deterministic for a seed and uses both kinds over a long session", () => {
     const run = (seed: number) => {
       const s = newColony();
-      s.counts = BUILDINGS.map(() => 1); // a rich seam needs a line to boost
       const rng = new Rng(seed);
       const kinds: string[] = [];
       for (let t = 0; t < 3 * 3600; t++) {
@@ -153,42 +150,40 @@ describe("ore events", () => {
     };
     expect(run(5)).toEqual(run(5));
     const kinds = run(5);
-    expect(new Set(kinds)).toEqual(new Set(["vein", "meteors", "seam"]));
+    expect(new Set(kinds)).toEqual(new Set(["glint", "meteors"]));
     // About one event a minute and a half, so a three-hour session has well over 60.
     expect(kinds.length).toBeGreaterThan(60);
     expect(kinds.length).toBeLessThan(200);
   });
 
-  it("a vein pays at least 25 taps or 90 s of production, once, and ends", () => {
-    const s = withBuildings({ drone: 20, smelter: 10 });
-    s.event = { kind: "vein", left: 5, angle: -1 };
-    const expected = Math.max(ratePerSecond(s) * TUNING.events.veinSeconds, tapValue(s) * TUNING.events.veinMinTaps);
-    expect(veinValue(s)).toBeCloseTo(expected, 6);
+    it("a glint pays at least 15 taps or 30 s of production, once, and ends", () => {
+    const s = withBuildings({ drone: 12, smelter: 8 });
+    s.event = { kind: "glint", left: 5, angle: -1 };
+    const expected = Math.max(ratePerSecond(s) * TUNING.events.glintSeconds, tapValue(s) * TUNING.events.glintMinTaps);
+    expect(glintValue(s)).toBeCloseTo(expected, 6);
     const ore = s.ore;
-    expect(collectVein(s)).toBeCloseTo(expected, 6);
+    expect(collectGlint(s)).toBeCloseTo(expected, 6);
     expect(s.ore).toBeCloseTo(ore + expected, 6);
     expect(s.event).toBeNull();
-    expect(s.veins).toBe(1);
-    expect(collectVein(s)).toBe(0); // nothing left to tap
+    expect(s.glints).toBe(1);
+    expect(collectGlint(s)).toBe(0); // nothing left to tap
     const fresh = newColony();
-    fresh.event = { kind: "vein", left: 5, angle: -1 };
-    expect(collectVein(fresh)).toBeGreaterThan(0); // a new colony still gets something worth tapping
+    fresh.event = { kind: "glint", left: 5, angle: -1 };
+    expect(collectGlint(fresh)).toBeGreaterThan(0); // a new colony still gets something worth tapping
   });
 
-  it("a meteor shower multiplies taps and a rich seam needs crew on its line, only while they last", () => {
-    const s = withBuildings({ drone: 20 });
+  it("a meteor shower multiplies taps and leaves the machines alone", () => {
+    const s = withBuildings({ drone: 12 });
     const rate = ratePerSecond(s);
     const tapV = tapValue(s);
     s.event = { kind: "meteors", left: 5, angle: 0 };
     expect(tapValue(s)).toBeGreaterThan(tapV * 3);
     expect(ratePerSecond(s)).toBe(rate);
-    s.event = { kind: "seam", left: 5, angle: 0, line: 0 };
-    expect(ratePerSecond(s)).toBe(rate); // a rich seam pays only with crew on its line (crew.test.ts)
     s.event = null;
     expect(ratePerSecond(s)).toBe(rate);
   });
 
-  it("is never rolled by offline time: advance() does not touch events", () => {
+    it("is never rolled by offline time: advance() does not touch events", () => {
     const s = withBuildings({ drone: 5 });
     const next = s.nextEvent;
     advance(s, 8 * 3600);
@@ -198,8 +193,8 @@ describe("ore events", () => {
 
   it("ends with the rock when the colony launches", () => {
     const s = newColony();
-    s.event = { kind: "seam", left: 9, angle: 0, line: 0 };
-    s.mined = 1e12;
+    s.event = { kind: "glint", left: 9, angle: 0 };
+    s.mined = 1e30;
     launch(s);
     expect(s.event).toBeNull();
   });
@@ -221,15 +216,15 @@ describe("achievements", () => {
 
   it("each can be earned, in a state that does nothing else, and is awarded once", () => {
     const make: Record<string, (s: ColonyState) => void> = {
-      "first-drone": (s) => void (s.counts[idx("drone")] = 1),
+      "first-drone": (s) => void (s.grid[0] = idx("drone"), refreshLayout(s)),
       tapper: (s) => void (s.taps = 100),
-      smelting: (s) => void (s.counts[idx("smelter")] = 1),
+      smelting: (s) => void (s.grid[0] = idx("smelter"), refreshLayout(s)),
       metalworker: (s) => void (s.metalTotal = 50),
       upgraded: (s) => void (s.upgrades[0] = 1),
-      vein: (s) => void (s.veins = 1),
-      prospector: (s) => void (s.veins = 10),
+      vein: (s) => void (s.glints = 1),
+      prospector: (s) => void (s.glints = 10),
       halfway: (s) => void (s.mined = TUNING.rockSize / 2),
-      "big-colony": (s) => void (s.counts[idx("drone")] = 50),
+      "big-colony": (s) => void (s.grid.fill(idx("drone")), refreshLayout(s)),
       "fully-tuned": (s) => void s.upgrades.fill(1),
       thousand: (s) => void (s.taps = 1000),
       liftoff: (s) => void (s.launches = 1),
@@ -247,9 +242,10 @@ describe("achievements", () => {
 
   it("keeps earned ones after a launch resets the colony", () => {
     const s = newColony();
-    s.counts[idx("drone")] = 3;
+    s.grid[0] = idx("drone");
+    refreshLayout(s);
     awardNew(s);
-    s.mined = 1e12;
+    s.mined = 1e30;
     launch(s);
     expect(s.achievements).toContain("first-drone");
     expect(awardNew(s).map((a) => a.id)).toContain("liftoff");
@@ -257,31 +253,34 @@ describe("achievements", () => {
 });
 
 describe("save version 3 fields", () => {
-  it("round-trips metal, upgrades, veins and achievements, and keys upgrades by id", () => {
+  it("round-trips metal, upgrades, glints and achievements, and keys upgrades by id", () => {
     const s = withBuildings({ drone: 3, smelter: 2 });
     s.metal = 12.5;
     s.metalTotal = 80;
     s.upgrades[1] = 1;
-    s.veins = 4;
+    s.glints = 4;
     s.achievements = ["first-drone", "vein"];
     const save = toSave(s, 1234);
-    expect(save.v).toBe(5); // v5 added crew; v4 added the doctrine (doctrine.test.ts); the v3 fields round-trip unchanged
+    expect(save.v).toBe(6); // v6 added the factory grid, v5 crew (gone), v4 the doctrine (doctrine.test.ts); the v3 fields round-trip unchanged
     expect(save.upgrades.bits).toBe(1);
     const back = fromSave(JSON.parse(JSON.stringify(save))).state;
-    expect([back.metal, back.metalTotal, back.upgrades, back.veins, back.achievements]).toEqual([12.5, 80, s.upgrades, 4, ["first-drone", "vein"]]);
+    expect([back.metal, back.metalTotal, back.upgrades, back.glints, back.achievements]).toEqual([12.5, 80, s.upgrades, 4, ["first-drone", "vein"]]);
     expect(back.event).toBeNull();
   });
 
   it("loads v1 and v2 saves with no metal, upgrades or achievements", () => {
     const v2 = fromSave({ v: 2, ore: 900, mined: 900, counts: { drone: 5 }, launches: 1, totalMined: 5000, taps: 40, lastSeen: 1 }).state;
-    expect([v2.ore, v2.counts[0], v2.launches, v2.metal, v2.upgrades.every((u) => u === 0), v2.achievements]).toEqual([900, 5, 1, 0, true, []]);
+    // Saves from before the factory grid are converted (progress.test.ts): a tenth as many machines, ore and rock progress on the new scale.
+    expect([v2.counts[0], v2.launches, v2.metal, v2.upgrades.every((u) => u === 0), v2.achievements]).toEqual([1, 1, 0, true, []]);
+    expect(v2.ore).toBeGreaterThan(900);
     const v1 = fromSave({ v: 1, ore: 50, counts: { drone: 2 }, lastSeen: 1 }).state;
-    expect([v1.mined, v1.metal, v1.veins]).toEqual([50, 0, 0]);
+    expect([v1.metal, v1.glints]).toEqual([0, 0]);
+    expect(v1.mined).toBeGreaterThan(0);
   });
 
   it("ignores unknown or junk achievement ids, upgrade ids and numbers", () => {
     const s = fromSave({ v: 3, metal: -5, upgrades: { pick: 1, bogus: 1 }, achievements: ["tapper", "nope", 7, "tapper"], veins: "x" }).state;
-    expect([s.metal, s.upgrades[0], s.achievements, s.veins]).toEqual([0, 1, ["tapper"], 0]);
+    expect([s.metal, s.upgrades[0], s.achievements, s.glints]).toEqual([0, 1, ["tapper"], 0]);
   });
 
   it("saves and loads through storage", () => {

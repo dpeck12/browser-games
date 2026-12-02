@@ -2,6 +2,10 @@
  * Pebble Colony economy. Pure and deterministic: no PixiJS, no clocks. Every
  * function takes the state and a span of seconds, so offline earnings run the
  * exact same code as live play (`advance(state, offlineSeconds)`).
+ *
+ * The colony is a grid of tiles on the rock. Machines sit on tiles; what a machine makes depends on WHERE it
+ * stands: its neighbours (`adj`), power lines from Habitats along its row and column (`line`), and ore veins
+ * under it (`veinMult`). See docs/design-docs/idle-colony.md, section 1.3.
  */
 
 export interface BuildingDef {
@@ -9,10 +13,17 @@ export interface BuildingDef {
   name: string;
   /** Cost of the first one, in ore. */
   baseCost: number;
-  /** Each one bought makes the next cost this many times more. */
+  /** Each one on the grid makes the next of its kind cost this many times more. */
   growth: number;
-  /** Ore per second each one mines (before the launch bonus). */
+  /** Ore per second each one mines on a plain tile with no neighbours (before the launch bonus). */
   rate: number;
+  /**
+   * What one 4-neighbour of each kind adds to (or takes from) this machine's output, as a fraction, in `BUILDINGS` order
+   * (0.3 = +30%).
+   */
+  adj: readonly number[];
+  /** Power line: every machine of ANOTHER kind in this machine's row and column gets this fraction more (any distance). */
+  line: number;
 }
 
 /** Tuning. Everything that affects pacing lives here; pacing tests guard it. */
@@ -20,72 +31,69 @@ export const TUNING = {
   /** Ore per tap before the share of production below. */
   tapBase: 1,
   /** Each tap also gives this many seconds' worth of current production. */
-  tapRateSeconds: 0.15,
+  tapRateSeconds: 0.06,
   buildings: [
-    { id: "drone", name: "Drone", baseCost: 10, growth: 1.15, rate: 0.5 },
-    { id: "smelter", name: "Smelter", baseCost: 150, growth: 1.15, rate: 8 },
-    { id: "habitat", name: "Habitat", baseCost: 2_500, growth: 1.12, rate: 150 },
-    { id: "drill", name: "Deep Drill", baseCost: 30_000, growth: 1.08, rate: 2_800 },
+    { id: "drone", name: "Drone", baseCost: 10, growth: 1.5, rate: 0.4, adj: [0, 0, 0.4, 0], line: 0 },
+    { id: "smelter", name: "Smelter", baseCost: 120, growth: 1.55, rate: 3.2, adj: [0.4, 0, 0, 0], line: 0 },
+    { id: "habitat", name: "Habitat", baseCost: 1_200, growth: 1.6, rate: 20, adj: [0, 0, 0, 0.4], line: 0.2 },
+    { id: "drill", name: "Deep Drill", baseCost: 14_000, growth: 1.6, rate: 224, adj: [0, 0.4, 0, -0.3], line: 0 },
   ] satisfies BuildingDef[],
+  grid: {
+    /** Board size (columns, rows) by launches done; the last entry is used from then on. */
+    sizes: [[5, 4], [6, 4], [6, 5], [7, 5], [8, 5], [8, 6]] as readonly (readonly [number, number])[],
+    /** Share of tiles that are ore veins. */
+    veinShare: 0.2,
+    /** A machine standing on a vein makes this many times as much. */
+    veinMult: 2,
+    /** A machine never falls below this fraction of its plain output because of bad neighbours. */
+    floor: 0.25,
+    /** Selling returns this share of the price of the last machine of that kind. */
+    refund: 0.5,
+    /** Moving a machine costs this share of its kind's current price. */
+    moveFee: 0.2,
+    /** Seconds the last action can be undone for. */
+    undoWindow: 8,
+  },
+  /**
+   * Marks: ore buys a better Mark of a whole machine kind (Drone Mk2, Deep Drill Mk3...), so income keeps growing on a board of
+   * fixed size. Mark m (0 is the first) makes every machine of the kind `mult ** m` times as much; going from m to m+1 costs
+   * `baseCost * firstCost * growth ** m` of that kind. Marks reset at launch with the machines.
+   */
+  marks: {
+    max: 14,
+    /** Each launch lifts the top Mark of every kind by this many. */
+    perLaunch: 3,
+    mult: 2,
+    firstCost: 30,
+    growth: 2.2,
+  },
   /** Ore in the first rock. Once it is all mined the colony can launch. */
-  rockSize: 460_000_000,
+  rockSize: 5_500_000_000,
   /** Each new rock is this many times bigger than the last. */
-  rockGrowth: 6,
+  rockGrowth: 100,
   /** Permanent production bonus per launch (+100% each). */
   launchBonus: 1,
   /** Offline earnings stop after this long away. */
   offlineCapSeconds: 8 * 60 * 60,
   /**
-   * Metal, the second resource: each building of these kinds also makes metal every second. Ore buys
-   * buildings; metal buys upgrades. Only the later buildings make it, so the second resource starts
-   * with the first Smelter.
+   * Metal, the second resource: each machine of these kinds also makes metal every second (scaled by its place on the grid
+   * like its ore). Ore buys machines; metal buys upgrades. Only the later machines make it, so metal starts with the first Smelter.
    */
-  metalPerSecond: { drone: 0, smelter: 0.005, habitat: 0.05, drill: 0.6 } as Record<string, number>,
+  metalPerSecond: { drone: 0, smelter: 0.1, habitat: 0.8, drill: 8 } as Record<string, number>,
   /** Ore events: a random one every so often during live play (never offline). */
   events: {
     /** Seconds between events, min and max. The first comes a little sooner. */
     gap: [55, 110] as const,
     firstGap: 40,
     /** How long each lasts, in seconds. */
-    life: { vein: 10, meteors: 12, seam: 15 },
+    life: { glint: 10, meteors: 12 },
     /** Relative chance of each. */
-    weights: { vein: 5, meteors: 3, seam: 3 },
-    /** A vein pays this many seconds of production (at least `veinMinTaps` taps' worth). */
-    veinSeconds: 30,
-    veinMinTaps: 15,
-    /** Meteor shower: taps pay this many times as much. Rich seam: all ore and metal are this many times as much while crew is working the seam's line. */
+    weights: { glint: 5, meteors: 3 },
+    /** A glint pays this many seconds of production (at least `glintMinTaps` taps' worth). */
+    glintSeconds: 30,
+    glintMinTaps: 15,
+    /** Meteor shower: taps pay this many times as much. */
     meteorTapMult: 4,
-    seamMult: 3,
-  },
-  /**
-   * Crew: people the colony can put on a machine line. The pool grows with machines owned and with launches.
-   * A line with crew makes (and smelts metal) more, with diminishing returns, so spreading and stacking both cost something.
-   * Crew that was just moved to a line does nothing for `retool` seconds.
-   */
-  crew: {
-    /** Crew a new colony has. */
-    start: 1,
-    /** One more crew for every this many machines owned on the current rock... */
-    perMachines: 15,
-    /** ...up to this many from machines. */
-    machineCap: 6,
-    /** The pool never exceeds this, launches included. */
-    hardCap: 8,
-    /** Seconds before newly assigned crew starts working. */
-    retool: 4,
-    /** Working crew `c` on a line counts as `c ** exponent` (diminishing returns); each line turns that into its own effects. */
-    exponent: 0.7,
-    /**
-     * What a line's crew does, per unit of `c ** exponent`, in `BUILDINGS` order. `ore`: that line makes this much more;
-     * `tap`: taps pay this much more; `metal`: all metal comes this much faster; `cost`: every machine costs this much less (never below `costFloor`).
-     */
-    lines: [
-      { ore: 0.1, tap: 0.8 },
-      { ore: 0.1, metal: 1.5 },
-      { ore: 0.1, cost: 0.12 },
-      { ore: 0.15 },
-    ] as { ore: number; tap?: number; metal?: number; cost?: number }[],
-    costFloor: 0.7,
   },
 } as const;
 
@@ -129,7 +137,7 @@ export interface DoctrineEffects {
   metalMult: number;
   /** Multiplies the time between ore events (below 1 means more events). */
   eventGapMult: number;
-  veinMult: number;
+  glintMult: number;
   /** Multiplies the size of the rock. */
   rockMult: number;
   /** Scales how much each flat upgrade adds (2 = a +25% upgrade gives +50%). */
@@ -157,18 +165,18 @@ export const DOCTRINES: readonly DoctrineTier[] = [
     name: "Method",
     cost: 400,
     options: [
-      { id: "hands", name: "Hand mining", desc: "Taps pay 2x", effects: { tapMult: 2 } },
+      { id: "hands", name: "Hand mining", desc: "Taps pay 4x", effects: { tapMult: 4 } },
       { id: "auto", name: "Automation", desc: "All buildings make 20% more", effects: { rateMult: 1.2 } },
-      { id: "prospect", name: "Prospecting", desc: "Events come twice as often; veins pay triple", effects: { eventGapMult: 0.5, veinMult: 3 } },
+      { id: "prospect", name: "Prospecting", desc: "Events come twice as often; glints pay triple", effects: { eventGapMult: 0.5, glintMult: 3 } },
     ],
   },
   {
     name: "Expansion",
     cost: 2_500,
     options: [
-      { id: "crews", name: "Bulk orders", desc: "Every building costs 45% less", effects: { costMult: { all: 0.55 } } },
-      { id: "industry", name: "Heavy industry", desc: "Habitats and Deep Drills make 25% more", effects: { buildingMult: { habitat: 1.25, drill: 1.25 } } },
-      { id: "alloys", name: "Alloys", desc: "Metal x3, and upgrades work 50% better", effects: { metalMult: 3, upgradePower: 1.5 } },
+      { id: "crews", name: "Bulk orders", desc: "Every building costs 25% less", effects: { costMult: { all: 0.75 } } },
+      { id: "industry", name: "Heavy industry", desc: "Habitats and Deep Drills make 50% more", effects: { buildingMult: { habitat: 1.5, drill: 1.5 } } },
+      { id: "alloys", name: "Alloys", desc: "Metal x3, and upgrades work twice as well", effects: { metalMult: 3, upgradePower: 2 } },
     ],
   },
   {
@@ -182,7 +190,7 @@ export const DOCTRINES: readonly DoctrineTier[] = [
   },
 ];
 
-const NEUTRAL: DoctrineEffects = { tapMult: 1, rateMult: 1, buildingMult: {}, costMult: {}, metalMult: 1, eventGapMult: 1, veinMult: 1, rockMult: 1, upgradePower: 1, launchBonusAdd: 0 };
+const NEUTRAL: DoctrineEffects = { tapMult: 1, rateMult: 1, buildingMult: {}, costMult: {}, metalMult: 1, eventGapMult: 1, glintMult: 1, rockMult: 1, upgradePower: 1, launchBonusAdd: 0 };
 
 /** The combined effect of the options chosen in `s.doctrine` (-1 = no choice in that tier). */
 export function doctrineEffects(s: { doctrine: number[] }): DoctrineEffects {
@@ -194,7 +202,7 @@ export function doctrineEffects(s: { doctrine: number[] }): DoctrineEffects {
     out.rateMult *= e.rateMult ?? 1;
     out.metalMult *= e.metalMult ?? 1;
     out.eventGapMult *= e.eventGapMult ?? 1;
-    out.veinMult *= e.veinMult ?? 1;
+    out.glintMult *= e.glintMult ?? 1;
     out.rockMult *= e.rockMult ?? 1;
     out.upgradePower *= e.upgradePower ?? 1;
     out.launchBonusAdd += e.launchBonusAdd ?? 0;
@@ -204,17 +212,106 @@ export function doctrineEffects(s: { doctrine: number[] }): DoctrineEffects {
   return out;
 }
 
-export type EventKind = "vein" | "meteors" | "seam";
+// --- the grid ---------------------------------------------------------------
 
-/** A live ore event. A vein is a spot on the rock to tap; the others change the numbers while they last. */
+export interface GridDims {
+  cols: number;
+  rows: number;
+}
+
+/** Board size for a colony that has launched `launches` times. */
+export function gridDims(launches: number): GridDims {
+  const sizes = TUNING.grid.sizes;
+  const [cols, rows] = sizes[Math.min(Math.max(0, Math.floor(launches)), sizes.length - 1)]!;
+  return { cols, rows };
+}
+
+const veinCache = new Map<number, readonly number[]>();
+
+/**
+ * The ore-vein tiles of the rock a colony is on: a fixed layout per rock number (the same every time that rock is played),
+ * so a player can learn it. Sorted tile indexes (row * cols + col).
+ */
+export function veinTiles(launches: number): readonly number[] {
+  const n = Math.min(Math.max(0, Math.floor(launches)), TUNING.grid.sizes.length + 40);
+  const hit = veinCache.get(n);
+  if (hit) return hit;
+  const { cols, rows } = gridDims(n);
+  const total = cols * rows;
+  const want = Math.round(total * TUNING.grid.veinShare);
+  const tiles = Array.from({ length: total }, (_, i) => i);
+  // Seeded Fisher-Yates (a small LCG), so the layout needs no Rng and is stable across builds.
+  let seed = 12345 + n * 7919;
+  const next = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let i = total - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [tiles[i], tiles[j]] = [tiles[j]!, tiles[i]!];
+  }
+  const out = tiles.slice(0, want).sort((a, b) => a - b);
+  veinCache.set(n, out);
+  return out;
+}
+
+/**
+ * What the grid makes of each machine's place: a multiplier per tile from neighbours, power lines and veins (0 for an empty tile),
+ * and their sum per machine kind.
+ */
+export interface Layout {
+  mult: number[];
+  sum: number[];
+}
+
+/** Layout of a grid: neighbours, power lines and veins. Pure; `grid[i]` is a machine kind index or -1. */
+export function computeLayout(grid: readonly number[], dims: GridDims, veins: readonly number[]): Layout {
+  const { cols, rows } = dims;
+  const isVein = new Set(veins);
+  const mult = grid.map(() => 0);
+  const sum = BUILDINGS.map(() => 0);
+  for (let i = 0; i < grid.length; i++) {
+    const k = grid[i]!;
+    if (k < 0) continue;
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    let bonus = 0;
+    const adj = BUILDINGS[k]!.adj;
+    if (r > 0 && grid[i - cols]! >= 0) bonus += adj[grid[i - cols]!] ?? 0;
+    if (r < rows - 1 && grid[i + cols]! >= 0) bonus += adj[grid[i + cols]!] ?? 0;
+    if (c > 0 && grid[i - 1]! >= 0) bonus += adj[grid[i - 1]!] ?? 0;
+    if (c < cols - 1 && grid[i + 1]! >= 0) bonus += adj[grid[i + 1]!] ?? 0;
+    for (let cc = 0; cc < cols; cc++) {
+      const j = r * cols + cc;
+      if (cc !== c && grid[j]! >= 0 && grid[j] !== k) bonus += BUILDINGS[grid[j]!]!.line;
+    }
+    for (let rr = 0; rr < rows; rr++) {
+      const j = rr * cols + c;
+      if (rr !== r && grid[j]! >= 0 && grid[j] !== k) bonus += BUILDINGS[grid[j]!]!.line;
+    }
+    const m = Math.max(TUNING.grid.floor, 1 + bonus) * (isVein.has(i) ? TUNING.grid.veinMult : 1);
+    mult[i] = m;
+    sum[k] = (sum[k] ?? 0) + m;
+  }
+  return { mult, sum };
+}
+
+/** The last thing the player did to the grid, so it can be undone for a few seconds. */
+export interface UndoEntry {
+  /** The grid before the action. */
+  grid: number[];
+  /** Ore the action added (a sale) or took (a purchase, negative). */
+  oreDelta: number;
+  /** Seconds left to undo it. */
+  left: number;
+}
+
+export type EventKind = "glint" | "meteors";
+
+/** A live ore event. A glint is a spot on the board to tap; a meteor shower changes the numbers while it lasts. */
 export interface ColonyEvent {
   kind: EventKind;
   /** Seconds left. */
   left: number;
-  /** Where a vein sits on the rock, as an angle in radians (unused by the other kinds). */
+  /** Where a glint sits around the board, as an angle in radians (unused by meteors). */
   angle: number;
-  /** The machine line a rich seam wants crew on, as an index into `BUILDINGS` (unused by the other kinds). */
-  line?: number;
 }
 
 export interface ColonyState {
@@ -222,8 +319,18 @@ export interface ColonyState {
   ore: number;
   /** Ore mined from the current rock (it runs out at `rockCapacity`). */
   mined: number;
-  /** How many of each building, in `BUILDINGS` order. */
+  /** Machines on the grid, per kind in `BUILDINGS` order. Kept in step with `grid` by every function here. */
   counts: number[];
+  /** The board: one entry per tile (row * cols + col), the machine kind index on it or -1. Size from `gridDims(launches)`. */
+  grid: number[];
+  /** 1 for each machine kind that has stood on the board on this rock (goals use it, so selling the last one does not undo a goal). Not saved: older saves derive it from the board. */
+  built: number[];
+  /** Mark of each machine kind, in `BUILDINGS` order (0 = Mk1). Reset at launch. */
+  mk: number[];
+  /** Cached layout of `grid` (not saved). Call `refreshLayout` after changing `grid` by hand. */
+  layout: Layout;
+  /** The last grid action, undoable for a few seconds. Not saved. */
+  undo: UndoEntry | null;
   /** Launches done so far (the permanent bonus). */
   launches: number;
   /** Lifetime ore mined, all rocks. */
@@ -235,8 +342,8 @@ export interface ColonyState {
   metalTotal: number;
   /** Level (0 or 1) of each upgrade, in `UPGRADES` order. */
   upgrades: number[];
-  /** Veins tapped, lifetime. */
-  veins: number;
+  /** Glints tapped, lifetime. */
+  glints: number;
   /** The ore event happening now, or null. Not saved. */
   event: ColonyEvent | null;
   /** Seconds until the next event while none is on. Not saved. */
@@ -245,34 +352,48 @@ export interface ColonyState {
   achievements: string[];
   /** Chosen option per doctrine tier, or -1. Cleared at every launch. */
   doctrine: number[];
-  /** Crew assigned to each machine line, in `BUILDINGS` order. Cleared at every launch. */
-  crew: number[];
-  /** How many of that line's crew were assigned recently and are not working yet. Not saved. */
-  fresh: number[];
-  /** Seconds until that line's fresh crew starts working (0 = none waiting). Not saved. */
-  retool: number[];
+}
+
+export function emptyGrid(launches: number): number[] {
+  const { cols, rows } = gridDims(launches);
+  return Array.from({ length: cols * rows }, () => -1);
 }
 
 export function newColony(): ColonyState {
+  const grid = emptyGrid(0);
   return {
     ore: 0,
     mined: 0,
     counts: BUILDINGS.map(() => 0),
+    grid,
+    built: BUILDINGS.map(() => 0),
+    mk: BUILDINGS.map(() => 0),
+    layout: computeLayout(grid, gridDims(0), veinTiles(0)),
+    undo: null,
     launches: 0,
     totalMined: 0,
     taps: 0,
     metal: 0,
     metalTotal: 0,
     upgrades: UPGRADES.map(() => 0),
-    veins: 0,
+    glints: 0,
     event: null,
     nextEvent: TUNING.events.firstGap,
     achievements: [],
     doctrine: DOCTRINES.map(() => -1),
-    crew: BUILDINGS.map(() => 0),
-    fresh: BUILDINGS.map(() => 0),
-    retool: BUILDINGS.map(() => 0),
   };
+}
+
+/** Recounts the machines and rebuilds the cached layout. Every function here that changes `grid` calls it. */
+export function refreshLayout(s: ColonyState): void {
+  s.counts = BUILDINGS.map(() => 0);
+  for (const k of s.grid) if (k >= 0) s.counts[k] = (s.counts[k] ?? 0) + 1;
+  s.built = BUILDINGS.map((_, i) => ((s.built?.[i] ?? 0) > 0 || (s.counts[i] ?? 0) > 0 ? 1 : 0));
+  s.layout = computeLayout(s.grid, gridDims(s.launches), veinTiles(s.launches));
+}
+
+export function dimsOf(s: ColonyState): GridDims {
+  return gridDims(s.launches);
 }
 
 export function rockCapacity(s: ColonyState): number {
@@ -292,102 +413,14 @@ export function colonyLaunchMultiplier(s: ColonyState): number {
   return launchMultiplier(s.launches, doctrineEffects(s).launchBonusAdd);
 }
 
-/** Machines owned on the current rock, all lines. */
+/** Machines owned on the current rock, all kinds. */
 export function machinesOwned(s: ColonyState): number {
   return s.counts.reduce((a, n) => a + n, 0);
 }
 
-/** How many crew the colony has: a start, one per 15 machines (up to 6), one per launch, never more than 8. */
-export function crewTotal(s: ColonyState): number {
-  const c = TUNING.crew;
-  const fromMachines = Math.min(c.machineCap, Math.floor(machinesOwned(s) / c.perMachines));
-  return Math.min(c.hardCap, c.start + fromMachines + s.launches);
-}
-
-export function crewAssigned(s: ColonyState): number {
-  return s.crew.reduce((a, n) => a + n, 0);
-}
-
-export function crewFree(s: ColonyState): number {
-  return Math.max(0, crewTotal(s) - crewAssigned(s));
-}
-
-/** Crew on a line that is working now (assigned crew still retooling does not count). */
-export function crewWorking(s: ColonyState, index: number): number {
-  return Math.max(0, (s.crew[index] ?? 0) - (s.fresh[index] ?? 0));
-}
-
-/** What a line's working crew multiply that line's ore by. */
-export function crewMultiplier(s: ColonyState, index: number): number {
-  const c = TUNING.crew;
-  return 1 + (c.lines[index]?.ore ?? 0) * crewWorking(s, index) ** c.exponent;
-}
-
-/** Sum over all lines of one crew effect (`tap`, `metal` or `cost`) times the working crew on that line. */
-function crewEffect(s: ColonyState, key: "tap" | "metal" | "cost"): number {
-  const c = TUNING.crew;
-  let sum = 0;
-  for (let i = 0; i < BUILDINGS.length; i++) sum += (c.lines[i]?.[key] ?? 0) * crewWorking(s, i) ** c.exponent;
-  return sum;
-}
-
-/** Drone crew: how much more a tap pays (1 = no change). */
-export function crewTapMultiplier(s: ColonyState): number {
-  return 1 + crewEffect(s, "tap");
-}
-
-/** Smelter crew: how much more metal comes in (1 = no change). */
-export function crewMetalMultiplier(s: ColonyState): number {
-  return 1 + crewEffect(s, "metal");
-}
-
-/** Habitat crew: what every machine's price is multiplied by (1 = no change, never below the floor). */
-export function crewCostMultiplier(s: ColonyState): number {
-  return Math.max(TUNING.crew.costFloor, 1 - crewEffect(s, "cost"));
-}
-
-/** A live rich seam pays only while crew is working its line: then all ore and metal are multiplied by this (1 = no change). */
-export function seamBoost(s: ColonyState): number {
-  const ev = s.event;
-  return ev?.kind === "seam" && ev.line !== undefined && crewWorking(s, ev.line) > 0 ? TUNING.events.seamMult : 1;
-}
-
-/**
- * Moves one crew member onto (`+1`) or off (`-1`) a line. Putting crew on needs a free one and starts the retool wait;
- * taking crew off frees them at once. Returns true if anything changed.
- */
-export function assignCrew(s: ColonyState, index: number, delta: 1 | -1): boolean {
-  if (index < 0 || index >= BUILDINGS.length) return false;
-  if (delta === 1) {
-    if (crewFree(s) <= 0) return false;
-    s.crew[index] = (s.crew[index] ?? 0) + 1;
-    s.fresh[index] = (s.fresh[index] ?? 0) + 1;
-    s.retool[index] = TUNING.crew.retool;
-    return true;
-  }
-  if ((s.crew[index] ?? 0) <= 0) return false;
-  s.crew[index]!--;
-  s.fresh[index] = Math.min(s.fresh[index] ?? 0, s.crew[index]!);
-  if (s.fresh[index] === 0) s.retool[index] = 0;
-  return true;
-}
-
-/** After a load or a change of machines: never more crew assigned than the pool holds (takes from the last lines first). */
-export function trimCrew(s: ColonyState): void {
-  let over = crewAssigned(s) - crewTotal(s);
-  for (let i = BUILDINGS.length - 1; i >= 0 && over > 0; i--) {
-    const take = Math.min(over, s.crew[i] ?? 0);
-    s.crew[i] = (s.crew[i] ?? 0) - take;
-    s.fresh[i] = Math.min(s.fresh[i] ?? 0, s.crew[i]!);
-    over -= take;
-  }
-}
-
-/** Ore per second one building of this kind makes (before the launch bonus), counting upgrades, doctrine and the line's crew (not a seam). */
-export function buildingOutput(s: ColonyState, index: number): number {
-  const b = BUILDINGS[index]!;
-  const d = doctrineEffects(s);
-  return b.rate * upgradeMultiplier(s, b.id) * (d.buildingMult[b.id] ?? 1) * d.rateMult * crewMultiplier(s, index);
+/** Tiles on the board. */
+export function tileCount(s: ColonyState): number {
+  return s.grid.length;
 }
 
 /** Product of the multipliers of the bought upgrades that apply to `building` (or to taps if undefined). */
@@ -400,22 +433,45 @@ export function upgradeMultiplier(s: ColonyState, building?: string): number {
   return m;
 }
 
-/** Ore per second from buildings (a rich seam doubles it while crew is working its line). */
-export function ratePerSecond(s: ColonyState): number {
-  let r = 0;
-  for (let i = 0; i < BUILDINGS.length; i++) r += (s.counts[i] ?? 0) * buildingOutput(s, i);
-  return r * colonyLaunchMultiplier(s) * seamBoost(s);
+/** What a kind's Mark multiplies the output of every machine of the kind by. */
+export function markFactor(s: ColonyState, index: number): number {
+  return TUNING.marks.mult ** (s.mk[index] ?? 0);
 }
 
-/** Metal per second: smelters, habitats and drills each make a little; Smelter crew and a staffed rich seam count. */
+/** Ore per second one machine of this kind makes on a plain tile (before the launch bonus and its place on the grid), counting Mark, upgrades and doctrine. */
+export function buildingOutput(s: ColonyState, index: number): number {
+  const b = BUILDINGS[index]!;
+  const d = doctrineEffects(s);
+  return b.rate * markFactor(s, index) * upgradeMultiplier(s, b.id) * (d.buildingMult[b.id] ?? 1) * d.rateMult;
+}
+
+/** Ore per second the colony makes with the machines on `layout` (the grid as it is now unless a what-if layout is given). */
+export function rateWith(s: ColonyState, layout: Layout = s.layout): number {
+  let r = 0;
+  for (let i = 0; i < BUILDINGS.length; i++) r += (layout.sum[i] ?? 0) * buildingOutput(s, i);
+  return r * colonyLaunchMultiplier(s);
+}
+
+/** Ore per second from buildings, with every machine's place on the grid counted. */
+export function ratePerSecond(s: ColonyState): number {
+  return rateWith(s);
+}
+
+/** Metal per second: smelters, habitats and drills each make some, scaled by where they stand. */
 export function metalPerSecond(s: ColonyState): number {
   let r = 0;
-  for (let i = 0; i < BUILDINGS.length; i++) r += (s.counts[i] ?? 0) * (TUNING.metalPerSecond[BUILDINGS[i]!.id] ?? 0);
-  return r * doctrineEffects(s).metalMult * crewMetalMultiplier(s) * seamBoost(s);
+  for (let i = 0; i < BUILDINGS.length; i++) r += (s.layout.sum[i] ?? 0) * (TUNING.metalPerSecond[BUILDINGS[i]!.id] ?? 0);
+  return r * doctrineEffects(s).metalMult;
+}
+
+/** What the machine on a tile makes now, in ore per second (0 for an empty tile). */
+export function tileRate(s: ColonyState, tile: number): number {
+  const k = s.grid[tile] ?? -1;
+  return k < 0 ? 0 : (s.layout.mult[tile] ?? 0) * buildingOutput(s, k) * colonyLaunchMultiplier(s);
 }
 
 export function tapValue(s: ColonyState): number {
-  const base = (TUNING.tapBase * colonyLaunchMultiplier(s) + ratePerSecond(s) * TUNING.tapRateSeconds) * upgradeMultiplier(s) * doctrineEffects(s).tapMult * crewTapMultiplier(s);
+  const base = (TUNING.tapBase * colonyLaunchMultiplier(s) + ratePerSecond(s) * TUNING.tapRateSeconds) * upgradeMultiplier(s) * doctrineEffects(s).tapMult;
   return base * (s.event?.kind === "meteors" ? TUNING.events.meteorTapMult : 1);
 }
 
@@ -454,23 +510,158 @@ export function buildingCost(index: number, owned: number, costMult = 1): number
   return Math.ceil(b.baseCost * b.growth ** owned * costMult);
 }
 
-export function costOf(s: ColonyState, index: number): number {
+function costMultFor(s: ColonyState, index: number): number {
   const d = doctrineEffects(s);
-  const id = BUILDINGS[index]!.id;
-  return buildingCost(index, s.counts[index] ?? 0, (d.costMult[id] ?? 1) * (d.costMult.all ?? 1) * crewCostMultiplier(s));
+  return (d.costMult[BUILDINGS[index]!.id] ?? 1) * (d.costMult.all ?? 1);
+}
+
+/** Ore price of the next machine of this kind (it rises with each one of the kind on the grid). */
+export function costOf(s: ColonyState, index: number): number {
+  return buildingCost(index, s.counts[index] ?? 0, costMultFor(s, index));
+}
+
+/** The top Mark a colony that has launched `launches` times can reach. */
+export function markMax(launches: number): number {
+  return TUNING.marks.max + TUNING.marks.perLaunch * launches;
+}
+
+/** Ore price of the next Mark of a machine kind (null at the top Mark). */
+export function markCost(s: ColonyState, index: number): number | null {
+  const m = s.mk[index] ?? 0;
+  if (!BUILDINGS[index] || m >= markMax(s.launches)) return null;
+  return Math.ceil(BUILDINGS[index]!.baseCost * TUNING.marks.firstCost * TUNING.marks.growth ** m * costMultFor(s, index));
+}
+
+/** Buys the next Mark of a kind: every machine of the kind makes more. Returns true on success. */
+export function buyMark(s: ColonyState, index: number): boolean {
+  const cost = markCost(s, index);
+  if (cost === null || s.ore < cost) return false;
+  s.ore -= cost;
+  s.mk[index] = (s.mk[index] ?? 0) + 1;
+  return true;
+}
+
+/** Ore a sale of the machine on a tile returns: a share of the price of the last machine of its kind bought. */
+export function refundAt(s: ColonyState, tile: number): number {
+  const k = s.grid[tile] ?? -1;
+  const n = s.counts[k] ?? 0;
+  return k < 0 || n <= 0 ? 0 : Math.floor(buildingCost(k, n - 1, costMultFor(s, k)) * TUNING.grid.refund);
+}
+
+/** Ore a move of the machine on a tile costs. */
+export function moveCostAt(s: ColonyState, tile: number): number {
+  const k = s.grid[tile] ?? -1;
+  const n = s.counts[k] ?? 0;
+  return k < 0 || n <= 0 ? 0 : Math.ceil(buildingCost(k, n - 1, costMultFor(s, k)) * TUNING.grid.moveFee);
 }
 
 export function canAfford(s: ColonyState, index: number): boolean {
   return s.ore >= costOf(s, index);
 }
 
-/** Buys one building if affordable. Returns true on success. */
-export function buy(s: ColonyState, index: number): boolean {
-  const cost = costOf(s, index);
-  if (s.ore < cost) return false;
+/**
+ * Ore a placement takes: the price of the new machine, less what the machine it replaces would sell for.
+ * Null when it is not allowed (no such tile or kind, or the same kind is already there).
+ */
+export function placeCost(s: ColonyState, kind: number, tile: number): number | null {
+  if (!BUILDINGS[kind] || !Number.isInteger(tile) || tile < 0 || tile >= s.grid.length) return null;
+  const there = s.grid[tile]!;
+  if (there === kind) return null;
+  return costOf(s, kind) - (there >= 0 ? refundAt(s, tile) : 0);
+}
+
+export function canPlace(s: ColonyState, kind: number, tile: number): boolean {
+  const c = placeCost(s, kind, tile);
+  return c !== null && s.ore >= c;
+}
+
+function remember(s: ColonyState, grid: number[], oreDelta: number): void {
+  s.undo = { grid, oreDelta, left: TUNING.grid.undoWindow };
+}
+
+/** Puts a new machine on a tile, replacing and selling the one there. Returns true on success. */
+export function place(s: ColonyState, kind: number, tile: number): boolean {
+  const cost = placeCost(s, kind, tile);
+  if (cost === null || s.ore < cost) return false;
+  const before = s.grid.slice();
   s.ore -= cost;
-  s.counts[index] = (s.counts[index] ?? 0) + 1;
+  s.grid[tile] = kind;
+  refreshLayout(s);
+  remember(s, before, -cost);
   return true;
+}
+
+/** Index of the first empty tile in reading order, or -1 when the board is full. */
+export function firstEmptyTile(s: ColonyState): number {
+  return s.grid.indexOf(-1);
+}
+
+/** Buys one machine on the first empty tile. Returns true on success (false if short of ore or the board is full). */
+export function buy(s: ColonyState, kind: number): boolean {
+  const tile = firstEmptyTile(s);
+  return tile >= 0 && place(s, kind, tile);
+}
+
+/** Sells the machine on a tile for a share of its price. Returns the ore returned (0 if the tile is empty). */
+export function sellAt(s: ColonyState, tile: number): number {
+  const k = s.grid[tile] ?? -1;
+  if (k < 0) return 0;
+  const refund = refundAt(s, tile);
+  const before = s.grid.slice();
+  s.grid[tile] = -1;
+  s.ore += refund;
+  refreshLayout(s);
+  remember(s, before, refund);
+  return refund;
+}
+
+/** Moves a machine to an empty tile for a fee. Returns true on success. */
+export function moveMachine(s: ColonyState, from: number, to: number): boolean {
+  const k = s.grid[from] ?? -1;
+  if (k < 0 || from === to || (s.grid[to] ?? 0) !== -1) return false;
+  const fee = moveCostAt(s, from);
+  if (s.ore < fee) return false;
+  const before = s.grid.slice();
+  s.ore -= fee;
+  s.grid[to] = k;
+  s.grid[from] = -1;
+  refreshLayout(s);
+  remember(s, before, -fee);
+  return true;
+}
+
+/** True while the last grid action can be undone (within `undoWindow` seconds, and the ore it needs is still there). */
+export function canUndo(s: ColonyState): boolean {
+  return !!s.undo && s.undo.left > 0 && s.ore - s.undo.oreDelta >= 0;
+}
+
+/** Undoes the last grid action, giving back the ore it cost or taking back what a sale paid. */
+export function undo(s: ColonyState): boolean {
+  if (!canUndo(s)) return false;
+  const u = s.undo!;
+  s.ore -= u.oreDelta;
+  s.grid = u.grid.slice();
+  s.undo = null;
+  refreshLayout(s);
+  return true;
+}
+
+/** What placing a machine would change, for the tile highlights: its cost, the change in ore per second, and the multiplier its tile would give it. */
+export function previewPlace(s: ColonyState, kind: number, tile: number): { cost: number; gain: number; mult: number } | null {
+  const cost = placeCost(s, kind, tile);
+  if (cost === null) return null;
+  const grid = s.grid.slice();
+  grid[tile] = kind;
+  const after = computeLayout(grid, dimsOf(s), veinTiles(s.launches));
+  return { cost, gain: rateWith(s, after) - ratePerSecond(s), mult: after.mult[tile] ?? 0 };
+}
+
+/** What the next Mark of a kind would change: its cost and the change in ore per second. */
+export function previewMark(s: ColonyState, index: number): { cost: number; gain: number } | null {
+  const cost = markCost(s, index);
+  if (cost === null) return null;
+  const next = { ...s, mk: s.mk.map((m, i) => (i === index ? m + 1 : m)) };
+  return { cost, gain: rateWith(next) - ratePerSecond(s) };
 }
 
 /** Adds mined ore, limited by what is left in the rock. Returns the amount added. */
@@ -482,38 +673,20 @@ export function mine(s: ColonyState, amount: number): number {
   return got;
 }
 
-/** One tap on the rock. Returns the ore gained (0 once the rock is mined out). */
+/** One tap. Returns the ore gained (0 once the rock is mined out). */
 export function tap(s: ColonyState): number {
   s.taps++;
   return mine(s, tapValue(s));
 }
 
-/**
- * Runs buildings for `seconds`. Returns the ore gained. Same code for live and offline time.
- * Runs in pieces so crew that finishes retooling starts working at the right moment.
- */
+/** Runs the machines for `seconds`. Returns the ore gained. Same code for live and offline time. */
 export function advance(s: ColonyState, seconds: number): number {
   if (!(seconds > 0)) return 0;
-  let left = seconds;
-  let gained = 0;
-  while (left > 0) {
-    let dt = left;
-    for (const r of s.retool) if (r > 0 && r < dt) dt = r;
-    const made = metalPerSecond(s) * dt;
-    s.metal += made;
-    s.metalTotal += made;
-    gained += mine(s, ratePerSecond(s) * dt);
-    left -= dt;
-    for (let i = 0; i < s.retool.length; i++) {
-      const r = s.retool[i] ?? 0;
-      if (r <= 0) continue;
-      if (r - dt <= 1e-9) {
-        s.retool[i] = 0;
-        s.fresh[i] = 0;
-      } else s.retool[i] = r - dt;
-    }
-  }
-  return gained;
+  const made = metalPerSecond(s) * seconds;
+  s.metal += made;
+  s.metalTotal += made;
+  if (s.undo) s.undo.left -= seconds;
+  return mine(s, ratePerSecond(s) * seconds);
 }
 
 /** Minimal random source for events: anything with `next()` in [0, 1). The scene passes a seeded Rng. */
@@ -539,29 +712,24 @@ export function stepEvent(s: ColonyState, dt: number, rng: RandomSource): Colony
   }
   s.nextEvent -= dt;
   if (s.nextEvent > 0) return null;
-  const total = ev.weights.vein + ev.weights.meteors + ev.weights.seam;
-  let roll = rng.next() * total;
-  let kind: EventKind = (roll -= ev.weights.vein) < 0 ? "vein" : (roll -= ev.weights.meteors) < 0 ? "meteors" : "seam";
-  // A rich seam needs a line to boost: one the colony owns, picked evenly. With no machines yet it is a vein instead.
-  const owned = BUILDINGS.map((_, i) => i).filter((i) => (s.counts[i] ?? 0) > 0);
-  if (kind === "seam" && owned.length === 0) kind = "vein";
-  const line = kind === "seam" ? owned[Math.floor(rng.next() * owned.length)]! : undefined;
-  s.event = { kind, left: ev.life[kind], angle: -Math.PI * 0.15 - rng.next() * Math.PI * 0.7, ...(line !== undefined ? { line } : {}) };
+  const total = ev.weights.glint + ev.weights.meteors;
+  const kind: EventKind = rng.next() * total < ev.weights.glint ? "glint" : "meteors";
+  s.event = { kind, left: ev.life[kind], angle: -Math.PI * 0.15 - rng.next() * Math.PI * 0.7 };
   return s.event;
 }
 
-/** Ore a vein would pay right now. */
-export function veinValue(s: ColonyState): number {
-  const base = Math.max(ratePerSecond(s) * TUNING.events.veinSeconds, tapValue(s) * TUNING.events.veinMinTaps);
-  return base * doctrineEffects(s).veinMult;
+/** Ore a glint would pay right now. */
+export function glintValue(s: ColonyState): number {
+  const base = Math.max(ratePerSecond(s) * TUNING.events.glintSeconds, tapValue(s) * TUNING.events.glintMinTaps);
+  return base * doctrineEffects(s).glintMult;
 }
 
-/** Taps a vein: pays ore, ends the event. Returns the ore gained (0 if there is no vein). */
-export function collectVein(s: ColonyState): number {
-  if (s.event?.kind !== "vein") return 0;
-  const got = mine(s, veinValue(s));
+/** Taps a glint: pays ore, ends the event. Returns the ore gained (0 if there is no glint). */
+export function collectGlint(s: ColonyState): number {
+  if (s.event?.kind !== "glint") return 0;
+  const got = mine(s, glintValue(s));
   s.event = null;
-  s.veins++;
+  s.glints++;
   s.nextEvent = TUNING.events.gap[0] * doctrineEffects(s).eventGapMult;
   return got;
 }
@@ -570,20 +738,20 @@ export function canLaunch(s: ColonyState): boolean {
   return rockLeft(s) <= 0;
 }
 
-/** Launch to a bigger rock: buildings and ore reset, the launch bonus stays. */
+/** Launch to a bigger rock: machines and ore reset, the board grows, the launch bonus stays. */
 export function launch(s: ColonyState): boolean {
   if (!canLaunch(s)) return false;
   s.launches++;
   s.ore = 0;
   s.mined = 0;
-  s.counts = BUILDINGS.map(() => 0);
+  s.grid = emptyGrid(s.launches);
+  s.mk = BUILDINGS.map(() => 0);
+  s.built = BUILDINGS.map(() => 0);
+  s.undo = null;
+  refreshLayout(s);
   // Metal and upgrades are permanent, like the launch bonus. Doctrines are not: each rock gets a fresh choice. A running event ends with the rock.
   s.event = null;
   s.doctrine = DOCTRINES.map(() => -1);
-  // Crew goes back to the pool (it is one bigger: a launch is a crew each); lines start unstaffed on the new rock.
-  s.crew = BUILDINGS.map(() => 0);
-  s.fresh = BUILDINGS.map(() => 0);
-  s.retool = BUILDINGS.map(() => 0);
   return true;
 }
 

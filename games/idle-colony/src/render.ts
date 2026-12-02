@@ -1,29 +1,23 @@
 import { darken, displayStyle, hatchRect, inkCircle, inkColour, inkPoly, inkRect, objectRadius } from "@bg/core";
 import { Container, Graphics, Text } from "pixi.js";
-import { rockCapacity, type ColonyEvent, type ColonyState } from "./sim/economy";
+import { BOARD_AREA, geometryOf, tileRect, type TilePreview } from "./board";
+import { formatNumber } from "./format";
+import { BUILDINGS, veinTiles, type ColonyEvent, type ColonyState } from "./sim/economy";
 import { theme } from "./theme";
 
 /**
- * The colony view: a lumpy rock that fills up with buildings and drones as
- * the player buys them, plus floating "+12" pops. Plain Graphics only.
+ * The colony view: a slab of rock with a board of tiles on it. Machines stand on tiles, ore veins are gold diamonds, power
+ * lines run along the row and column of every Habitat, and each machine shows the multiplier its place gives it. While a
+ * machine kind is picked, every tile shows what putting it there would add. Plain Graphics only.
  */
 
 /** "#rrggbb" to the number the particle system wants. */
 export const hexNum = (hex: string): number => parseInt(hex.slice(1), 16);
 
-export const ROCK = { x: 390, y: 400, r: 220 };
-
-/** Buildings drawn on the rock surface (beyond this they are counted, not drawn). */
-const MAX_DRAWN_PER_KIND = 24;
-const MAX_DRONES = 40;
-const MAX_PADS = 16;
-const GOLDEN = 2.399963;
-
 const M = theme.materials;
 const COLORS = {
   rock: M.stone!,
   rockDark: darken(M.stone!, 0.5),
-  rockLight: theme.colors.text,
   ore: M.gold!,
   smelter: M.fire!,
   smelterChimney: darken(M.fire!, 0.5),
@@ -33,8 +27,30 @@ const COLORS = {
   droneCore: darken(M.sand!, 0.7),
   light: theme.colors.text,
   meteor: M.fire!,
-  surge: M.glow!,
+  good: theme.colors.positive,
+  bad: theme.colors.danger,
 };
+
+/** The fill colour of each machine kind, in `BUILDINGS` order (shop rows and particles use it too). */
+export const KIND_COLORS = [COLORS.drone, COLORS.smelter, COLORS.habitat, COLORS.drill];
+
+/** What the board is showing besides the machines. */
+export interface BoardMarks {
+  /** Machine kind being placed (-1 = none): tiles show what it would add. */
+  armed: number;
+  /** One preview per tile for the armed kind (empty when none is armed). */
+  previews: readonly (TilePreview | null)[];
+  /** The tile the preview likes best, or -1. */
+  best: number;
+  /** The tile whose machine is selected, or -1. */
+  selected: number;
+  /** The tile a machine is being moved from, or -1. */
+  moving: number;
+  /** Can the player afford the armed kind now? (Unaffordable previews are shown dimmed.) */
+  canPay: boolean;
+}
+
+export const NO_MARKS: BoardMarks = { armed: -1, previews: [], best: -1, selected: -1, moving: -1, canPay: true };
 
 interface Pop {
   text: Text;
@@ -42,38 +58,41 @@ interface Pop {
   life: number;
 }
 
+const MAX_TILES = 48;
+
 export class ColonyView {
   readonly root = new Container();
   private readonly stars = new Graphics();
-  private readonly rockBody = new Graphics();
-  private readonly rock = new Container();
-  private readonly buildings = new Graphics();
-  private readonly drones = new Graphics();
-  private readonly glow = new Graphics();
+  private readonly slab = new Graphics();
+  private readonly tiles = new Graphics();
+  private readonly lines = new Graphics();
   private readonly eventGfx = new Graphics();
+  private readonly labels: Text[] = [];
   private readonly popLayer = new Container();
   private readonly pops: Pop[] = [];
-  private builtKey = "";
-  private squash = 0;
-  /** Rock outline radius per angle step, so buildings sit on the surface. */
-  private readonly outline: number[] = [];
+  private slabKey = "";
 
   constructor() {
-    // Lumpy outline: a fixed sum of sines, so every colony gets the same rock.
-    for (let i = 0; i < 48; i++) {
-      const a = (i / 48) * Math.PI * 2;
-      this.outline.push(1 + 0.07 * Math.sin(a * 3 + 1) + 0.05 * Math.sin(a * 5 + 2) + 0.03 * Math.sin(a * 9));
-    }
     this.drawStars();
-    this.drawRock();
-    this.rock.position.set(ROCK.x, ROCK.y);
-    this.rock.addChild(this.glow, this.rockBody, this.buildings, this.drones);
-    this.root.addChild(this.stars, this.rock, this.eventGfx, this.popLayer);
+    for (let i = 0; i < MAX_TILES; i++) {
+      const t = new Text({ text: "", style: displayStyle(theme, 31, { stroke: { color: theme.colors.ink, width: 5 } }) });
+      t.anchor.set(0.5);
+      t.visible = false;
+      this.labels.push(t);
+    }
+    this.root.addChild(this.stars, this.slab, this.tiles, this.lines, ...this.labels, this.eventGfx, this.popLayer);
   }
 
-  /** Called on a tap on the rock: a little squash and a "+N" pop. */
-  tapAt(x: number, y: number, label: string): void {
-    this.squash = 1;
+  /** Where the glint sits: out on an ellipse around the board, so it never hides a tile for long. */
+  glintPosition(s: ColonyState, angle: number): { x: number; y: number } {
+    const g = geometryOf(s);
+    const cx = g.x + (g.cols * g.tile) / 2;
+    const cy = g.y + (g.rows * g.tile) / 2;
+    return { x: cx + Math.cos(angle) * (g.cols * g.tile * 0.5), y: cy + Math.sin(angle) * (g.rows * g.tile * 0.5) };
+  }
+
+  /** A "+N" pop that rises from a point. */
+  popAt(x: number, y: number, label: string): void {
     let pop = this.pops.find((p) => p.life <= 0) ?? (this.pops.length >= 30 ? this.pops[0] : undefined);
     if (!pop) {
       const text = new Text({ text: "", style: displayStyle(theme, 32, { fill: theme.colors.accent, stroke: { color: theme.colors.ink, width: 5 } }) });
@@ -90,54 +109,66 @@ export class ColonyView {
     pop.vy = -90;
   }
 
-  /** Draws the ore event: a glowing vein to tap on the rock, or a pulsing ring for a meteor shower or a surge. */
-  drawEvent(ev: ColonyEvent | null, time: number): void {
+  /** Draws the ore event: a glowing glint to tap near the board, or a pulsing ring and streaks for a meteor shower. */
+  drawEvent(s: ColonyState, ev: ColonyEvent | null, time: number): void {
     const g = this.eventGfx.clear();
     if (!ev) return;
     const pulse = 0.5 + 0.5 * Math.sin(time * 8);
-    if (ev.kind === "vein") {
-      const x = ROCK.x + Math.cos(ev.angle) * ROCK.r * 0.78;
-      const y = ROCK.y + Math.sin(ev.angle) * ROCK.r * 0.78;
+    if (ev.kind === "glint") {
+      const { x, y } = this.glintPosition(s, ev.angle);
       const fade = Math.min(1, ev.left / 2);
       g.circle(x, y, 48 + pulse * 10).fill({ color: COLORS.ore, alpha: 0.2 * fade });
       g.circle(x, y, 30).fill({ color: COLORS.ore, alpha: 0.95 * fade }).stroke({ color: COLORS.light, width: 4, alpha: fade });
       g.poly([x, y - 16, x + 11, y, x, y + 16, x - 11, y]).fill({ color: COLORS.light, alpha: fade });
       return;
     }
-    const color = ev.kind === "meteors" ? COLORS.meteor : COLORS.surge;
-    g.circle(ROCK.x, ROCK.y, ROCK.r + 16 + pulse * 6).stroke({ color, width: 7, alpha: 0.35 + 0.35 * pulse });
-    if (ev.kind === "meteors") {
-      // A few streaks falling past the rock.
-      for (let i = 0; i < 6; i++) {
-        const x = ROCK.x - 260 + ((i * 97 + time * 220) % 520);
-        const y = ROCK.y - 300 + ((i * 131 + time * 380) % 560);
-        g.moveTo(x, y).lineTo(x - 26, y - 44).stroke({ color: COLORS.meteor, width: 4, alpha: 0.7 });
-      }
+    const geo = geometryOf(s);
+    g.roundRect(geo.x - 14, geo.y - 14, geo.cols * geo.tile + 28, geo.rows * geo.tile + 28, 36).stroke({ color: COLORS.meteor, width: 7, alpha: 0.35 + 0.35 * pulse });
+    for (let i = 0; i < 6; i++) {
+      const x = BOARD_AREA.x + ((i * 97 + time * 220) % BOARD_AREA.w);
+      const y = BOARD_AREA.y - 40 + ((i * 131 + time * 380) % (BOARD_AREA.h + 40));
+      g.moveTo(x, y).lineTo(x - 26, y - 44).stroke({ color: COLORS.meteor, width: 4, alpha: 0.7 });
     }
   }
 
-  draw(s: ColonyState, time: number, dt: number, canTap: boolean): void {
-    const mined = Math.min(1, s.mined / rockCapacity(s));
-    // The rock shrinks a little as it is mined out.
-    const base = 1 - 0.25 * mined;
-    this.squash = Math.max(0, this.squash - dt * 6);
-    const sq = this.squash * 0.05;
-    this.rock.scale.set(base * (1 + sq), base * (1 - sq));
-
-    const key = `${s.counts.join(",")}|${s.launches}`;
-    if (key !== this.builtKey) {
-      this.builtKey = key;
-      this.drawBuildings(s);
+  draw(s: ColonyState, time: number, dt: number, marks: BoardMarks): void {
+    const geo = geometryOf(s);
+    const key = `${geo.cols}x${geo.rows}|${s.launches}`;
+    if (key !== this.slabKey) {
+      this.slabKey = key;
+      this.drawSlab(s);
     }
-    this.drawDrones(s.counts[0] ?? 0, time);
-
-    const pulse = canTap ? 0.18 + 0.08 * Math.sin(time * 3) : 0.1;
-    this.glow
-      .clear()
-      .circle(0, 0, ROCK.r * 1.18)
-      .fill({ color: COLORS.ore, alpha: pulse * 0.5 })
-      .circle(0, 0, ROCK.r * 1.08)
-      .fill({ color: COLORS.ore, alpha: pulse });
+    const veins = new Set(veinTiles(s.launches));
+    const g = this.tiles.clear();
+    const pulse = 0.5 + 0.5 * Math.sin(time * 6);
+    for (let i = 0; i < geo.cols * geo.rows; i++) {
+      const r = tileRect(geo, i);
+      const k = s.grid[i] ?? -1;
+      const vein = veins.has(i);
+      const pre = marks.armed >= 0 ? marks.previews[i] : null;
+      // Tile floor: dark rock, gold-tinted on a vein, a machine-coloured wash under a machine.
+      g.roundRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6, 10).fill({ color: vein ? COLORS.ore : COLORS.rockDark, alpha: vein ? 0.22 : 0.5 });
+      if (k >= 0) g.roundRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6, 10).fill({ color: KIND_COLORS[k]!, alpha: 0.2 });
+      g.roundRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6, 10).stroke({ color: vein ? COLORS.ore : COLORS.light, width: vein ? 3 : 1.5, alpha: vein ? 0.9 : 0.25 });
+      if (vein) {
+        // A gold diamond in the corner: the vein shows by shape as well as colour.
+        const dx = r.x + r.w - 20;
+        const dy = r.y + 20;
+        g.poly([dx, dy - 11, dx + 8, dy, dx, dy + 11, dx - 8, dy]).fill(COLORS.ore).stroke({ color: COLORS.light, width: 1.5 });
+      }
+      if (k >= 0) this.drawMachine(g, k, r.x + r.w / 2, r.y + r.h / 2 - r.h * 0.08, r.w);
+      // Highlights.
+      if (marks.armed >= 0 && pre) {
+        const good = pre.gain > 0;
+        g.roundRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6, 10).fill({ color: good ? COLORS.good : COLORS.bad, alpha: marks.canPay ? 0.18 : 0.08 });
+      }
+      if (i === marks.best) g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 12).stroke({ color: COLORS.light, width: 3 + pulse * 3 });
+      if (i === marks.selected) g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 12).stroke({ color: theme.colors.accent, width: 5 });
+      if (i === marks.moving) g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 12).stroke({ color: theme.colors.accent, width: 5, alpha: 0.5 + 0.5 * pulse });
+      this.setLabel(i, s, r, k, pre, marks);
+    }
+    for (let i = geo.cols * geo.rows; i < MAX_TILES; i++) this.labels[i]!.visible = false;
+    this.drawLines(s, geo, time);
 
     for (const p of this.pops) {
       if (p.life <= 0) continue;
@@ -148,9 +179,58 @@ export class ColonyView {
     }
   }
 
-  private surface(angle: number): number {
-    const t = (((angle / (Math.PI * 2)) % 1) + 1) % 1;
-    return ROCK.r * this.outline[Math.floor(t * this.outline.length) % this.outline.length]!;
+  /** One label per tile: while a kind is armed, the gain a placement would give; otherwise the multiplier of the machine standing there. */
+  private setLabel(i: number, s: ColonyState, r: { x: number; y: number; w: number; h: number }, k: number, pre: TilePreview | null | undefined, marks: BoardMarks): void {
+    const t = this.labels[i]!;
+    let text = "";
+    let fill: string = COLORS.light;
+    if (marks.armed >= 0 && pre) {
+      text = `${pre.gain >= 0 ? "+" : "-"}${formatNumber(Math.abs(pre.gain))}`;
+      fill = pre.gain > 0 ? COLORS.good : COLORS.bad;
+    } else if (k >= 0) {
+      const m = s.layout.mult[i] ?? 0;
+      text = `x${m.toFixed(1)}`;
+      fill = m > 1.05 ? COLORS.good : m < 0.95 ? COLORS.bad : COLORS.light;
+    }
+    t.visible = text !== "";
+    if (!t.visible) return;
+    if (t.text !== text) t.text = text;
+    t.style.fill = fill;
+    t.position.set(r.x + r.w / 2, r.y + r.h - 20);
+    t.scale.set(1);
+    t.scale.set(Math.min(1, (r.w - 10) / t.width));
+    t.alpha = marks.armed >= 0 && !marks.canPay ? 0.6 : 1;
+  }
+
+  /** A machine glyph, scaled to the tile. */
+  private drawMachine(g: Graphics, kind: number, x: number, y: number, tile: number): void {
+    const k = tile / 100;
+    if (kind === 0) {
+      g.circle(x, y, 17 * k).fill(COLORS.drone).stroke({ color: theme.colors.ink, width: 2 });
+      g.circle(x, y, 7 * k).fill(COLORS.droneCore);
+    } else if (kind === 1) {
+      inkRect(g, theme, x - 17 * k, y - 15 * k, 34 * k, 30 * k, objectRadius(theme, 34, 30), COLORS.smelter, { width: 3, seed: 3 });
+      inkRect(g, theme, x + 4 * k, y - 29 * k, 9 * k, 16 * k, 2, COLORS.smelterChimney, { width: 2.5, seed: 4 });
+    } else if (kind === 2) {
+      inkCircle(g, theme, x, y, 21 * k, COLORS.habitat, { width: 3, seed: 5 });
+      g.circle(x, y, 7 * k).fill(COLORS.light);
+    } else {
+      inkPoly(g, theme, [x - 15 * k, y + 15 * k, x + 15 * k, y + 15 * k, x, y - 24 * k], COLORS.drill, { width: 3, seed: 6 });
+    }
+  }
+
+  /** Power lines: a faint line along the row and column of every Habitat (the machines of other kinds on them are boosted). */
+  private drawLines(s: ColonyState, geo: ReturnType<typeof geometryOf>, time: number): void {
+    const g = this.lines.clear();
+    s.grid.forEach((k, i) => {
+      if (k < 0 || BUILDINGS[k]!.line <= 0) return;
+      const r = tileRect(geo, i);
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2;
+      const a = 0.18 + 0.1 * Math.sin(time * 3);
+      g.moveTo(geo.x + 6, cy).lineTo(geo.x + geo.cols * geo.tile - 6, cy).stroke({ color: COLORS.habitat, width: 4, alpha: a });
+      g.moveTo(cx, geo.y + 6).lineTo(cx, geo.y + geo.rows * geo.tile - 6).stroke({ color: COLORS.habitat, width: 4, alpha: a });
+    });
   }
 
   private drawStars(): void {
@@ -162,88 +242,29 @@ export class ColonyView {
     }
   }
 
-  private drawRock(): void {
+  /** The rock the board is cut into: a lumpy slab behind the tiles, redrawn when the board changes size. */
+  private drawSlab(s: ColonyState): void {
+    const geo = geometryOf(s);
+    const g = this.slab.clear();
+    const w = geo.cols * geo.tile;
+    const h = geo.rows * geo.tile;
+    const cx = geo.x + w / 2;
+    const cy = geo.y + h / 2;
     const pts: number[] = [];
-    this.outline.forEach((k, i) => {
-      const a = (i / this.outline.length) * Math.PI * 2;
-      pts.push(Math.cos(a) * ROCK.r * k, Math.sin(a) * ROCK.r * k);
-    });
-    inkPoly(this.rockBody, theme, pts, COLORS.rock, { width: 5, seed: 17 });
-    // Hatched shading on the lower right, where the rock turns away from the light.
-    hatchRect(this.rockBody, 20, 70, 110, 70, inkColour(theme, COLORS.rock), 0.5, 10, 2);
-    hatchRect(this.rockBody, -120, 110, 80, 50, inkColour(theme, COLORS.rock), 0.4, 10, 2);
-    // Craters.
-    const craters: [number, number, number][] = [
-      [-80, -60, 34],
-      [70, 40, 26],
-      [-30, 90, 20],
-      [100, -90, 16],
-      [-130, 40, 14],
-    ];
-    for (const [x, y, r] of craters) {
-      inkCircle(this.rockBody, theme, x, y, r, COLORS.rockDark, { width: 3, seed: Math.round(x + y) });
-    }
-    // Ore veins.
-    for (let i = 0; i < 9; i++) {
-      const a = i * GOLDEN * 2;
-      const d = ROCK.r * (0.3 + 0.5 * ((i * 37) % 10) / 10);
-      inkCircle(this.rockBody, theme, Math.cos(a) * d, Math.sin(a) * d, 7, COLORS.ore, { width: 2.5, seed: i + 3 });
-    }
-  }
-
-  /** Smelters, habitats and drills sit on the rock surface in a fixed order, so the rock fills up. */
-  private drawBuildings(s: ColonyState): void {
-    const g = this.buildings.clear();
-    const kinds: [number, (x: number, y: number, a: number) => void][] = [
-      [s.counts[1] ?? 0, (x, y) => {
-        inkRect(g, theme, x - 11, y - 11, 22, 22, objectRadius(theme, 22, 22), COLORS.smelter, { width: 3, seed: 3 });
-        inkRect(g, theme, x + 3, y - 22, 7, 12, 2, COLORS.smelterChimney, { width: 2.5, seed: 4 });
-      }],
-      [s.counts[2] ?? 0, (x, y) => {
-        inkCircle(g, theme, x, y, 13, COLORS.habitat, { width: 3, seed: 5 });
-        g.circle(x, y, 4).fill(COLORS.light);
-      }],
-      [s.counts[3] ?? 0, (x, y, a) => {
-        const c = Math.cos(a);
-        const sn = Math.sin(a);
-        // A small tower pointing outward from the rock.
-        inkPoly(g, theme, [x - sn * 10, y + c * 10, x + sn * 10, y - c * 10, x + c * 34, y + sn * 34], COLORS.drill, { width: 3, seed: 6 });
-      }],
-    ];
-    // Landing pads: every drone bought lights a pad on the inner rock, so the very first purchase visibly changes the rock.
-    const pads = Math.min(s.counts[0] ?? 0, MAX_PADS);
-    for (let i = 0; i < pads; i++) {
-      const a = i * GOLDEN + 2;
-      const d = this.surface(a) * (0.3 + 0.2 * ((i * 7) % 5) / 4);
-      g.circle(Math.cos(a) * d, Math.sin(a) * d, 11).fill({ color: COLORS.drone, alpha: 0.25 });
-      g.circle(Math.cos(a) * d, Math.sin(a) * d, 5).fill(COLORS.light);
-    }
-    let slot = 0;
-    kinds.forEach(([count, drawOne], kind) => {
-      const n = Math.min(count, MAX_DRAWN_PER_KIND);
-      for (let i = 0; i < n; i++, slot++) {
-        // Golden-angle spiral around the rim, alternating rim and inner ring.
-        const a = slot * GOLDEN + kind * 0.7;
-        const ring = slot % 3 === 2 ? 0.62 : 0.86;
-        const d = this.surface(a) * ring;
-        drawOne(Math.cos(a) * d, Math.sin(a) * d, a);
-      }
-    });
-    // The colony beacon: one light per launch.
-    for (let i = 0; i < Math.min(s.launches, 8); i++) g.star(-40 + i * 12, -ROCK.r * 0.2, 5, 6, 3).fill(COLORS.light);
-  }
-
-  private drawDrones(count: number, time: number): void {
-    const g = this.drones.clear();
-    const n = Math.min(count, MAX_DRONES);
+    const n = 48;
     for (let i = 0; i < n; i++) {
-      const speed = 0.4 + (i % 5) * 0.08;
-      const a = time * speed + i * GOLDEN;
-      const d = ROCK.r * (1.12 + (i % 4) * 0.07);
-      const x = Math.cos(a) * d;
-      const y = Math.sin(a) * d * 0.85;
-      g.circle(x, y, 6).fill(COLORS.drone).circle(x, y, 2.5).fill(COLORS.droneCore);
+      const a = (i / n) * Math.PI * 2;
+      // A rounded rectangle (superellipse) with a fixed lumpy wobble, so every colony has the same rock.
+      const c = Math.cos(a);
+      const sn = Math.sin(a);
+      const e = 0.2;
+      const rx = (w / 2 + 26) * Math.sign(c) * Math.abs(c) ** e;
+      const ry = (h / 2 + 26) * Math.sign(sn) * Math.abs(sn) ** e;
+      const lump = 1 + 0.025 * Math.sin(a * 3 + 1) + 0.02 * Math.sin(a * 7 + 2);
+      pts.push(cx + rx * lump, cy + ry * lump);
     }
+    inkPoly(g, theme, pts, COLORS.rock, { width: 5, seed: 17 });
+    hatchRect(g, geo.x + w * 0.55, geo.y + h + 6, w * 0.4, 14, inkColour(theme, COLORS.rock), 0.5, 10, 2);
   }
 }
 
