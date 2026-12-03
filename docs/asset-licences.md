@@ -9,8 +9,10 @@ Everything a game ships in its `public/` folder. Rows with status `claimed` rest
 | Merge Dock sound effects | 8 | Kenney (kenney.nl) | CC0 1.0 | verified | games/merge-dock/public/CREDITS.md, one row per file; licence texts in games/merge-dock/public/credits/ |
 | Merge Dock music | 1 | Abstraction (Benjamin Burnes, Tallbeard Studios) | CC0 1.0 | verified | games/merge-dock/public/CREDITS.md and credits/abstraction-music-loop-bundle_LICENSE.txt |
 | Merge Dock credits and licence texts | 5 | copied from the source packs | licence texts, not assets | verified | the files themselves |
-| Sound effects from Kenney Interface Sounds | 34 | Kenney (kenney.nl) | CC0 1.0 | claimed | comment in each game's main.ts ('Kenney Interface Sounds (CC0)'); the pack licence is copied in games/merge-dock/public/credits/kenney-interface-sounds_License.txt. Not checked file by file. |
-| Fonts (SIL Open Font License) | 52 | the font authors, per family | OFL-1.1 | verified | the <family>-OFL.txt next to each file (npm run assets fails if it is missing); docs/art-directions.md records the 29 Nov check of the new families |
-| Font licence texts | 51 | the font authors | OFL-1.1 text, not an asset | verified | the files themselves |
+| Beam Blend sound effects | 3 | Kenney (kenney.nl) | CC0 1.0 | verified | games/light-puzzle/public/CREDITS.md: each file matched to its original in the pack by waveform comparison (3 Dec 2026); licence text in games/light-puzzle/public/credits/ |
+| Beam Blend credits and licence texts | 2 | copied from the source pack | licence texts, not assets | verified | the files themselves |
+| Sound effects from Kenney Interface Sounds | 4 | Kenney (kenney.nl) | CC0 1.0 | claimed | comment in each game's main.ts ('Kenney Interface Sounds (CC0)'); the pack licence is copied in games/merge-dock/public/credits/kenney-interface-sounds_License.txt. Not checked file by file. |
+| Fonts (SIL Open Font License) | 25 | the font authors, per family | OFL-1.1 | verified | the <family>-OFL.txt next to each file (npm run assets fails if it is missing); docs/art-directions.md records the 29 Nov check of the new families |
+| Font licence texts | 24 | the font authors | OFL-1.1 text, not an asset | verified | the files themselves |
 | Letterfall word list | 1 | Alan Beale (ENABLE word list) | Public Domain | verified | games/letterfall/public/LICENSE-words.txt quotes the release statement |
 | Letterfall word list licence | 1 | ENABLE authors | licence text, not an asset | verified | the file itself |
