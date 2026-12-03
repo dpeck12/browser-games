@@ -53,7 +53,7 @@ describe.skipIf(!OUT)("Beam Blend meta parity export", () => {
       const par = daily ? 3 + Math.floor(rnd() * 6) : lv.par;
       const moves = par + (rnd() < 0.6 ? 0 : Math.floor(rnd() * 4)) - (rnd() < 0.1 && par > 1 ? 1 : 0);
       const assisted = rnd() < 0.2;
-      let rec;
+      let rec: ReturnType<typeof recordSolveMeta>;
       if (daily) {
         rec = recordSolveMeta(meta, p, LEVELS, { daily: true, moves, par, prevBest: undefined, assisted });
       } else {
@@ -105,7 +105,7 @@ describe.skipIf(!OUT)("Beam Blend meta parity export", () => {
       { streak: { count: "x", best: null, last: "2026-02-30" } },
       { daily: { day: "2026-12-01", done: true, best: 4 }, reward: { last: "2026-12-01", total: 12.7 } },
       { daily: { day: "", done: true, best: "no" } },
-      { collected: ["world-1", "world-1", 3, "world-9"], unlocked: ["stars-10", "ghost", 7], stats: { solves: 3, perfects: "a", stars: 1e999 } },
+      { collected: ["world-1", "world-1", 3, "world-9"], unlocked: ["stars-10", "ghost", 7], stats: { solves: 3, perfects: "a", stars: Number.POSITIVE_INFINITY } },
       { history: [{ day: "2026-12-01", score: 4 }, { day: "bad", score: 1 }, { day: "2026-12-02", score: "x" }, { day: "2026-12-03", score: 6 }] },
       { history: Array.from({ length: 40 }, (_, i) => ({ day: `2026-11-${String((i % 28) + 1).padStart(2, "0")}`, score: i })) },
     ];
