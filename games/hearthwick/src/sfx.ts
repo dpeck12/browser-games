@@ -31,6 +31,7 @@ export const SFX = {
 /**
  * Hearthwick's music: slow (70 bpm), soft plucked and felted tones, pentatonic-leaning major. Written from music-theory rules,
  * not chosen by ear: a person has to listen and approve or change it before release (docs/music.md).
+ * Melody sits E3 to B4 (transpose 0, filter 1600 Hz) after Dan said "too high pitched" (3 Dec 2026, #313); was transpose 24, 2200 Hz.
  */
 export const HEARTHWICK_MUSIC: MusicConfig = {
   name: "hearthwick",
@@ -44,7 +45,7 @@ export const HEARTHWICK_MUSIC: MusicConfig = {
   volume: 0.16,
   layers: {
     pad: { wave: "sine", minEnergy: 0, gain: 0.55, attack: 1.4, release: 2, filterHz: 1100, detune: 5 },
-    melody: { wave: "triangle", minEnergy: 0.15, gain: 0.32, transpose: 24, attack: 0.02, release: 1.1, filterHz: 2200, density: 0.3 },
+    melody: { wave: "triangle", minEnergy: 0.15, gain: 0.32, transpose: 0, attack: 0.02, release: 1.1, filterHz: 1600, density: 0.3 },
     bass: { wave: "sine", minEnergy: 0.25, gain: 0.4, transpose: -12, attack: 0.05, release: 0.8, filterHz: 420, density: 0 },
   },
 };
