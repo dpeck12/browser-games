@@ -2,7 +2,7 @@
 
 - **Folder:** `games/hearthwick` (built 2026-11-29, ticket #241; the sections below say where the build differs from the first draft)
 - **Doc type:** intent (written 2026-11-28), updated after the first build on 2026-11-29. Lines that carry a number from the code name their file; the rest are still targets
-- **Last checked against the code:** 2026-11-29, the commit that adds `games/hearthwick` (sim, scene, meta, tests). Not hand-played and not on a real phone; every claim about feel is still a target.
+- **Last checked against the code:** 2026-12-03, the village panel rework (#312, `src/village-panel.ts`, `src/buildings.ts`, `src/mend.ts`); the rest 2026-11-29. Dan hand-played the 2 Dec build and found the village panel unclear (it was nine grey slabs); not on a real phone; every claim about feel is still a target.
 - **Owner:** Dan Peck
 - **Related:** ticket #241 (parent #240). Replaces Tidal Merge; retiring it is #246 and waits for a playable Hearthwick build. Status log: [docs/games/hearthwick.md](../games/hearthwick.md).
 
@@ -179,6 +179,14 @@ End-of-level screen (win)
 +--------------------------------------------------------------+
 ```
 
+**Village panel rework (#312, 3 Dec 2026).** Dan hand-played the build and said the panel did not relate to the game: nine grey slabs, one with a purple box, three unlabelled stars. What changed, all in the right column of the play screen and on the title:
+
+- **Shapes.** Each building is a recognisable paper cut-out (`src/buildings.ts`): bakery with chimney and loaf sign, well with roof and bucket, inn with big door and hanging sign, chapel with steeple and cross, smithy with anvil and chimney, mill with sails, library with columns and books under the pediment, market with a striped awning and fruit, clock tower with a clock face. Four layers, one per level cleared in it: 1 walls, 2 roof, 3 door and trimmings, 4 lit windows (and smoke, forge glow, lamps, turning sails). An unbuilt layer is grey under snow; the snow thins as the building is mended.
+- **Which one and how far.** The building being mended has an accent-tinted card, a frame, a hammer badge, and the header line above the grid reads "Bakery: level 2 of 4" with four pips at its right (cleared level = filled green, level in play = accent ring with a dot, not yet = empty ring, so the three states differ in shape as well as colour). The title shows "Next: Bakery, level 1 of 4", the same four pips under the highlighted building, and its name on an accent tab. In a level the nine names are not drawn under the buildings (a 31 unit name would take half of each 85 unit cell); the header names the one in play and the title and map name all nine.
+- **The repair.** On a cleared level the end panel draws the building at 230 x 176 units, filling the new layer in from grey to colour over 1.2 s after a 0.25 s wait (`repairStage`), then the line "Bakery: 3 of 4 mended" fades in (or "Bakery: mended and lit" on the fourth level, with the windows lit and smoke rising). With reduced motion the new state and the line appear at once. The goal bar under it now names the next level ("Next: Bakery, level 4 of 4").
+- **Explanation.** The title says "Clear levels to mend the village". On levels 1 and 2 two muted lines sit under the goal: "Clear levels to mend the village" and "More moves left, more stars". The star preview has a label, "Stars if won" (the three stars show what the level would give if it ended now; moves left decide it, 25% for two and 45% for three).
+- **Size.** The panel is 540 x 304 units (nine cells of 180 x 85) under the score row and above the boosters; all text in it is 31 units or more. A building is about 100 x 70 units in a level, 118 x 84 on the title.
+
 As built, the play screen differs from the first wireframe in two places: the three boosters sit in the right column under the village (the board is 616 tall, so there is no row below it), and the goal text, score and star preview sit above the village. The end-of-level panel shows the mended building drawing itself over 1.2 s, the stars, the lines, the goal bar toward the next building, and buttons Next level, Replay and Home (a lost level: Try again, +3 moves, Home).
 
 What the player must read, in priority order: (1) the board, (2) the goal and its count, (3) moves left, (4) boosters, (5) the village, which can be ignored mid-level without losing anything, (6) score and stars. Text never goes below 31 design units and tap targets are 88 units or more, per [design-system.md](../design-system.md); boosters and pause are 88 x 88.
@@ -207,7 +215,7 @@ What the player must read, in priority order: (1) the board, (2) the goal and it
 
 Design brief ([design-system.md](../design-system.md) five choices, proposed, confirmed by #253): **setting** snowed-in alpine village; **mood** cosy (mood-assigned display font Baloo 2); **mode** light (snow-day); **energy** low; **shape language** soft rounded cut-paper shapes with a thin outline.
 
-The idea that ties look to mechanic: the village starts as a desaturated blue-grey, and the colour saturation of the village panel equals levels cleared divided by 36, so progress is visible without reading a number. When a building is lit, the windows glow amber over 1.5 s. The palette that shipped comes from the generator (`src/theme.ts`, brief in `scripts/design/briefs.mjs`: `ice`, `cosy`, `light`, `low`, `hueShift: 30`, `actionShift: 150`): background `#c9eafe`, text `#071822`, primary (buttons) `#037465`, accent `#7f366a`, Baloo 2 and Nunito. It is bluer and more saturated than the first proposal (`#e8eef2` and chimney red); the plain brief collided with Merge Dock and Sprout Empire in `check-portfolio.mjs`, and the two shifts are what cleared it. `check-portfolio.mjs` fails today only on pairs that involve another new game (Cinderdeck). The window glow and the gold lantern use the theme's `gold` material, not a separate amber.
+The idea that ties look to mechanic: the village starts as a desaturated blue-grey, and the colour saturation of the village panel equals levels cleared divided by 36, so progress is visible without reading a number. When a building is lit, the windows glow amber over 1.5 s (a lighter tint of the gold material so the glow reads against the paper). The palette that shipped comes from the generator (`src/theme.ts`, brief in `scripts/design/briefs.mjs`: `ice`, `cosy`, `light`, `low`, `hueShift: 30`, `actionShift: 150`): background `#c9eafe`, text `#071822`, primary (buttons) `#037465`, accent `#7f366a`, Baloo 2 and Nunito. It is bluer and more saturated than the first proposal (`#e8eef2` and chimney red); the plain brief collided with Merge Dock and Sprout Empire in `check-portfolio.mjs`, and the two shifts are what cleared it. `check-portfolio.mjs` fails today only on pairs that involve another new game (Cinderdeck). The window glow and the gold lantern use the theme's `gold` material, not a separate amber.
 
 Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, cosy; music slow (about 70 bpm), soft plucked and felted piano; sound character wooden and woolly. Fits the "calm untimed" target the ticket asks for.
 
@@ -224,7 +232,7 @@ Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, 
 | Bonus tile made | Tile pulses, ring flash | Chime |
 | Rope, Bell or Hearth fires | Shake at 4 units, hit-stop 40 ms, more particles | Whoosh (the low thump is not made) |
 | Frost hit or thawed | A layer drops (whole hatch to a faint one to none) | Crackle |
-| Level cleared | The village piece rebuilds over 1.2 s, stars fill | Rising 3-note phrase |
+| Level cleared | The mended building fills from grey to colour over 1.2 s (instant with reduced motion), then "Bakery: 3 of 4 mended" appears; stars fill | Rising 3-note phrase |
 | Building lit | Windows glow with a slow pulse; no chimney smoke | A warm low note (`SFX.lit`), not a chord |
 | Fail | Board dims 20%, no shake | A single soft low note |
 
@@ -343,14 +351,14 @@ Status: built, 2026-11-29 (ticket #241). Sim, 36 levels, daily board, scene, met
 | Match-3 restoration is already on CrazyGames and Playgama (hook check, 29 Nov); the hook may not stand out | Play VegaMix Match-3 Village and Runefall for ten minutes each (energy? village visible during a level? length?). Cover test at 315 x 250 against the others. Release on itch.io first, where no direct competitor was found |
 | 36 levels is the largest content job in the portfolio for one person | Build 12 levels first (3 buildings), measure the time per accepted level, then decide whether 36 is right |
 | Greedy and random bots may not represent humans, so "clears 55 to 95%" could mean a level is too hard for people | 5 cold playtests with the level clear rate logged against the bot rate for levels 1 to 10 |
-| Village panel at 540 x 460 units could be too small to read as a building at phone size | Render the panel at 852 x 393 and at 640 x 360 and check each building is recognisable without its label |
+| Village panel could be too small to read as a building at phone size | Done 3 Dec 2026 for 852 x 393 (screenshots of title, level 2 and the end panel looked at; buildings read as a house, well, inn, church, smithy, windmill, library, market stall and clock tower, names absent in a level). 640 x 360 not rendered |
 | Whether the village is looked at during play, or ignored until the level ends | The playtest asks; the log records taps on the village panel. If ignored, the end-of-level animation carries the meta |
 | Spending is not in `Meta`, so Kindling uses a `kindlingSpent` stat (`src/meta.ts`, tested). This works, but a first-party spend method would be cleaner | If a later change to `Meta` adds a spend method, switch to it |
 | The shell variants (#252) and art directions (#253) were not used, so the map screen and look may be re-done | Swap to the shell variant when a game needs it; the look follows the generator brief, so a new art direction is a brief change |
 | Daily reward of 10 to 50 Kindling may be too small or too large against booster prices of 10 to 15 | Check in a 30-day sim that a player with a streak can use about one booster per 2 to 3 days |
 | `docs/portfolio-matrix.md` lists this as the match-3 slot (#255); the fit to the portfolio is not re-judged here | Recheck 0.3 when the matrix changes |
 | The greedy bot is goal-aware and strong (it clears 9 tiles per move on level 1), so people will clear far less often than the bot, and levels may be too hard | The 5 cold playtests (6.3), with the clear rate per level logged against the bot's |
-| The village panel is 540 wide with nine 180 by 96 cells and a 31 unit label under each building | Look at the title and play screens at 852 x 393 (`npm run test:display:shots`); not done on this build yet |
+| The village panel is 540 x 304 with nine 180 x 85 cells; in a level the names are left off so the buildings can be drawn at 100 units wide (#312) | Does a cold player know which building is which without its name? The first cold playtest asks; if not, name only the one in play (already in the header) or enlarge the panel |
 | Whether Tidal Merge players are the same audience, which decides how to retire it (#246) | Portal stats at retirement; not a design question |
 
 ## Scorecard
@@ -387,4 +395,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 2 | 13 pass lines with how each is measured, and the measured value where a test exists |
 | 6.4 | 2 | Status and date, 12 risks, each with the test that answers it |
 
-**Total:** 50 of 54 (93%). **Result:** pass. Re-scored 2026-11-29 after the first build (1.2 from 1 to 2). **Gaps to close:** 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (set the music and loudness by ear), 5.2 (measure load time, fps and memory on a phone and in a soak).
+**Total:** 50 of 54 (93%). **Result:** pass. Re-scored 2026-11-29 after the first build (1.2 from 1 to 2) and 2026-12-03 after the village panel rework (#312; 3.2 and 4.1 stay at 2, with the panel, repair and explanation described and measured in section 3.2). **Gaps to close:** 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (set the music and loudness by ear), 5.2 (measure load time, fps and memory on a phone and in a soak).

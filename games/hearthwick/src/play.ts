@@ -39,7 +39,9 @@ import { CELLS, COLS, ROWS, addMoves, adjacent, applyMallet, applyShuffle, apply
 import { greedy } from "./sim/bots";
 import { drawTile } from "./tiles";
 import { theme } from "./theme";
-import { buildingName, buildingRect, drawBuilding, drawVillage } from "./village";
+import { MEND_HINT, STARS_HINT, STARS_LABEL, mendedLine, repairStage, showHints, upNextLine } from "./mend";
+import { buildingName, drawBuilding } from "./village";
+import { VillagePanel } from "./village-panel";
 
 /**
  * title      village, Play or Continue, daily board, levels, reward
@@ -56,6 +58,11 @@ const BOARD = COLS * CELL;
 const BOARD_Y = 92;
 const COLUMN_W = 540;
 const GAP = 44;
+/** The repair after a level: wait, then fill the new layer in over 1.2 s (design doc 4.2); the "n of 4 mended" line follows. */
+const REPAIR_DELAY_S = 0.25;
+const REPAIR_S = 1.2;
+const TOAST_AFTER_S = 0.5;
+const TOAST_FADE_S = 0.3;
 const DRAG_START = 30;
 const HINT_AFTER = 6;
 const FIRST_AD_AFTER_MS = 5 * 60_000;
@@ -136,7 +143,7 @@ export class PlayScene extends Scene {
   private readonly world = new Container();
   private readonly boardG = new Graphics();
   private readonly tilesG = new Graphics();
-  private readonly villageG = new Graphics();
+  private readonly panel = new VillagePanel(theme);
   private readonly hud = new Container();
   private readonly titleLayer = new Container();
   private readonly mapLayer = new Container();
@@ -144,13 +151,12 @@ export class PlayScene extends Scene {
   private readonly endG = new Graphics();
   private readonly mapG = new Graphics();
   private readonly starsG = new Graphics();
-  private readonly buildingLabels: Text[] = [];
   private readonly mapLabels: Text[] = [];
   private readonly mapNumbers: Text[] = [];
   private mapRects: Array<{ n: number; x: number; y: number; w: number; h: number }> = [];
 
   private readonly titleText = new Text({ text: "Hearthwick", style: displayStyle(theme, S.title, { fill: T.accent }) });
-  private readonly tagline = new Text({ text: "Mend the snowed-in village, one level at a time", style: bodyStyle(theme, S.body, { wordWrap: true, wordWrapWidth: COLUMN_W }) });
+  private readonly tagline = new Text({ text: MEND_HINT, style: bodyStyle(theme, S.body, { wordWrap: true, wordWrapWidth: COLUMN_W }) });
   private readonly streakText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, wordWrap: true, wordWrapWidth: COLUMN_W }) });
   private readonly kindlingText = new Text({ text: "", style: bodyStyle(theme, S.body, { fill: T.text }) });
   private readonly saveNote = new Text({ text: "Progress can't be saved in this browser", style: bodyStyle(theme, S.caption, { fill: T.danger }) });
@@ -158,6 +164,9 @@ export class PlayScene extends Scene {
   private readonly movesText = new Text({ text: "", style: displayStyle(theme, S.heading, { fill: T.accent }) });
   private readonly goalLines = new Text({ text: "", style: bodyStyle(theme, S.body, { lineHeight: 40 }) });
   private readonly scoreText = new Text({ text: "", style: bodyStyle(theme, S.body, { fill: T.text }) });
+  private readonly hintText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, wordWrap: true, wordWrapWidth: COLUMN_W }) });
+  private readonly starsLabel = new Text({ text: STARS_LABEL, style: bodyStyle(theme, S.caption, { fill: T.textMuted, align: "right" }) });
+  private readonly mendToast = new Text({ text: "", style: displayStyle(theme, S.button, { fill: T.accent, align: "center" }) });
   private readonly noticeText = new Text({ text: "", style: bodyStyle(theme, S.body, { fill: T.accent, align: "center" }) });
   private readonly boosterPrices: Text[] = [];
   private readonly mapTitle = new Text({ text: "Levels", style: displayStyle(theme, S.heading, { fill: T.accent }) });
@@ -763,6 +772,7 @@ export class PlayScene extends Scene {
     this.endT = 0;
     this.endLines = [];
     this.endBuilding = -1;
+    this.mendToast.visible = false;
     const st = this.st;
     const links = import.meta.env.VITE_PORTAL === "itch" ? itchLinks("hearthwick") : [];
     this.setLayers("end");
@@ -796,9 +806,10 @@ export class PlayScene extends Scene {
       if (done) this.audio.play(SFX.lit);
       this.music.duck(0.4, 0.8, 1.2);
       this.endTitle.text = "Level cleared";
-      this.endBody.text = [done ? `The ${BUILDINGS[b]} is mended and lit` : `${BUILDINGS[b]}: ${stage} of ${LEVELS_PER_BUILDING} levels`, `Moves left ${st.movesLeft}   Score ${st.score}`, ...lines.filter((l) => !l.endsWith("is mended and lit"))].join("\n");
-      const nextName = stage === LEVELS_PER_BUILDING ? (BUILDINGS[b + 1] ?? "the clock tower") : BUILDINGS[b];
-      this.endPanel.show({ label: n >= LEVEL_COUNT ? "The whole village is lit" : `Next: ${nextName}`, fraction: n >= LEVEL_COUNT ? 1 : stage / LEVELS_PER_BUILDING }, links);
+      this.mendToast.text = mendedLine(b, stage);
+      this.mendToast.visible = true;
+      this.endBody.text = [`Moves left ${st.movesLeft}   Score ${st.score}`, ...lines.filter((l) => !l.endsWith("is mended and lit"))].join("\n");
+      this.endPanel.show({ label: n >= LEVEL_COUNT ? "The whole village is lit" : upNextLine(n + 1), fraction: n >= LEVEL_COUNT ? 1 : stage / LEVELS_PER_BUILDING }, links);
       this.nextButton.root.visible = n < LEVEL_COUNT;
       this.replayButton.root.visible = stars < 3;
       this.homeButton.root.visible = true;
@@ -884,11 +895,6 @@ export class PlayScene extends Scene {
 
   private build(): void {
     this.backG.label = "back";
-    for (let b = 0; b < BUILDINGS.length; b++) {
-      const t = new Text({ text: buildingName(b), style: bodyStyle(theme, S.caption, { fill: T.text, align: "center" }) });
-      t.anchor.set(0.5, 0);
-      this.buildingLabels.push(t);
-    }
     for (let i = 0; i < BUILDINGS.length; i++) {
       const t = new Text({ text: buildingName(i), style: bodyStyle(theme, S.caption, { fill: T.text }) });
       t.anchor.set(0, 0);
@@ -909,15 +915,18 @@ export class PlayScene extends Scene {
     this.noticeText.anchor.set(0.5);
     this.endTitle.anchor.set(0.5);
     this.endBody.anchor.set(0.5, 0);
+    this.starsLabel.anchor.set(1, 0);
+    this.mendToast.anchor.set(0.5);
+    this.mendToast.visible = false;
 
     this.titleLayer.addChild(this.titleText, this.tagline, this.streakText, this.kindlingText, this.saveNote, this.playButton.root, this.levelsButton.root, this.dailyButton.root, this.rewardButton.root, this.motionButton.root);
     this.mapLayer.addChild(this.mapG, this.mapTitle, this.mapStars, this.backButton.root, ...this.mapLabels, ...this.mapNumbers);
-    this.hud.addChild(this.levelText, this.movesText, this.goalLines, this.scoreText, this.starsG, this.mallet.root, this.shuffle.root, this.extra.root, ...this.boosterPrices, this.noticeText);
+    this.hud.addChild(this.levelText, this.movesText, this.goalLines, this.hintText, this.scoreText, this.starsLabel, this.starsG, this.mallet.root, this.shuffle.root, this.extra.root, ...this.boosterPrices, this.noticeText);
     for (const t of this.teaches.values()) this.hud.addChild(t.root);
     this.hud.addChild(this.pauseButton.root);
     this.world.addChild(this.boardG, this.tilesG, this.particles.root);
-    this.endLayer.addChild(this.endG, this.endTitle, this.endBody, this.endPanel.root, this.nextButton.root, this.againButton.root, this.replayButton.root, this.bonusButton.root, this.shareButton.root, this.homeButton.root);
-    this.root.addChild(this.backG, this.villageG, ...this.buildingLabels, this.world, this.hud, this.titleLayer, this.mapLayer, this.endLayer, this.pauseMenu.root, this.mute.root);
+    this.endLayer.addChild(this.endG, this.endTitle, this.mendToast, this.endBody, this.endPanel.root, this.nextButton.root, this.againButton.root, this.replayButton.root, this.bonusButton.root, this.shareButton.root, this.homeButton.root);
+    this.root.addChild(this.backG, this.panel.root, this.world, this.hud, this.titleLayer, this.mapLayer, this.endLayer, this.pauseMenu.root, this.mute.root);
     this.setLayers("title");
   }
 
@@ -965,7 +974,8 @@ export class PlayScene extends Scene {
   private layoutEnd(): void {
     const cx = this.game.viewWidth / 2;
     this.endTitle.position.set(cx, 100);
-    this.endBody.position.set(cx, 240);
+    this.endBody.position.set(cx, this.endBuilding >= 0 ? 292 : 240);
+    this.mendToast.position.set(cx, 250);
     this.endPanel.placeGoal(cx, 410);
     this.endPanel.placeLinks(cx, 504, "row");
     const y = 654;
@@ -998,27 +1008,10 @@ export class PlayScene extends Scene {
     for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) b.roundRect(this.bx + x * CELL + 3, BOARD_Y + y * CELL + 3, CELL - 6, CELL - 6, 14).fill({ color: (x + y) % 2 === 0 ? T.bg : mix(T.bg, T.surface, 0.5), alpha: 0.9 });
   }
 
-  private villageRect(): { x: number; y: number; w: number; h: number; cols: number } {
-    if (this.mode === "title") return { x: this.ox + 60, y: 70, w: 190, h: 156, cols: 3 };
-    return { x: this.col, y: 272, w: COLUMN_W / 3, h: 96, cols: 3 };
-  }
-
   private draw(): void {
-    const showVillage = this.mode === "title" || this.mode === "playing" || this.mode === "paused";
-    const vg = this.villageG.clear();
-    for (const l of this.buildingLabels) l.visible = false;
-    if (showVillage) {
-      const v = this.villageRect();
-      const stages = BUILDINGS.map((_, b) => buildingStage(this.progress, b));
-      if (this.mode !== "title") drawPanel(vg, theme, v.x - 10, v.y - 8, COLUMN_W + 20, v.h * 3 + 14);
-      const focus = this.mode === "title" ? buildingOf(nextLevel(this.progress)) : this.isDaily ? -1 : buildingOf(this.levelNo);
-      drawVillage(vg, theme, { ...v, stages, time: this.progress.reducedMotion ? 0 : this.time, focus });
-      this.buildingLabels.forEach((l, b) => {
-        const r = buildingRect(v, b);
-        l.visible = true;
-        l.position.set(r.x + r.w / 2, r.y + r.h - 38);
-      });
-    }
+    const view = this.mode === "title" ? "title" : this.mode === "playing" || this.mode === "paused" ? "hud" : "hidden";
+    const focus = view === "title" ? (clearedCount(this.progress) >= LEVEL_COUNT ? -1 : buildingOf(nextLevel(this.progress))) : view === "hud" && !this.isDaily ? buildingOf(this.levelNo) : -1;
+    this.panel.draw({ view, progress: this.progress, focus, level: this.isDaily ? 0 : this.levelNo, time: this.progress.reducedMotion ? 0 : this.time, ox: this.ox, col: this.col });
     if (this.mode === "map") this.drawMap();
     this.drawPlay();
     if (this.mode === "end") this.drawEnd();
@@ -1063,13 +1056,13 @@ export class PlayScene extends Scene {
     this.movesText.text = `Moves ${st.movesLeft}`;
     this.goalLines.text = this.isDaily ? "Score as high as you can" : st.level.goals.map((g, i) => `${goalText(g)}   ${Math.min(g.n, st.progress[i] ?? 0)} / ${g.n}`).join("\n");
     this.scoreText.text = `Score ${st.score}`;
+    this.drawHints(st.level.goals.length);
     const sg = this.starsG.clear();
     const ratio = st.movesLeft / st.level.moves;
     const lit = this.isDaily ? 0 : ratio >= 0.45 ? 3 : ratio >= 0.25 ? 2 : 1;
-    for (let k = 0; k < 3; k++) {
-      const cx = this.col + COLUMN_W - 130 + k * 44;
-      drawIcon(sg, "star", cx, 246, 36, k < lit && !this.isDaily ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.5));
-    }
+    this.starsLabel.visible = !this.isDaily;
+    this.starsLabel.position.set(this.col + COLUMN_W - 160, 226);
+    for (let k = 0; k < 3 && !this.isDaily; k++) drawIcon(sg, "star", this.col + COLUMN_W - 130 + k * 44, 246, 36, k < lit ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.5));
     const boosters: Array<[Button, Booster, Text]> = [
       [this.mallet, "mallet", this.boosterPrices[0]!],
       [this.shuffle, "shuffle", this.boosterPrices[1]!],
@@ -1084,6 +1077,16 @@ export class PlayScene extends Scene {
       b.setEnabled(have >= BOOSTER_COST[id] && this.mode === "playing");
       b.setKind(id === "mallet" && this.armedMallet ? "primary" : "secondary");
     }
+  }
+
+  /** The first-levels reminder under the goal: how the village mends and how stars are earned (design doc 4.1). */
+  private drawHints(goalCount: number): void {
+    const on = showHints(this.levelNo) && !this.isDaily;
+    this.hintText.visible = on;
+    if (!on) return;
+    this.hintText.text = `${MEND_HINT}
+${STARS_HINT}`;
+    this.hintText.position.set(this.col, 100 + goalCount * 40 + 4);
   }
 
   private drawMap(): void {
@@ -1103,7 +1106,7 @@ export class PlayScene extends Scene {
       label.position.set(cx + 16, cy + 6);
       const stage = buildingStage(this.progress, b);
       // A small building in the card's corner, to show its state.
-      drawBuilding(g, theme, { x: cx + cardW - 110, y: cy - 8, w: 100, h: 74 }, b, stage, this.time, false);
+      drawBuilding(g, theme, { x: cx + cardW - 110, y: cy - 8, w: 100, h: 74 }, b, { stage, time: this.progress.reducedMotion ? 0 : this.time, labelH: 8 });
       for (let k = 0; k < LEVELS_PER_BUILDING; k++) {
         const n = b * LEVELS_PER_BUILDING + k + 1;
         const bx = cx + 8 + k * 96;
@@ -1133,10 +1136,12 @@ export class PlayScene extends Scene {
     if (!this.isDaily) for (let k = 0; k < 3; k++) drawIcon(g, "star", vw / 2 + (k - 1) * 90, 180, 76, k < stars ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.5));
     // The mended building, rebuilt over 1.2 s.
     if (this.endBuilding >= 0 && st.status === "won") {
-      const k = this.progress.reducedMotion ? 1 : Math.min(1, this.endT / 1.2);
-      const stage = k < 0.3 ? this.endStageBefore : buildingStage(this.progress, this.endBuilding);
-      const grow = 1 - (1 - k) ** 3;
-      drawBuilding(g, theme, { x: vw / 2 - 420 + 24, y: 130, w: 150 * grow + 40 * (1 - grow), h: 130 }, this.endBuilding, stage, this.time, false);
+      const reduced = this.progress.reducedMotion;
+      const stage = repairStage(this.endStageBefore, buildingStage(this.progress, this.endBuilding), (this.endT - REPAIR_DELAY_S) / REPAIR_S, reduced);
+      drawBuilding(g, theme, { x: vw / 2 - 410, y: 110, w: 230, h: 176 }, this.endBuilding, { stage, time: reduced ? 0 : this.time, labelH: 8 });
+      const pop = reduced ? 1 : Math.min(1, Math.max(0, (this.endT - REPAIR_DELAY_S - TOAST_AFTER_S) / TOAST_FADE_S));
+      this.mendToast.alpha = pop;
+      this.mendToast.scale.set(0.9 + 0.1 * pop);
     }
   }
 }
