@@ -36,13 +36,16 @@ export function buildingRect(grid: { x: number; y: number; w: number; h: number;
   return { x: grid.x + (b % grid.cols) * grid.w, y: grid.y + Math.floor(b / grid.cols) * grid.h, w: grid.w, h: grid.h };
 }
 
+/** Where a building stands in cell `r`: its centre line, its ground line and the scale from paper units to screen units. */
+export function buildingFrame(r: Cell, labelH = DEFAULT_LABEL_H): { cx: number; ground: number; k: number } {
+  const artH = r.h - labelH;
+  return { cx: r.x + r.w / 2, ground: r.y + artH - 4, k: Math.min((r.w * 0.92) / BOX_W, (artH - 8) / BOX_H) };
+}
+
 /** Draw one building into cell `r`: a snow bank, then the building's layers. */
 export function drawBuilding(g: Graphics, theme: GameTheme, r: Cell, b: number, look: BuildingLook): void {
   const T = theme.colors;
-  const artH = r.h - (look.labelH ?? DEFAULT_LABEL_H);
-  const cx = r.x + r.w / 2;
-  const ground = r.y + artH - 4;
-  const k = Math.min((r.w * 0.92) / BOX_W, (artH - 8) / BOX_H);
+  const { cx, ground, k } = buildingFrame(r, look.labelH);
   const drawer = BUILDING_DRAWERS[b];
   if (!drawer) return;
   // Snow bank under the building.

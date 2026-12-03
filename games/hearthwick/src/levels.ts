@@ -30,17 +30,17 @@ export const LEVEL_SPECS: readonly Spec[] = [
   { kinds: 4, moves: 24, goals: "c36" },
   { kinds: 4, moves: 22, goals: "c34" },
   { kinds: 4, moves: 22, goals: "c32", plant: "rope" },
-  { kinds: 4, moves: 22, goals: "c42" },
+  { kinds: 4, moves: 22, goals: "c43" },
   // Well: the Bell (level 5), then frost (level 7).
-  { kinds: 4, moves: 22, goals: "c44", plant: "bell" },
+  { kinds: 4, moves: 22, goals: "c45", plant: "bell" },
   { kinds: 4, moves: 22, goals: "c45" },
   { kinds: 4, moves: 16, goals: "t", frost: 12 },
   { kinds: 4, moves: 24, goals: "c48", frost: 4 },
-  // Inn: the fifth kind (level 9), the Hearth (level 11).
+  // Inn: the fifth kind (level 9), the Hearth (level 11), two special tiles swapped together (level 12).
   { kinds: 5, moves: 24, goals: "c28" },
   { kinds: 5, moves: 20, goals: "t", frost: 13 },
   { kinds: 5, moves: 24, goals: "c29", plant: "hearth" },
-  { kinds: 5, moves: 24, goals: "c25", frost: 4 },
+  { kinds: 5, moves: 24, goals: "c37", frost: 4, plant: "combo" },
   // Chapel: drift (level 13).
   { kinds: 5, moves: 24, goals: "c27", drift: 3 },
   { kinds: 5, moves: 20, goals: "t", frost: 13, drift: 2 },

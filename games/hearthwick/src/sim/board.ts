@@ -33,7 +33,14 @@ export const FROST_HITS = 2;
 
 export type Goal = { type: "collect"; kind: number; n: number } | { type: "thaw"; n: number } | { type: "lantern"; n: number };
 
-export type Plant = "rope" | "bell" | "hearth";
+export type Plant = "rope" | "bell" | "hearth" | "combo";
+
+/** Lucky tile (variable reward): clearing it pays 2 moves or 5 Kindling. Never needed to win. */
+export const LUCKY_NONE = 0;
+export const LUCKY_MOVES_KIND = 1;
+export const LUCKY_KINDLING_KIND = 2;
+export const LUCKY_MOVES = 2;
+export const LUCKY_KINDLING = 5;
 
 export interface LevelDef {
   /** 1 to 36. 0 for the daily board. */
@@ -61,6 +68,8 @@ export interface State {
   kind: Int8Array;
   bonus: Uint8Array;
   frost: Uint8Array;
+  /** Lucky marks (LUCKY_*), carried with their tile. All zero unless the scene placed one (sim/lucky.ts). */
+  lucky: Uint8Array;
   driftHp: Uint8Array;
   movesLeft: number;
   score: number;
@@ -79,6 +88,9 @@ export interface Stats {
   bells: number;
   hearths: number;
   moves: number;
+  /** Two bonus tiles swapped together. */
+  combos: number;
+  luckyKindling: number;
 }
 
 export const idx = (x: number, y: number): number => y * COLS + x;
@@ -107,6 +119,10 @@ export interface Step {
   spawns: { to: number; kind: number; fromRow: number }[];
   gain: number;
   mult: number;
+  /** Name of the two-bonus combo that opened this move ("" if none). Only on the first step. */
+  combo: string;
+  /** Lucky tiles cleared this step and what each paid (LUCKY_*). */
+  lucky: { i: number; reward: number }[];
 }
 
 export interface MoveResult {
@@ -118,8 +134,10 @@ export interface MoveResult {
   /** True when the board had no valid swap afterwards and was reshuffled (the scene shows "Shuffling"). */
   reshuffled: boolean;
   /** Counters the meta layer reads. */
-  delta: { tiles: number; bestCascade: number; ropes: number; bells: number; hearths: number };
+  delta: { tiles: number; bestCascade: number; ropes: number; bells: number; hearths: number; combos: number; luckyKindling: number };
 }
+
+const emptyDelta = (): MoveResult["delta"] => ({ tiles: 0, bestCascade: 0, ropes: 0, bells: 0, hearths: 0, combos: 0, luckyKindling: 0 });
 
 export const multiplier = (cascade: number): number => 1 + 0.5 * (Math.max(1, cascade) - 1);
 
@@ -130,6 +148,7 @@ export function cloneState(s: State): State {
     kind: s.kind.slice(),
     bonus: s.bonus.slice(),
     frost: s.frost.slice(),
+    lucky: s.lucky.slice(),
     driftHp: s.driftHp.slice(),
     progress: s.progress.slice(),
     stats: { ...s.stats },
@@ -147,12 +166,13 @@ export function newLevel(def: LevelDef, seed: number = def.seed): State {
     kind: new Int8Array(CELLS),
     bonus: new Uint8Array(CELLS),
     frost: new Uint8Array(CELLS),
+    lucky: new Uint8Array(CELLS),
     driftHp: new Uint8Array(CELLS),
     movesLeft: def.moves,
     score: 0,
     progress: def.goals.map(() => 0),
     status: "playing",
-    stats: { matches: 0, bestCascade: 0, ropes: 0, bells: 0, hearths: 0, moves: 0 },
+    stats: { matches: 0, bestCascade: 0, ropes: 0, bells: 0, hearths: 0, moves: 0, combos: 0, luckyKindling: 0 },
     reshuffles: 0,
   };
   const locked = new Set<number>();
@@ -207,6 +227,15 @@ function plant(s: State, what: Plant, locked: Set<number>): void {
     // Two across, two down, and one A beside the corner: swapping it in makes an L of five.
     put(0, 5, k); put(1, 5, k); put(2, 5, other); put(3, 5, k); put(2, 3, k); put(2, 4, k);
     put(2, 6, other + 1);
+  } else if (what === "combo") {
+    // A rope and a bell side by side: swapping them makes the Rope+Bell band.
+    const set = (x: number, y: number, kind: number, bonus: Bonus): void => {
+      put(x, y, kind);
+      s.bonus[idx(x, y)] = bonus;
+    };
+    set(2, 5, k, ROPE_ROW);
+    set(3, 5, other, BELL);
+    put(1, 5, other + 1); put(4, 5, k + 2); put(2, 6, k + 2); put(3, 6, other + 1); put(2, 4, other + 1); put(3, 4, k + 2);
   } else {
     // A A X A A, with an A above X: five in a row.
     put(0, 5, k); put(1, 5, k); put(2, 5, other); put(3, 5, k); put(4, 5, k); put(2, 4, k);
@@ -274,7 +303,7 @@ export function movable(s: State, i: number): boolean {
 }
 
 function swapCells(s: State, a: number, b: number): void {
-  for (const arr of [s.kind, s.bonus, s.frost] as const) {
+  for (const arr of [s.kind, s.bonus, s.frost, s.lucky] as const) {
     const t = arr[a]!;
     arr[a] = arr[b]!;
     arr[b] = t;
@@ -312,6 +341,8 @@ export function quickCells(s: State, a: number, b: number): Set<number> {
   swapCells(s, a, b);
   const cells = new Set<number>();
   for (const r of findRuns(s)) for (const c of r.cells) cells.add(c);
+  const combo = comboCells(s, a, b);
+  if (combo) for (const t of combo.cells) if (isTile(s.kind[t]!)) cells.add(t);
   for (const c of [a, b]) {
     const bonus = s.bonus[c] as Bonus;
     if (bonus === NONE) continue;
@@ -326,6 +357,14 @@ export function quickCells(s: State, a: number, b: number): Set<number> {
   return cells;
 }
 
+/** How many bonus tiles (rope, bell, hearth) a swap would make, counting the runs it creates now. The smart bot uses it. */
+export function bonusesMade(s: State, a: number, b: number): number {
+  swapCells(s, a, b);
+  const n = makeBonuses(findRuns(s), [a, b]).size;
+  swapCells(s, a, b);
+  return n;
+}
+
 /** How many tiles a swap would clear straight away. */
 export const quickClear = (s: State, a: number, b: number): number => quickCells(s, a, b).size;
 
@@ -336,7 +375,7 @@ export const quickClear = (s: State, a: number, b: number): number => quickCells
  * until the board is still, then checks the goals.
  */
 export function applySwap(s: State, a: number, b: number): MoveResult {
-  const none: MoveResult = { valid: false, a, b, steps: [], gain: 0, reshuffled: false, delta: { tiles: 0, bestCascade: 0, ropes: 0, bells: 0, hearths: 0 } };
+  const none: MoveResult = { valid: false, a, b, steps: [], gain: 0, reshuffled: false, delta: emptyDelta() };
   if (s.status !== "playing" || s.movesLeft <= 0 || !swapWorks(s, a, b)) return none;
   const hearthA = s.bonus[a] === HEARTH;
   const hearthB = s.bonus[b] === HEARTH;
@@ -357,13 +396,32 @@ export function applySwap(s: State, a: number, b: number): MoveResult {
     hearthKind = s.bonus[partner] === HEARTH ? -2 : s.kind[partner]!;
   } else {
     for (const c of [a, b]) if (s.bonus[c] === ROPE_ROW || s.bonus[c] === ROPE_COL || s.bonus[c] === BELL) first.push(c);
+    const combo = comboCells(s, a, b);
+    if (combo) {
+      first.push(...combo.cells);
+      run.combo = combo.name;
+      run.combos++;
+    }
   }
   if (first.length > 0) {
     const cells = new Set(first);
     if (hearthKind === -2) {
       for (let i = 0; i < CELLS; i++) if (movable(s, i)) cells.add(i);
+      run.combo = "Clean sweep";
+      run.combos++;
     } else if (hearthKind >= 0) {
-      for (let i = 0; i < CELLS; i++) if (s.kind[i] === hearthKind) cells.add(i);
+      // A Hearth with a rope or a bell: every tile of the colour becomes that bonus tile, and they all go off.
+      const partnerBonus = s.bonus[hearthA ? a : b] as Bonus;
+      const special = partnerBonus === ROPE_ROW || partnerBonus === ROPE_COL || partnerBonus === BELL;
+      for (let i = 0; i < CELLS; i++) {
+        if (s.kind[i] !== hearthKind) continue;
+        cells.add(i);
+        if (special && s.frost[i] === 0) s.bonus[i] = partnerBonus === BELL ? BELL : xOf(i) % 2 === 0 ? ROPE_ROW : ROPE_COL;
+      }
+      if (special) {
+        run.combo = "Colour storm";
+        run.combos++;
+      }
     }
     if (hearthA || hearthB) {
       // The swapped Hearth clears its partner's kind, not its own: it goes off here, so it must not fire again in the step.
@@ -378,7 +436,7 @@ export function applySwap(s: State, a: number, b: number): MoveResult {
 
 /** Booster: the mallet clears one tile (a frozen tile thaws instead). Costs Kindling, not a move. */
 export function applyMallet(s: State, cell: number): MoveResult {
-  const none: MoveResult = { valid: false, a: cell, b: cell, steps: [], gain: 0, reshuffled: false, delta: { tiles: 0, bestCascade: 0, ropes: 0, bells: 0, hearths: 0 } };
+  const none: MoveResult = { valid: false, a: cell, b: cell, steps: [], gain: 0, reshuffled: false, delta: emptyDelta() };
   if (s.status !== "playing" || !isTile(s.kind[cell]!)) return none;
   s.reshuffles = 0;
   const run = beginMove(s, cell, cell);
@@ -408,11 +466,38 @@ interface Run0 {
   ropes: number;
   bells: number;
   hearths: number;
+  combos: number;
+  luckyKindling: number;
+  /** Combo name waiting for the first step to carry it. */
+  combo: string;
 }
 
 function beginMove(_s: State, _a: number, _b: number): Run0 {
-  return { steps: [], cascade: 0, gain: 0, tiles: 0, ropes: 0, bells: 0, hearths: 0 };
+  return { steps: [], cascade: 0, gain: 0, tiles: 0, ropes: 0, bells: 0, hearths: 0, combos: 0, luckyKindling: 0, combo: "" };
 }
+
+/**
+ * Two rope or bell tiles swapped together (cells read after the swap, `at` is where the second one landed):
+ * rope + rope clears a cross, rope + bell a three-wide band of rows and columns, bell + bell a 5 x 5 block.
+ */
+export function comboCells(s: State, a: number, b: number): { name: string; cells: number[] } | null {
+  if (!isBonusLine(s.bonus[a] as Bonus) || !isBonusLine(s.bonus[b] as Bonus)) return null;
+  const bells = Number(s.bonus[a] === BELL) + Number(s.bonus[b] === BELL);
+  const x = xOf(b);
+  const y = yOf(b);
+  const cells: number[] = [];
+  for (let cy = 0; cy < ROWS; cy++) {
+    for (let cx = 0; cx < COLS; cx++) {
+      const dx = Math.abs(cx - x);
+      const dy = Math.abs(cy - y);
+      const hit = bells === 2 ? dx <= 2 && dy <= 2 : dx <= bells || dy <= bells;
+      if (hit) cells.push(idx(cx, cy));
+    }
+  }
+  return { name: bells === 2 ? "Big blast" : bells === 1 ? "Triple band" : "Cross blast", cells };
+}
+
+const isBonusLine = (b: Bonus): boolean => b === ROPE_ROW || b === ROPE_COL || b === BELL;
 
 /** Cascade: runs of three or more, over and over, until the board holds none. `hint` are the cells the player moved. */
 function settle(s: State, run: Run0, hint: number[]): void {
@@ -498,7 +583,8 @@ function doStep(s: State, run: Run0, seeds: number[], made: Map<number, Bonus>):
   }
   const thawed: number[] = [];
   for (const c of frostHit) if ((s.frost[c] ?? 0) <= 1) thawed.push(c);
-  const step: Step = { cascade, cleared: [...cleared], fired, made: [], frostHit: [...frostHit], thawed, driftHit: [...driftHit], driftGone: [], moves: [], spawns: [], gain: 0, mult };
+  const step: Step = { cascade, cleared: [...cleared], fired, made: [], frostHit: [...frostHit], thawed, driftHit: [...driftHit], driftGone: [], moves: [], spawns: [], gain: 0, mult, combo: run.combo, lucky: [] };
+  run.combo = "";
   // Goals and score.
   let tiles = 0;
   for (const c of cleared) {
@@ -516,6 +602,16 @@ function doStep(s: State, run: Run0, seeds: number[], made: Map<number, Bonus>):
     else if (f.bonus === BELL) run.bells++;
     else run.hearths++;
   }
+  for (const c of cleared) {
+    const reward = s.lucky[c] ?? LUCKY_NONE;
+    if (reward === LUCKY_NONE) continue;
+    step.lucky.push({ i: c, reward });
+    if (reward === LUCKY_MOVES_KIND) s.movesLeft += LUCKY_MOVES;
+    else {
+      s.stats.luckyKindling += LUCKY_KINDLING;
+      run.luckyKindling += LUCKY_KINDLING;
+    }
+  }
   step.gain = Math.round(tiles * POINTS_PER_TILE * mult);
   s.score += step.gain;
   s.stats.matches += tiles;
@@ -528,6 +624,7 @@ function doStep(s: State, run: Run0, seeds: number[], made: Map<number, Bonus>):
     s.kind[c] = EMPTY;
     s.bonus[c] = NONE;
     s.frost[c] = 0;
+    s.lucky[c] = LUCKY_NONE;
   }
   for (const c of frostHit) s.frost[c] = Math.max(0, (s.frost[c] ?? 0) - 1);
   for (const c of driftHit) {
@@ -548,7 +645,7 @@ function doStep(s: State, run: Run0, seeds: number[], made: Map<number, Bonus>):
     const out: number[] = [];
     for (let x = 0; x < COLS; x++) if (s.kind[idx(x, ROWS - 1)] === LANTERN) out.push(idx(x, ROWS - 1));
     if (out.length === 0) break;
-    const exit: Step = { cascade: 0, cleared: out, fired: [], made: [], frostHit: [], thawed: [], driftHit: [], driftGone: [], moves: [], spawns: [], gain: 0, mult: 1 };
+    const exit: Step = { cascade: 0, cleared: out, fired: [], made: [], frostHit: [], thawed: [], driftHit: [], driftGone: [], moves: [], spawns: [], gain: 0, mult: 1, combo: "", lucky: [] };
     s.level.goals.forEach((g, gi) => {
       if (g.type === "lantern") s.progress[gi] = (s.progress[gi] ?? 0) + out.length;
     });
@@ -610,9 +707,11 @@ function gravity(s: State, step: Step): void {
           s.kind[to] = s.kind[from]!;
           s.bonus[to] = s.bonus[from]!;
           s.frost[to] = s.frost[from]!;
+          s.lucky[to] = s.lucky[from]!;
           s.kind[from] = EMPTY;
           s.bonus[from] = NONE;
           s.frost[from] = 0;
+          s.lucky[from] = LUCKY_NONE;
           step.moves.push({ from, to });
         }
         write--;
@@ -632,6 +731,7 @@ function gravity(s: State, step: Step): void {
       s.kind[i] = kind;
       s.bonus[i] = NONE;
       s.frost[i] = 0;
+      s.lucky[i] = LUCKY_NONE;
       step.spawns.push({ to: i, kind, fromRow: y - n });
     }
   }
@@ -673,7 +773,7 @@ function finishMove(s: State, run: Run0, a: number, b: number): MoveResult {
     steps: run.steps,
     gain: run.gain,
     reshuffled,
-    delta: { tiles: run.tiles, bestCascade: run.cascade, ropes: run.ropes, bells: run.bells, hearths: run.hearths },
+    delta: { tiles: run.tiles, bestCascade: run.cascade, ropes: run.ropes, bells: run.bells, hearths: run.hearths, combos: run.combos, luckyKindling: run.luckyKindling },
   };
 }
 

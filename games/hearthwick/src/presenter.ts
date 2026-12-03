@@ -26,6 +26,8 @@ export interface Vis {
   dy: number;
   /** 0 normal, 1 gone: the pop. */
   pop: number;
+  /** Lucky mark (LUCKY_*), 0 for none. */
+  lucky: number;
 }
 
 export type PresenterEvent =
@@ -67,7 +69,7 @@ export class Presenter {
     this.pending = [];
     for (let i = 0; i < CELLS; i++) {
       const k = s.kind[i]!;
-      this.vis[i] = k === EMPTY ? null : { kind: k, bonus: s.bonus[i] as Bonus, frost: s.frost[i]!, hp: s.driftHp[i]!, dx: 0, dy: 0, pop: 0 };
+      this.vis[i] = k === EMPTY ? null : { kind: k, bonus: s.bonus[i] as Bonus, frost: s.frost[i]!, hp: s.driftHp[i]!, dx: 0, dy: 0, pop: 0, lucky: s.lucky[i]! };
     }
   }
 
@@ -272,12 +274,12 @@ export class Presenter {
     }
     for (const sp of step.spawns) {
       const dy = sp.fromRow - yOf(sp.to);
-      this.vis[sp.to] = { kind: sp.kind, bonus: 0, frost: 0, hp: 0, dx: 0, dy, pop: 0 };
+      this.vis[sp.to] = { kind: sp.kind, bonus: 0, frost: 0, hp: 0, dx: 0, dy, pop: 0, lucky: 0 };
       this.fallStart.set(sp.to, dy);
     }
   }
 
-  /** True when the picture matches the sim board (kinds, bonus tiles, frost). Used by tests. */
+  /** True when the picture matches the sim board (kinds, bonus tiles, frost, lucky marks). Used by tests. */
   matches(s: State): boolean {
     for (let i = 0; i < CELLS; i++) {
       const v = this.vis[i];
@@ -286,7 +288,7 @@ export class Presenter {
         if (v) return false;
         continue;
       }
-      if (!v || v.kind !== k || v.bonus !== s.bonus[i] || v.frost !== s.frost[i]) return false;
+      if (!v || v.kind !== k || v.bonus !== s.bonus[i] || v.frost !== s.frost[i] || v.lucky !== s.lucky[i]) return false;
     }
     return true;
   }

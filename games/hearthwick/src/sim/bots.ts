@@ -1,11 +1,13 @@
 import { Rng } from "@bg/core";
-import { CELLS, COLS, LANTERN, applySwap, cloneState, idx, quickCells, quickClear, validSwaps, xOf, yOf, type MoveResult, type State } from "./board";
+import { CELLS, COLS, LANTERN, NONE, applySwap, bonusesMade, cloneState, idx, quickCells, quickClear, validSwaps, xOf, yOf, type MoveResult, type State } from "./board";
 
 /**
  * Bots for the balance tests. A bot picks one swap per call; the sim applies it. None sees the refill sequence.
  *  random      any valid swap
  *  greedy      the swap that clears the most tiles straight away (ties go to the lowest swap on the board)
  *  bottomFirst the lowest valid swap, so the board settles from the bottom
+ *  plain       greedy that never swaps a bonus tile (a player who ignores the special tiles; they still fire inside matches)
+ *  smart       greedy that also values making a bonus tile (4 in a line, an L or T, 5 in a line) and uses a bonus tile when it clears most
  */
 export type Bot = (s: State, rng: Rng) => [number, number] | null;
 
@@ -44,6 +46,31 @@ export const greedy: Bot = (s) => {
   return best;
 };
 
+/** Greedy over the swaps `ok` allows, each swap scored by what it clears plus `extra` (in cleared-tile units). */
+function greedyBy(s: State, ok: (a: number, b: number) => boolean, extra: (a: number, b: number) => number): [number, number] | null {
+  let best: [number, number] | null = null;
+  let bestScore = -1;
+  for (const [a, b] of validSwaps(s)) {
+    if (!ok(a, b)) continue;
+    let score = extra(a, b);
+    for (const c of quickCells(s, a, b)) score += cellWeight(s, c);
+    score = score * 100 + Math.max(yOf(a), yOf(b)) * 10 - Math.min(xOf(a), xOf(b));
+    if (score > bestScore) {
+      bestScore = score;
+      best = [a, b];
+    }
+  }
+  return best;
+}
+
+const usesBonus = (s: State, a: number, b: number): boolean => s.bonus[a] !== NONE || s.bonus[b] !== NONE;
+/** A made bonus tile is worth about this many extra cleared tiles to the smart bot. */
+const BONUS_MADE_VALUE = 6;
+
+export const plain: Bot = (s) => greedyBy(s, (a, b) => !usesBonus(s, a, b), () => 0) ?? greedyBy(s, () => true, () => 0);
+
+export const smart: Bot = (s) => greedyBy(s, () => true, (a, b) => BONUS_MADE_VALUE * bonusesMade(s, a, b));
+
 export const bottomFirst: Bot = (s) => {
   let best: [number, number] | null = null;
   let bestScore = -1;
@@ -57,7 +84,7 @@ export const bottomFirst: Bot = (s) => {
   return best;
 };
 
-export const BOTS: Record<string, Bot> = { random, greedy, bottomFirst };
+export const BOTS: Record<string, Bot> = { random, greedy, bottomFirst, plain, smart };
 
 /** Plays a level to the end (won or lost) and returns the final state. */
 export function playOut(s: State, bot: Bot, seed = 1): State {

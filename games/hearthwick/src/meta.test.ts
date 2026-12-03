@@ -117,7 +117,8 @@ describe("meta hooks", () => {
   it("createMeta builds a Meta with the collection and the twelve achievements", () => {
     const m = createMeta(new SafeStorage("hearthwick-test2", null));
     expect(m.achievements().length).toBe(12);
-    expect(m.collectionProgress().total).toBe(18);
+    // 9 buildings, 9 furnishings, 6 decorations (#314).
+    expect(m.collectionProgress().total).toBe(24);
   });
 });
 

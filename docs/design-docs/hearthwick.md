@@ -2,8 +2,9 @@
 
 - **Folder:** `games/hearthwick` (built 2026-11-29, ticket #241; the sections below say where the build differs from the first draft)
 - **Doc type:** intent (written 2026-11-28), updated after the first build on 2026-11-29. Lines that carry a number from the code name their file; the rest are still targets
-- **Last checked against the code:** 2026-12-03, the village panel rework (#312, `src/village-panel.ts`, `src/buildings.ts`, `src/mend.ts`); the rest 2026-11-29. Dan hand-played the 2 Dec build and found the village panel unclear (it was nine grey slabs); not on a real phone; every claim about feel is still a target.
+- **Last checked against the code:** 2026-12-03, the "more addictive" pass (#314: `src/combo.ts`, `src/combo-fx.ts`, `src/end-info.ts`, `src/sim/rewards.ts`, `src/decor-draw.ts`, combos in `src/sim/board.ts`) and the village panel rework (#312); the rest 2026-11-29. Dan hand-played the 2 Dec build and found the village panel unclear (fixed in #312) and the game "not very addictive" (#314, bot-proven only). Not on a real phone; every claim about feel is still a target.
 - **Owner:** Dan Peck
+- **Criteria:** v2
 - **Related:** ticket #241 (parent #240). Replaces Tidal Merge; retiring it is #246 and waits for a playable Hearthwick build. Status log: [docs/games/hearthwick.md](../games/hearthwick.md).
 
 > Rules: [design-doc-criteria.md](../design-doc-criteria.md). Numbers over adjectives. Every figure from the code names its file. "Not known yet" is a valid answer if it names the test that would settle it.
@@ -35,7 +36,7 @@ Three inputs are not final yet, and this doc says where each one is assumed:
 |---|---|---|---|---|
 | 1. Read | Looks for a pair that is one swap from three | Board of 7 x 7 tiles; the level goal and moves left at the top of the village panel; after 6 s idle one valid swap pulses | 1 to 4 s | None |
 | 2. Swap | Taps a tile then an adjacent tile, or drags a tile onto its neighbour | Tiles slide over 0.18 s; soft wooden click | 0.18 s | None |
-| 3. Match | Nothing | Matched tiles pop (0.15 s), particles, a note on a rising ladder (one step per cascade step), score text | 0.15 s | 10 points per tile; goal counter ticks |
+| 3. Match | Nothing | Matched tiles pop (0.15 s), particles, a note on a pentatonic ladder (one rung per cascade step, 7 rungs), a chain word from step 3, score text | 0.15 s | 10 points per tile; goal counter ticks |
 | 4. Fall and refill | Nothing | Tiles above fall at 0.09 s per cell, new tiles drop in from the top | 0.2 to 0.5 s | Cascades give a multiplier of 1 + 0.5 x (step - 1) |
 | 5. Cascade check | Nothing | If the fall made a new match it repeats from step 3 after a 0.12 s beat | 0 to 2 s | Bonus tiles (see 1.5) on 4-in-a-line, L or T, and 5-in-a-line |
 
@@ -50,6 +51,8 @@ Intent: every swap has a small question ("which of the valid swaps clears the mo
 - On level 12, the greedy bot clears at least 20 percentage points more often than the random bot. If not, the game is luck and the design changes.
 
 Bots cannot say it feels good. That is settled by 2 minutes of self-play by the owner, then 5 cold playtests (6.3).
+
+player evidence: Dan hand-played the 2 Dec build on 3 Dec 2026 and said "it works, but it is just not very addictive at the moment". That is the only player data there is, and it is negative. #314 answers it with four changes (1.6, 2.3, 2.5, 4.2); no player has played any of them, so this line stays at 1 until a person does. The test that would settle it: Dan plays 10 minutes of the new build and says whether he wanted one more level; then the 5 cold playtests with the `?playtest=1` log.
 
 ### 1.3 Choices and risk versus reward
 
@@ -70,7 +73,7 @@ Bots cannot say it feels good. That is settled by 2 minutes of self-play by the 
 | Input buffer | One selection can be made while tiles resolve; the swap runs when the board settles. A second buffered tap is dropped | `src/play.ts` (`queued`) |
 | Cascade speed-up | After 1.5 s of one resolve, the animation runs at 2x so a long cascade never blocks input for more than 2.5 s | `src/presenter.ts` (`SPEED_UP_AFTER`) |
 | Hint | The best valid swap (most tiles cleared) pulses after 6 s idle, and at once on a lesson level. A move or a new level clears it | `src/play.ts` (`HINT_AFTER`, `bestHint`) |
-| Shake and hit-stop | A bonus tile firing: `Shake` at 4 units max, hit-stop 40 ms. Match and cascade: none. Both off in reduced motion | `src/play.ts` (`onPresenter`), `packages/core/src/juice.ts` |
+| Shake, hit-stop, flash, slow-mo | A bonus tile firing: `Shake` trauma 0.6 (2.5 units of the 7 unit maximum), hit-stop 40 ms. A cascade step adds shake from step 3 (trauma 0.45 at step 3 up to 0.9 from step 6, 5.7 of the 7 units), a 50 ms freeze and a board flash from step 4, half speed for 0.45 s from step 6. All off in reduced motion; the chain words stay | `src/play.ts` (`chainFeedback`), `src/combo.ts` (`chainFx`), `src/combo-fx.ts`, `packages/core/src/juice.ts` |
 | Haptics | `navigator.vibrate(10)` on a bonus tile fire, only where it exists and sound is not muted | `src/play.ts` (`onPresenter`) |
 | Keyboard | Arrow keys move a cursor, Space or Enter selects, then arrow plus Space to swap | `src/play.ts` (`keyboard`) |
 | Fixed step | None: the game is turn-based. The sim advances by moves, not by time; animation uses real frame time and never changes the outcome (`src/presenter.test.ts` replays games at 60, 144 and 240 Hz, jittered, and with one 5 s frame, and checks the same events and the same final picture) | `src/sim/board.ts`, `src/presenter.ts` |
@@ -85,6 +88,7 @@ Bots cannot say it feels good. That is settled by 2 minutes of self-play by the 
 | Level 7 | Frost: a tile under two layers of frost cannot move or match; each step that clears a tile beside it removes a layer. Goal type "thaw all frost" | `src/levels.ts`, `FROST_HITS` in `src/sim/board.ts` |
 | Level 9 | 5th tile kind | `src/levels.ts` |
 | Level 11 | Hearth bonus tile (5 in a line; swap it with any tile to clear every tile of that kind), taught by a planted 5-line | `src/levels.ts` |
+| Level 12 | Two bonus tiles swapped together (Rope + Bell makes a band three rows and three columns wide), taught by a planted rope and bell side by side; the goal went from 25 to 37 because the planted clear is large | `src/levels.ts` (`plant: "combo"`), `comboCells` in `src/sim/board.ts` |
 | Level 13 | Drift: a blocked cell that takes two steps beside it to clear; tiles fall around it and refill from just above it | `src/levels.ts`, `DRIFT_HITS` |
 | Level 17 | Goal type "bring 3 lanterns down": lantern items start in the middle rows (3 to 4; 4 to 5 when another goal shares the moves), fall to the bottom row and leave | `src/levels.ts` |
 | Level 25 | 6th tile kind and two goals at once (a goal size and a thaw or lantern goal) | `src/levels.ts` |
@@ -92,7 +96,20 @@ Bots cannot say it feels good. That is settled by 2 minutes of self-play by the 
 
 Levels are data (a goal, a move count, a seed, frost, drift and lantern positions drawn from the level's own seed), not code. A level is accepted only if the greedy bot clears it between 55% and 95% of 100 seeds (levels 1 to 3: 90% or more, since the 90% line in 6.3 and a 95% ceiling cannot both hold for a tutorial), so a level with no way to win, or no way to lose, cannot ship. The board with no valid move reshuffles for free (6.2), so a stall never ends a run. What stops one strategy always working: obstacles change which cells matter, and goals change what counts as progress.
 
-Measured clear rates of the greedy bot, 100 seeds per level (`src/levels.test.ts`, run 29 Nov): levels 1 to 3: 99%, 100%, 100%; 4 to 12 between 72% and 90%; 13 to 24 between 55% and 77%; 25 to 36 between 55% and 70%. The move counts run from 16 to 34, wider than the first draft's 18 to 30: thaw levels needed fewer moves and lantern levels more. "Greedy" is goal-aware (it weights tiles of the goal kind, tiles beside frost and tiles under a lantern), so these are the clear rates of a decent player, not a careless one. Real players will clear fewer; re-tune from the playtest log.
+Measured clear rates of the greedy bot, 100 seeds per level (`src/levels.test.ts`, run 29 Nov, before #314): levels 1 to 3: 99%, 100%, 100%; 4 to 12 between 72% and 90%; 13 to 24 between 55% and 77%; 25 to 36 between 55% and 70%. Re-run 3 Dec (#314): the greedy bot now takes the special-tile combos, which lifted levels 4 and 5 by 2 to 3 points and pushed the ramp test over its 3x limit, so level 4 went from collect 42 to 43 and level 5 from 44 to 45 (rates 86% and 89%), and level 12, which gained the combo lesson, from collect 25 to 37 (see 6.3 for all 36). The move counts run from 16 to 34, wider than the first draft's 18 to 30: thaw levels needed fewer moves and lantern levels more. "Greedy" is goal-aware (it weights tiles of the goal kind, tiles beside frost and tiles under a lantern), so these are the clear rates of a decent player, not a careless one. Real players will clear fewer; re-tune from the playtest log.
+
+### 1.6 Loss to retry
+
+What a loss is and how fast the player is back in. All numbers are from the code or from bots; no person has lost a level in this build while being watched.
+
+| Measure | Value | How measured |
+|---|---|---|
+| Seconds from loss to playing again | 0.6 s from the last tile settling to the panel (`endTimer`), then 1 tap on Try again and 0.18 s to a playable board (taps: 1). Same board and same lucky tile every retry (the level seed is fixed and a loss does not advance the save counter) | `src/play.ts`; Chromium, 3 Dec: tap to `Moves` visible in 184 ms on level 36 |
+| Near-miss share of losses (lost within 5 moves of the goal, by the bot's own rate of progress) | Greedy bot: 38% of 390 losses (1440 runs over all 36 levels, 40 seeds each); plain bot (never uses a bonus tile): 33% of 708. Mean goal done at the loss: 77% and 71% | `src/sim/pacing.test.ts` (`HW_REPORT=2`), `missInfo` in `src/end-info.ts` |
+| Losses that feel unfair (cause not visible to the player) | Bonus tiles and chain steps that make a loss feel random are not explained on the loss panel; a reshuffle with no valid move is free but shows only "Shuffling". The lantern and frost goals can lose with one lantern or one frost left and that is shown in words ("2 lanterns still up") | Reading the code; to be asked of players |
+| What the loss screen shows | The goal in words ("So close: 6 Wool short", "Not quite: 2 lanterns still up", joined with "and" for two goals), "About 5 more moves would do it" when that is 5 or fewer (estimated from this run's goal progress per move), a bar with the percentage of the goal done, Try again as the primary button, +3 moves, Home. No timer, no life lost, no ad before a retry in the first 5 minutes | `src/end-info.ts` (tested in `src/end-info.test.ts`), `src/play.ts` (`showEnd`) |
+
+The near-miss share is lower than a "one more try" game would want (a bot that is goal-aware loses by a wide margin as often as by a narrow one), so the "so close" line shows on about a third of losses. Whether it makes a player retry is not known; it is what the first playtest asks.
 
 ## 2. Progression, retention and economy
 
@@ -103,12 +120,13 @@ Measured clear rates of the greedy bot, 100 seeds per level (`src/levels.test.ts
 | Minute 1 | Level 1: 4 tile kinds, the village in grey, no boosters, no Daily, no Levels button | The first tap on Play (title shows the village at 0% colour) |
 | Minute 5 | Levels 3 to 4: the Rope; the Bakery restored (building 1); the Daily board, the Daily reward, Kindling and the three boosters appear; the Levels map appears after level 1 | Clearing level 4 completes building 1 (4 levels per building) (`boostersOpen` and `refreshTitle` in `src/play.ts`) |
 | Minute 15 | Levels 9 to 10: 5th tile kind, frost (from level 7), the Bell (from level 5); 2 buildings done, third in progress | Reaching level 9 (5th kind) and clearing level 7 (frost) |
+| Level 4 onward | The first lucky tile can appear on level 4 (never on a teaching level: 3, 5, 11, 12), then one every 3 to 5 levels; a decoration can drop on any win (8%); two bonus tiles swapped together is taught on level 12 | `src/sim/rewards.ts`, `src/levels.ts` |
 
 The player never waits to play the next level. Nothing is gated by a timer or by spending.
 
 ### 2.2 Playtime and replay
 
-- **First session:** 6 to 12 minutes, 4 to 8 levels, one building lit. Not measured.
+- **First session:** 6 to 12 minutes, 4 to 8 levels, one building lit (target). Re-measured with bots on 3 Dec 2026 (`src/sim/pacing.test.ts`, `HW_REPORT=2`, 100 players each, the first 8 levels in order with a retry until each is won): the greedy bot needs 8.9 attempts and 143 moves for 8 levels, animation 2.1 minutes plus 2.5 s of thinking per move (an assumption) 6.0 minutes, 8.1 minutes in all, about 1 minute per attempt (45 to 50 s on levels 1 to 3, 39 to 69 s on 4 to 8); the smart bot 8.6 attempts, 132 moves, 7.5 minutes; the plain bot (ignores bonus tiles) 10.5 attempts, 190 moves, 10.6 minutes. So a first session of 6 to 8 levels is about 8 minutes for a decent player and about 10 for one who ignores the special tiles; the first building (levels 1 to 4) takes about 3.5 minutes for the greedy bot. Real players will be slower: the think time is a guess. The 90 s per level in section 0 was a target; the bot figure is about 60 s.
 - **Whole game:** 36 levels x about 90 s x 1.3 attempts is about 70 minutes to finish once. Replaying for 3 stars adds about 40 minutes. Total to see everything: about 2 hours. All three figures are estimates; the test is the `?playtest=1` log from 5 cold players (6.3).
 - **Replay drivers:** the daily board (a fixed seeded board, 25 moves, score race against yourself; boosters are off on it), 3-star replays that unlock one furnishing per building, a streak, and 12 achievements. No procedural endless mode at launch (5.3).
 - **What changes on replay:** the same level plays the same each time (fixed seed per level, so a plan can be learned). The daily is a new board every local day.
@@ -118,6 +136,10 @@ The player never waits to play the next level. Nothing is gated by a timer or by
 | Reward | Trigger | Interval |
 |---|---|---|
 | Pop, particles, note on the ladder | Every match | Every 3 to 5 s |
+| Chain word ("Sweet", "Great", "Wonderful") with an "x4" counter, shake, flash, slow-mo | A chain of 3 steps or more (the word), 4 (flash and freeze), 6 (slow-mo) | Greedy bot: a chain of 3 or more on 19% of moves in levels 1 to 3, 7% over all 36 levels; 4 or more on 2.6%; 6 or more on 0.3% (`HW_REPORT=2`, 3 Dec) |
+| Two special tiles swapped together (cross, band, 5 x 5 block, colour storm, clean sweep) | The player swaps two bonus tiles | Taught on level 12. The smart bot does it 0.5 to 0.9 times per attempt on levels 1 to 6, 1.3 times on level 12 (the planted pair), and 0.0 to 0.3 times on levels 13 to 36 (`HW_REPORT=1`) |
+| Lucky tile (2 moves or 5 Kindling when cleared) | A level offers one: never in the 2 levels after the last, 34% on the 3rd, 50% on the 4th, certain on the 5th (`luckyChance`) | Every 3 to 5 levels (92% of gaps; up to 7 across a teaching level), 4.2 on average (`src/sim/rewards.test.ts`, 4000-level walk) |
+| Village decoration (`d1` to `d6`) | A won level, 8% each, never one you own | About 1 win in 12; a full playthrough of 36 levels shows about 3 |
 | Bonus tile made, then fired | 4 or 5 in a line, L or T, then a swap | About once per level |
 | Cascade multiplier text | A match caused by a fall | Measured: 39% of a greedy bot's moves on level 1 and 17% on level 25 carry a cascade (1.2) |
 | Stars (1, 2 or 3) | Goal met; 2 stars at 25% moves left or more, 3 stars at 45% or more | Every level, about 90 s |
@@ -134,18 +156,30 @@ Short hits (match, cascade) are balanced by one level-sized goal (a building) an
 ### 2.4 Monetisation
 
 - **No purchases.** There is no shop and no real-money currency.
-- **Kindling** is the soft currency. It comes only from the daily reward (`claimReward()`, using the Meta defaults: 10 base, 2 per streak day, cap 50). The balance is `meta.rewardTotal()` minus the stat `kindlingSpent`, because `Meta` does not expose spending; the game bumps `kindlingSpent` when a booster is used. A booster costs: Mallet (clears one tile) 10, Shuffle 10, +3 moves 15. Every level is clearable with no booster (the greedy bot uses none). Boosters and Kindling show only after the first building (`boostersOpen`), and are off on the daily board. The first-try clear rate target for people is 70% or more for levels 1 to 12 and 45 to 60% after; the greedy bot's clear rates are in 1.5.
+- **Kindling** is the soft currency. It comes from the daily reward (`claimReward()`, using the Meta defaults: 10 base, 2 per streak day, cap 50) and, since #314, 5 at a time from a lucky tile that pays Kindling instead of moves. The balance is `meta.rewardTotal()` plus the stat `kindlingBonus` minus the stat `kindlingSpent`, because `Meta` does not expose spending; the game bumps `kindlingSpent` when a booster is used. A booster costs: Mallet (clears one tile) 10, Shuffle 10, +3 moves 15. Every level is clearable with no booster (the greedy bot uses none). Boosters and Kindling show only after the first building (`boostersOpen`), and are off on the daily board. The first-try clear rate target for people is 70% or more for levels 1 to 12 and 45 to 60% after; the greedy bot's clear rates are in 1.5.
 - **Stuck help:** after 3 failed attempts in a row on one level, one free +3 moves is offered once for that level. It costs nothing, never expires and is not shown as a timer.
 - **Ads, if the portal runs them:** through `RunBreaks`, never by a direct portal call (see the ticket "Route the remaining direct ad calls through RunBreaks"). No ad in the first 5 minutes. After that, at most one break after every third cleared level, and never within 2 minutes of the previous one. One optional rewarded ad on the fail screen gives +3 moves, shown only where the portal has ads (`portal.hasAds`; none on itch.io). In code: `RunBreaks(portal, 3, 120_000)`, with `beforeNextRun()` called only 5 minutes or more into a session (`FIRST_AD_AFTER_MS`). If an ad fails to load, nothing is shown and the player goes straight on.
 - **Dark patterns avoided:** no countdown timers, no fake scarcity, no expiry on anything earned, no penalty for missing a day beyond the streak count (the shared meta rule), and a missed day is covered by a grace day when one is held.
 - **Achievements (12, `src/meta.ts`):** `matches` 500 and 5000; `levels` 10, 25 and 36; `bestCascade` 4 and 7; `dailies` 7 and 30; `ropes` 25; `hearths` 5; `stars3` 12.
+
+### 2.5 Why come back
+
+| Question | Answer |
+|---|---|
+| What is left waiting when a player leaves? | The next building, half mended or not started, shown on the title ("Next: Well, level 1 of 4") with its four pips; today's daily board and its Kindling reward if not yet taken; the streak (at risk until they play today); decorations not yet found (six, rare); the three-star replays that unlock each building's furnishing |
+| What brings them back on day 1 and day 7? | Day 1: the building they stopped in front of, with the next level one tap away, and the daily reward. Day 7: the 7-day streak (which earns a grace day) and the daily board, plus the chance of a decoration appearing in the village. Named hooks, not measured ones |
+| Targets: D1, D7, sessions per player per day | D1 25%, D7 8%, 1.5 sessions per player per day. Guesses for a casual browser game; no data |
+| How tracked, and what cannot be measured | Portal dashboards (itch.io, others) for D1 and D7 once the game is live; `?playtest=1` log for levels per session. Cannot be measured yet: anything, because no real player has played this build. Bots cannot return tomorrow |
+| Anything that pressures the player? Why it is fair | The streak count falls to 1 after a missed day unless a grace day covers it (the shared `Meta` rule, 2.4). No timers, no lives, no energy, nothing expires; lucky tiles and decorations are never needed to win |
+
+player evidence: none yet. The test that would settle it: five players, then a second session a day later, counted in the playtest log; or the itch.io return-visitor figure once the page has a week of traffic.
 
 ## 3. Onboarding and UX/UI
 
 ### 3.1 Time to fun
 
 - Load to first input: 3 s or less on a mid phone, 5 s budget. First reward (the first match): 15 s or less after load, since level 1 opens with the board ready and no menu.
-- **What teaches the game (no wall of text):** level 1 is the tutorial. The board has a pre-placed valid swap that the hint pulses at once (not after 6 s) and the `TeachOverlay` hand from `packages/core/src/teach.ts` shows one swap gesture. Level 3 forces a 4-in-a-line and highlights the Rope that appears. Level 5 does the same for the Bell, level 11 for the Hearth, level 7 for frost. Each is one gesture and one line of 31-unit text, shown once and saved.
+- **What teaches the game (no wall of text):** level 1 is the tutorial. The board has a pre-placed valid swap that the hint pulses at once (not after 6 s) and the `TeachOverlay` hand from `packages/core/src/teach.ts` shows one swap gesture. Level 3 forces a 4-in-a-line and highlights the Rope that appears. Level 5 does the same for the Bell, level 11 for the Hearth, level 7 for frost, level 12 for two bonus tiles swapped together ("Rope plus bell: huge blast"). Each is one gesture and one line of 31-unit text, shown once and saved.
 
 ### 3.2 Screens and hierarchy
 
@@ -187,7 +221,7 @@ End-of-level screen (win)
 - **Explanation.** The title says "Clear levels to mend the village". On levels 1 and 2 two muted lines sit under the goal: "Clear levels to mend the village" and "More moves left, more stars". The star preview has a label, "Stars if won" (the three stars show what the level would give if it ended now; moves left decide it, 25% for two and 45% for three).
 - **Size.** The panel is 540 x 304 units (nine cells of 180 x 85) under the score row and above the boosters; all text in it is 31 units or more. A building is about 100 x 70 units in a level, 118 x 84 on the title.
 
-As built, the play screen differs from the first wireframe in two places: the three boosters sit in the right column under the village (the board is 616 tall, so there is no row below it), and the goal text, score and star preview sit above the village. The end-of-level panel shows the mended building drawing itself over 1.2 s, the stars, the lines, the goal bar toward the next building, and buttons Next level, Replay and Home (a lost level: Try again, +3 moves, Home).
+As built, the play screen differs from the first wireframe in two places: the three boosters sit in the right column under the village (the board is 616 tall, so there is no row below it), and the goal text, score and star preview sit above the village. The end-of-level panel shows the mended building drawing itself over 1.2 s (with any decorations you own on it), the stars, the lines (at most three), the goal bar toward the next building, a small grey silhouette of the next building on the right (230 x 176 on the left, 160 x 122 on the right), and buttons Next level (primary, first), Replay and Home. A lost level shows "So close" or "Not quite" with the goal in words, how many more moves it would have taken when that is 5 or fewer, a bar with the percentage of the goal, and buttons Try again (primary), +3 moves, Home (1.6).
 
 What the player must read, in priority order: (1) the board, (2) the goal and its count, (3) moves left, (4) boosters, (5) the village, which can be ignored mid-level without losing anything, (6) score and stars. Text never goes below 31 design units and tap targets are 88 units or more, per [design-system.md](../design-system.md); boosters and pause are 88 x 88.
 
@@ -199,7 +233,7 @@ What the player must read, in priority order: (1) the board, (2) the goal and it
 | Text size | Nothing the player must read below 31 design units | No user text scale |
 | Controls | Tap-tap and drag both work; keyboard cursor works; no timed input, no hold | No remapping |
 | Audio cues | Every sound has a visual twin (pop is a burst, a cascade is a counter, a booster is a flash). The game is fully playable muted | No captions needed (no speech) |
-| Motion | Shake is 4 units for 0.2 s and only on bonus tiles; a settings toggle turns shake, hit-stop and the village animation to instant | The reduced-motion setting has not been designed beyond that list; it is not read from the system setting at launch |
+| Motion | Shake is up to 7 units for under 0.5 s on bonus tiles and chains of 3 or more, with a flash and a pause from chain 4 and slow-mo from chain 6; a settings toggle turns shake, hit-stop, flash, slow-mo, the banner pop and the village animation to instant or off (`chainFx(step, true)` is tested to return none of them) | The reduced-motion setting has not been designed beyond that list; it is not read from the system setting at launch |
 
 ### 3.4 Input and devices
 
@@ -228,7 +262,11 @@ Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, 
 | Select a tile | Tile lifts 6 units, grows 8%, accent outline | Light tap |
 | Swap | Slide 0.18 s | Wooden click |
 | Invalid swap | Slide and return, small wobble | Low double tap |
-| Match | Pop 0.15 s, 6 to 10 paper-scrap particles, score text | A note, one step up the ladder per cascade step (cap 8 steps) |
+| Match | Pop 0.15 s, 6 to 16 paper-scrap particles per tile (more with the chain, at most about 100 per step), radius up to 14, a banner "x2", "Sweet!  x3", "Great!  x4", "Wonderful!  x5" over the board | The match note one rung up a pentatonic ladder per chain step: E4 (330 Hz) then 370, 416, 495, 555, 660, 742 Hz, then stays at 742 Hz (cap 7 steps; `src/combo.ts`, `src/sfx-combo.ts`). All new sounds stay at or below 1 kHz; the music's melody is E3 to B4 |
+| A word appears | The banner pops in (0.18 s) and rises and fades over 1.1 s | A rising slide (392 to 588 Hz) at chain 3, 4 and 5 |
+| Two bonus tiles swapped | The combo name over the board ("Cross blast", "Triple band", "Big blast", "Colour storm", "Clean sweep"), the cleared area, shake | A low rumble (240 to 55 Hz with noise) |
+| Lucky tile cleared | Gold particles, "Lucky!" and "+2 moves" or "+5 Kindling" | A rising slide (523 to 784 Hz) |
+| Decoration dropped | A line "New: Cat on the Bakery roof" on the end panel and the prop drawn on the mended building and in the village panel | A rising tone (392 to 784 Hz) |
 | Bonus tile made | Tile pulses, ring flash | Chime |
 | Rope, Bell or Hearth fires | Shake at 4 units, hit-stop 40 ms, more particles | Whoosh (the low thump is not made) |
 | Frost hit or thawed | A layer drops (whole hatch to a faint one to none) | Crackle |
@@ -236,7 +274,7 @@ Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, 
 | Building lit | Windows glow with a slow pulse; no chimney smoke | A warm low note (`SFX.lit`), not a chord |
 | Fail | Board dims 20%, no shake | A single soft low note |
 
-Audio sources and licences: sound effects are generated in code through `packages/core/src/audio.ts` (`SOUNDS`, `varyPitch`), so there is no sample licence to track. Music uses the shared music system (`MusicPlayer`) with a preset kept in the game (`HEARTHWICK_MUSIC` in `src/sfx.ts`, 70 bpm, major, a sine pad with a triangle melody and a sine bass), so no core file changed. It was written from music-theory rules. Dan reported "the music is too high pitched" on 3 Dec 2026 (#313): the melody was transposed up two octaves (transpose 24, low-pass 2200 Hz) and the generator's walk reached about MIDI 95 (2.8 kHz). It is now transpose 0 and 1600 Hz, so the melody spans E3 to B4 (165 to 494 Hz) with the shipped seed and never passes E5 (659 Hz) for any of 300 seeds (`src/sfx.test.ts`); pad (sine, 1100 Hz) and bass (sine, 420 Hz) are unchanged and melody gain stays 0.32. A person must still approve it by ear. If a recorded track is chosen by ear it needs a line in the asset licence manifest (see the "asset pipeline and licence manifest" ticket) and a person picks it, so it goes on the board as `needs-human`. Loudness: effect volumes are 0.1 to 0.32 and the music bus 0.16 (`src/sfx.ts`), guesses to be set by ear. The title screen has no music: it starts with a level and stops on Home.
+Audio sources and licences: sound effects are generated in code through `packages/core/src/audio.ts` (`SoundSpec`), so there is no sample licence to track. The chain notes are deterministic (the ladder), not randomised with `varyPitch`; the combo sounds sit in `src/sfx-combo.ts`. Music uses the shared music system (`MusicPlayer`) with a preset kept in the game (`HEARTHWICK_MUSIC` in `src/sfx.ts`, 70 bpm, major, a sine pad with a triangle melody and a sine bass), so no core file changed. It was written from music-theory rules. Dan reported "the music is too high pitched" on 3 Dec 2026 (#313): the melody was transposed up two octaves (transpose 24, low-pass 2200 Hz) and the generator's walk reached about MIDI 95 (2.8 kHz). It is now transpose 0 and 1600 Hz, so the melody spans E3 to B4 (165 to 494 Hz) with the shipped seed and never passes E5 (659 Hz) for any of 300 seeds (`src/sfx.test.ts`); pad (sine, 1100 Hz) and bass (sine, 420 Hz) are unchanged and melody gain stays 0.32. A person must still approve it by ear. If a recorded track is chosen by ear it needs a line in the asset licence manifest (see the "asset pipeline and licence manifest" ticket) and a person picks it, so it goes on the board as `needs-human`. Loudness: effect volumes are 0.1 to 0.32 and the music bus 0.16 (`src/sfx.ts`), guesses to be set by ear. The title screen has no music: it starts with a level and stops on Home.
 
 ### 4.3 Shareable moments
 
@@ -293,7 +331,7 @@ Cells that say "not measured" are filled in when someone runs that check.
 |---|---|
 | Pause on blur or ad | Animation and the hint timer freeze, music pauses, input is ignored. The sim has no timers, so nothing in the outcome depends on how long the tab was hidden. Resumes on focus or when the ad ends |
 | Ad calls | Only through `RunBreaks` (2.4); nothing in the first 5 minutes |
-| Saved data (keys, contents) | `SafeStorage` namespace `hearthwick`. Key `meta` (written by `Meta`, versioned `v: 1`: streak, daily, reward, collection, stats, achievements, last 30 results). Key `progress` (`src/progress.ts`, `v: 1`: stars and best score per level, reduced motion). Lesson flags `taught:hw-swap`, `hw-rope`, `hw-bell`, `hw-frost`, `hw-hearth` (the `TeachOverlay` keys); mute is saved by `GameAudio`. A damaged or future-version `progress` gives a fresh one (`src/meta.test.ts`). No personal data |
+| Saved data (keys, contents) | `SafeStorage` namespace `hearthwick`. Key `meta` (written by `Meta`, versioned `v: 1`: streak, daily, reward, collection, stats, achievements, last 30 results). #314 added no new field: decorations are collection ids `d1` to `d6`, and the save counter and lucky-tile gap are stats `rolls`, `luckyAt` and `kindlingBonus`, all of which an older save simply lacks (read as 0), so the version stays 1; `src/sim/rewards.test.ts` loads a pre-#314 record and a record with garbage in the new fields Key `progress` (`src/progress.ts`, `v: 1`: stars and best score per level, reduced motion). Lesson flags `taught:hw-swap`, `hw-rope`, `hw-bell`, `hw-frost`, `hw-hearth` (the `TeachOverlay` keys); mute is saved by `GameAudio`. A damaged or future-version `progress` gives a fresh one (`src/meta.test.ts`). No personal data |
 | Storage blocked | Play continues and nothing is saved; the title shows a one-line note ("Progress can't be saved in this browser", from `game.storage.persistent`). Save robustness is covered by `e2e/saves.spec.ts` (Test T3) |
 | Age rating | All ages. No violence, no chat, no user content, no purchases, no external links except the itch links in `EndPanel` |
 
@@ -305,14 +343,15 @@ Cells that say "not measured" are filled in when someone runs that check.
 - **Cascade step:** a match caused by tiles falling, counted from 1 for the player's own match. **Multiplier:** 1 + 0.5 x (step - 1).
 - **Bonus tile:** Rope (from a 4-line: clears its row or column), Bell (from an L or T of 5: clears 3 x 3), Hearth (from a 5-line: clears one kind). **Frost:** two layers over a tile that stop it moving or matching; each step that clears a tile next to it (or a bonus blast) removes a layer. **Drift:** a blocked cell needing 2 such steps. **Lantern:** an item that falls and leaves at the bottom row.
 - **Level:** one board with a goal and a move count. **Building:** a group of 4 levels; completing it lights that building. **Village:** the 9 buildings. **Stars:** 1 for the goal, 2 for 25% moves left or more, 3 for 45% or more.
-- **Kindling:** the soft currency from the daily reward. **Booster:** Mallet, Shuffle or +3 moves. **Daily:** the seeded board of the local day, 25 moves.
+- **Chain:** the steps of one move, counted from 1 for the player's own match; the chain words and the pitch ladder follow it. **Combo (special-tile combo):** two bonus tiles swapped together (cross, band, 5 x 5 block, colour storm, clean sweep). **Lucky tile:** a tile with a gold star badge that pays 2 moves or 5 Kindling when cleared. **Decoration:** one of six small props (`d1` to `d6`) that a won level can drop, shown on its building. **Save counter:** the `rolls` stat, levels won so far, used with the level to seed the lucky tile and decoration rolls.
+- **Kindling:** the soft currency from the daily reward and lucky tiles. **Booster:** Mallet, Shuffle or +3 moves. **Daily:** the seeded board of the local day, 25 moves.
 - **Day:** a local calendar day as `YYYY-MM-DD` (the `Meta` rule). **Streak, grace day:** as defined in `packages/core/src/meta.ts`. Units: design units on a 1280 x 720 canvas; times in seconds.
 
 ### 6.2 Edge cases and failure states
 
 | Situation | What happens |
 |---|---|
-| Player loses (0 moves, goal not met) | The board settles, the fail panel appears with Try again as the primary button. The level restarts from its fixed seed at once; no cost, no wait. After 3 fails in a row on one level, one free +3 moves is offered |
+| Player loses (0 moves, goal not met) | The board settles, the fail panel appears (how close, a bar, 1.6) with Try again as the primary button. The level restarts from its fixed seed at once; no cost, no wait. After 3 fails in a row on one level, one free +3 moves is offered |
 | Restart mid-run | The shared pause menu has Resume and Home only. Home abandons the level; Continue or the level map starts it again from its fixed seed, so nothing is lost but the moves spent. Stars and best score only change on a win |
 | Tab hidden or ad playing | Animation, hint timer and music pause; resumes on return. Nothing in the outcome depends on time |
 | Ad fails to load | No message, no reward withheld that was not offered; the player continues. A rewarded ad that fails shows "No ad available" and offers nothing else |
@@ -323,15 +362,27 @@ Cells that say "not measured" are filled in when someone runs that check.
 | Clock moved back | The meta rule: the streak does not change and a second reward is not handed out. The daily keeps its seed for the day it was set |
 | Daily played twice | The second attempt can raise the daily best but gives no second streak day or reward (`submitDaily` returns `first: false`) |
 | Booster used with no Kindling | The button is disabled and shows the price; the level continues |
+| A lucky tile is cleared when the level is already won | It pays anyway (moves add to the stars; Kindling is saved); it never decides the win, since the levels are accepted with no lucky tile on the board |
+| A decoration rolled when all six are owned | Nothing drops; the roll still advances the save counter |
+| Retry of a lost level | Same board, same lucky tile: the counter only advances on a win |
 
 ### 6.3 Success measures
 
 | Measure | Pass line | How measured |
 |---|---|---|
-| Greedy bot clears levels 1 to 3 | 90% or more over 100 seeds each | `src/levels.test.ts`. Measured 29 Nov: 99%, 100%, 100% |
+| Greedy bot clears levels 1 to 3 | 90% or more over 100 seeds each | `src/levels.test.ts`. Measured 29 Nov: 99%, 100%, 100%; 3 Dec (#314): 99%, 100%, 100% |
 | Random bot clears level 1 | 40% or more | Same. Measured: 55% |
 | Greedy minus random on level 12 | 20 points or more | Same. Measured: 86% against 28%, 58 points |
-| Every level accepted | Greedy clear rate 55% to 95% from level 4 | `src/levels.test.ts`, one test per building. Measured: 55% to 90%, the lowest being levels 24, 30, 32, 35 and 36 at 55% to 56% |
+| Every level accepted | Greedy clear rate 55% to 95% from level 4 | `src/levels.test.ts`, one test per building. Measured 3 Dec (#314, 100 seeds each, `HW_REPORT=1`): levels 4 to 12 between 75% and 89%, 13 to 24 between 57% and 78%, 25 to 36 between 55% and 70%; the lowest are levels 30, 35 and 27 at 55% to 56%. Every level is winnable: the smart bot clears every one of the 36 levels in at least 56% of 100 seeds |
+| Special tiles are made and used | Both the plain and the smart bot make and fire bonus tiles on the sampled levels; the smart bot makes more | `src/sim/specials.test.ts`. Measured (3600 runs per bot, all 36 levels): per attempt the smart bot makes 4 to 11 bonus tiles and fires 4 to 10 on levels 1 to 12, and makes 3 to 8 and fires 3 to 7 on 13 to 36; the plain bot makes 3 to 9 and fires 2 to 6 on levels 1 to 12 |
+| Specials make levels easier for a bot that uses them | Smart clears at least 3 points more than plain over nine levels (test); measured over all 36 | Same. Random 15.8%, plain (never swaps a bonus tile) 50.4%, greedy 72.7%, smart 77.2%: smart is 26.8 points above plain and 4.5 above greedy. On 30 of 36 levels smart is at or above greedy; it is worse on levels 7, 10, 14, 22, 33 and 34 (by 2 to 10 points, sample noise at 100 seeds is about 5) |
+| Chain pitch stays in its cap | Every chain step lands on a pentatonic note between 330 and 742 Hz, however long; combo sounds at or below 1 kHz | `src/combo.test.ts`. Passes |
+| Reduced motion keeps text, drops motion | `chainFx(step, true)` has no shake, flash, pause or slow-mo and the same words | `src/combo.test.ts`. Passes |
+| Lucky tiles and decorations are deterministic | The same level and counter give the same lucky kind, the same cell and the same decoration; a lucky tile every 3 to 5 levels; decorations on 8% of wins (5% to 11% allowed) | `src/sim/rewards.test.ts`. Passes; measured 4000-level walk: a lucky tile every 4.2 levels on average, first at level 4 |
+| A lucky tile is never needed | Greedy wins at least as often with a lucky tile on the board as without (levels 4, 13, 20, 40 seeds each, within 4) | `src/sim/rewards.test.ts`. Passes |
+| An old save loads | A pre-#314 `meta` record and one with garbage in the new fields give counter 0 and keep everything else | `src/sim/rewards.test.ts`. Passes |
+| First-session pacing | 8 levels in under 12 minutes for a decent player | `src/sim/pacing.test.ts` (`HW_REPORT=2`). Measured 3 Dec: greedy 8.1 minutes, smart 7.5, plain 10.6 (think time 2.5 s a move is an assumption) |
+| A chain of 3 or more happens often enough to see | At least 1 move in 20 over all levels, 1 in 5 early | Same. Measured: 19.1% of moves on levels 1 to 3, 7.3% over all 36 |
 | Ramp, not a wall | Difficulty (100 minus the greedy clear rate), medians of 6 levels: no step above 3x and no dip of more than 35% | `rampReport` in `src/levels.test.ts` |
 | Bottom-first does not dominate | Bottom-first does not beat greedy by more than 15 points on levels 7, 12 and 20 all at once | Same |
 | Time to first match | 15 s or less after load | `?playtest=1` log, 5 cold players |
@@ -344,10 +395,15 @@ Cells that say "not measured" are filled in when someone runs that check.
 
 ### 6.4 Status, risks and open questions
 
-Status: built, 2026-11-29 (ticket #241). Sim, 36 levels, daily board, scene, meta and tests exist and pass; the display specs pass (layout, pause, autoplay with a bot that finishes a level and retries, saves). Not hand-played, no cold playtest, not on a phone, music not heard.
+Status: built, 2026-11-29 (ticket #241); village panel reworked 3 Dec (#312); "more addictive" pass 3 Dec (#314). Sim, 36 levels, daily board, scene, meta and tests exist and pass. Dan hand-played the 2 Dec build ("it works, but it is just not very addictive"). The #314 changes are **bot-proven only**: the bots and the unit tests say the combos, the lucky tile, the decorations and the near-miss lines work and are deterministic, and screenshots in Chromium at 1280 x 720 show the chain banner, the combo, the lucky badge, the decorations, the win panel with its next-building silhouette and the loss panel; nobody has played them, nobody has heard the new sounds, and none of it has been on a phone. Whether the game is now more addictive is not known.
 
 | Risk or question | Test that would answer it |
 |---|---|
+| The #314 changes are bot-proven only: a player may find the chain banner noisy, the lucky badge unnoticed, or the game no stickier | Dan plays 10 minutes of the new build and says whether he wanted one more level; then 5 cold playtests with the `?playtest=1` log (levels per session, retries after a loss, second session) |
+| The chain sounds and the combo sounds were chosen from the music's key, not by ear; the ladder may clash with the melody (E3 to B4) or be too loud against the music bus 0.16 | Listen once with the music on; if it clashes, lower `CHAIN_BASE_HZ` or the note volume in `src/sfx-combo.ts` |
+| Slow-mo (chain 6, 0.3% of moves) and the flash (chain 4, 2.6%) are rare; most of the time only the word and pitch rise show | Watch a session; if players never see them, lower the thresholds in `chainFx` |
+| The 8% decoration rate and the 3 to 5 level lucky rhythm are guesses (a full playthrough shows about 3 decorations) | Playtest log: how many a player finds in a first session; raise the rate if it is zero for most |
+| The combo lesson on level 12 makes that level start with a big free clear, which is why its goal is 37; a player who does not swap the pair gets a much harder level | Playtest log: clear rate on level 12 against its neighbours |
 | Match-3 restoration is already on CrazyGames and Playgama (hook check, 29 Nov); the hook may not stand out | Play VegaMix Match-3 Village and Runefall for ten minutes each (energy? village visible during a level? length?). Cover test at 315 x 250 against the others. Release on itch.io first, where no direct competitor was found |
 | 36 levels is the largest content job in the portfolio for one person | Build 12 levels first (3 buildings), measure the time per accepted level, then decide whether 36 is right |
 | Greedy and random bots may not represent humans, so "clears 55 to 95%" could mean a level is too hard for people | 5 cold playtests with the level clear rate logged against the bot rate for levels 1 to 10 |
@@ -371,14 +427,16 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 0.2 | 2 | Audience, phone and desktop, landscape, 90 s per level, 6 to 12 minute session, iframe and itch stated |
 | 0.3 | 2 | Competitors named with links from the 29 Nov hook check, the difference stated, and the verdict (crowded on portals, open on itch); portfolio fit is in `docs/portfolio-matrix.md` |
 | 1.1 | 2 | The loop table gives the five steps with times from 0.12 s to 4 s and the reward for each |
-| 1.2 | 2 | The reason is written and the three bot checks are measured in `src/levels.test.ts` (random 55% on level 1, greedy 99%, a 58 point gap on level 12), with the limit stated: bots cannot say it feels good |
+| 1.2 | 1 | The reason is written and the bot checks are measured (random 55% on level 1, greedy 99%, a 57 point gap on level 12), but under criteria v2 a bot run caps this line at 1: Dan's one hand-play (3 Dec) was negative ("not very addictive"). Test: 10 minutes of the new build by Dan, then 5 cold playtests |
 | 1.3 | 2 | Three named choices, a predicted best strategy, why it is not the only one, and the test that checks it |
 | 1.4 | 2 | Grid, animation times, input buffer, cascade speed-up, hint timing, shake and hit-stop are numbers with files |
-| 1.5 | 2 | Table of 10 stages with what changes, the acceptance rule, and the measured clear rate of every level |
+| 1.5 | 2 | Table of 11 stages with what changes, the acceptance rule, the measured clear rate of every level, and the three goal sizes that changed in #314 and why |
+| 1.6 | 1 | Loss to retry is a table of seconds, taps, near-miss share (38% of the greedy bot's losses, 33% of the plain bot's) and what the panel shows, all from bots and the code; no player has lost a level in this build while watched, and a bot's near miss is not a player's. Test: the first playtest log of retries after a loss |
 | 2.1 | 2 | Minutes 1, 5 and 15 each name what is available and what unlocked it |
 | 2.2 | 1 | First session, total time and replay drivers are quantified, but all are estimates with no data |
 | 2.3 | 2 | 11 rewards with trigger and interval, short balanced against a building and the whole village |
-| 2.4 | 2 | No purchases, Kindling source and prices, ad rules and the dark patterns avoided are all stated |
+| 2.4 | 2 | No purchases, Kindling source (daily reward and lucky tiles) and prices, ad rules and the dark patterns avoided are all stated |
+| 2.5 | 1 | What waits (next building, daily, streak, decorations), the day-1 and day-7 hooks, targets, tracking and why the streak is fair are written; the D1 and D7 targets are guesses and no player evidence exists. Test: five players and a second session a day later |
 | 3.1 | 2 | 3 s load and 15 s to first match, level 1 as the tutorial with one gesture, one line per new idea |
 | 3.2 | 2 | Screen list, two ASCII wireframes, reading priority, 31 and 88 unit rules named |
 | 3.3 | 1 | Shapes and visual twins are done; reduced motion is listed but not fully designed and colour-blind is not tested |
@@ -392,7 +450,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 5.4 | 2 | Pause, ads, save keys and contents, storage blocked and age rating each have a stated behaviour |
 | 6.1 | 2 | Glossary with units; numbers throughout; the banned words are absent from the prose |
 | 6.2 | 2 | 11 failure situations with actual intended behaviour, including soft-lock, clock back and daily twice |
-| 6.3 | 2 | 13 pass lines with how each is measured, and the measured value where a test exists |
-| 6.4 | 2 | Status and date, 12 risks, each with the test that answers it |
+| 6.3 | 1 | 23 pass lines with how each is measured, and the measured value where a test exists, but the stickiness measures (second run, session length, one more level) have no player data, so under v2 this line caps at 1 |
+| 6.4 | 2 | Status and date (bot-proven only, said plainly), 17 risks, each with the test that answers it |
 
-**Total:** 50 of 54 (93%). **Result:** pass. Re-scored 2026-11-29 after the first build (1.2 from 1 to 2) and 2026-12-03 after the village panel rework (#312; 3.2 and 4.1 stay at 2, with the panel, repair and explanation described and measured in section 3.2). **Gaps to close:** 2.2 (cold-playtest timings), 3.3 (colour-blind filter test and the reduced-motion design), 4.2 (set the music and loudness by ear), 5.2 (measure load time, fps and memory on a phone and in a soak).
+**Total:** 50 of 58 (86%). **Result:** pass. Re-scored 2026-11-29 after the first build (1.2 from 1 to 2), 2026-12-03 after the village panel rework (#312; 3.2 and 4.1 stay at 2), and 2026-12-03 after the "more addictive" pass (#314): the doc moved to criteria v2, so 1.2 and 6.3 fell from 2 to 1 because bots are not player evidence, and the new stickiness lines 1.6 and 2.5 score 1; the total fell from 93% of 54 to 86% of 58 although the game changed in the direction the criteria want. It is an honest drop, not a regression. **Gaps to close:** the four stickiness lines (1.2, 1.6, 2.5, 6.3) all need `player evidence:` from a real playtest; 2.2 (cold-playtest timings), 3.3 (colour-blind filter test), 4.2 (set the music, the chain sounds and the loudness by ear), 5.2 (measure load time, fps and memory on a phone and in a soak).

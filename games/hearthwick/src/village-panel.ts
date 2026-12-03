@@ -1,6 +1,7 @@
 import { bodyStyle, displayStyle, drawPanel, type GameTheme } from "@bg/core";
 import { Container, Graphics, Text } from "pixi.js";
 import { BUILDINGS } from "./levels";
+import { decorOn, drawDecor } from "./decor-draw";
 import { levelLine, nextLine, pips, type PipState } from "./mend";
 import type { Progress } from "./progress";
 import { buildingStage } from "./progress";
@@ -24,6 +25,8 @@ export interface PanelState {
   /** Left edge of the 1280 wide design area, and left of the right-hand column in a level. */
   ox: number;
   col: number;
+  /** Decoration ids the player owns (d1 to d6); each is drawn on its building. */
+  decor: readonly string[];
 }
 
 /** Width of the panel in a level, and its top and height (above the booster buttons). */
@@ -71,7 +74,9 @@ export class VillagePanel {
       const r = buildingRect(grid, b);
       const focus = s.focus === b;
       if (focus) this.drawMarker(g, r, hud);
-      drawBuilding(g, this.theme, r, b, { stage: buildingStage(s.progress, b), time: s.time, labelH: hud ? HUD_LABEL_H : TITLE_LABEL_H });
+      const labelH = hud ? HUD_LABEL_H : TITLE_LABEL_H;
+      drawBuilding(g, this.theme, r, b, { stage: buildingStage(s.progress, b), time: s.time, labelH });
+      for (const id of decorOn(b)) if (s.decor.includes(id)) drawDecor(g, this.theme, r, labelH, id);
       if (focus && !hud) this.drawPips(g, r.x + r.w / 2 - 1.5 * PIP_STEP * 0.6, r.y + r.h - TITLE_LABEL_H + 12, pips(s.progress, b, 0), 0.6, s.time);
       this.placeLabel(b, r, focus, hud);
     }

@@ -1,5 +1,6 @@
 import { Meta, type AchievementDef, type SafeStorage } from "@bg/core";
 import { BUILDINGS } from "./levels";
+import { DECOR, rollDecor, rollLucky, type Decor } from "./sim/rewards";
 
 /** Counters the game bumps. Achievements watch these (design doc 2.4). */
 export const STAT = {
@@ -12,6 +13,12 @@ export const STAT = {
   stars3: "stars3",
   /** Kindling spent on boosters. `Meta` does not expose spending, so the balance is rewardTotal minus this. */
   kindlingSpent: "kindlingSpent",
+  /** Kindling paid by lucky tiles (added to the balance). */
+  kindlingBonus: "kindlingBonus",
+  /** The save counter for seeded rewards: levels won so far. Lucky tiles and decorations are rolled from it and the level. */
+  rolls: "rolls",
+  /** Value of `rolls` after the last level that offered a lucky tile (0 if none yet). */
+  luckyAt: "luckyAt",
 } as const;
 
 export const ACHIEVEMENTS: readonly AchievementDef[] = [
@@ -30,7 +37,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
 ];
 
 /** Collection ids: `b1` to `b9` for buildings, `f1` to `f9` for their furnishings. */
-export const COLLECTION: readonly string[] = [...BUILDINGS.map((_, i) => `b${i + 1}`), ...BUILDINGS.map((_, i) => `f${i + 1}`)];
+export const COLLECTION: readonly string[] = [...BUILDINGS.map((_, i) => `b${i + 1}`), ...BUILDINGS.map((_, i) => `f${i + 1}`), ...DECOR.map((d) => d.id)];
 
 export const BOOSTER_COST = { mallet: 10, shuffle: 10, moves: 15 } as const;
 export type Booster = keyof typeof BOOSTER_COST;
@@ -39,8 +46,24 @@ export function createMeta(storage: SafeStorage): Meta {
   return new Meta({ gameId: "hearthwick", storage, achievements: ACHIEVEMENTS, collection: COLLECTION });
 }
 
-/** Kindling in hand: everything the daily reward has paid, less what boosters cost. */
-export const kindling = (meta: Meta): number => Math.max(0, meta.rewardTotal() - meta.stat(STAT.kindlingSpent));
+/** Kindling in hand: everything the daily reward and lucky tiles have paid, less what boosters cost. */
+export const kindling = (meta: Meta): number => Math.max(0, meta.rewardTotal() + meta.stat(STAT.kindlingBonus) - meta.stat(STAT.kindlingSpent));
+
+/** The lucky tile the next run of `levelId` offers (LUCKY_*, 0 for none) and the counter it was rolled from. Teaching boards offer none. */
+export function luckyFor(meta: Meta, levelId: number, teaching: boolean): { reward: number; counter: number } {
+  const counter = meta.stat(STAT.rolls);
+  return { reward: teaching ? 0 : rollLucky(levelId, counter, counter - meta.stat(STAT.luckyAt)), counter };
+}
+
+/** Called once per won level: rolls a decoration from the save counter, then advances the counter. */
+export function recordRewards(meta: Meta, levelId: number, luckyOffered: boolean): Decor | null {
+  const counter = meta.stat(STAT.rolls);
+  const decor = rollDecor(levelId, counter, (id) => meta.has(id));
+  if (decor) meta.unlock(decor.id);
+  meta.bump(STAT.rolls);
+  if (luckyOffered) meta.setMax(STAT.luckyAt, counter + 1);
+  return decor;
+}
 
 /** Spend Kindling on a booster. False (and nothing spent) when there is not enough. */
 export function spend(meta: Meta, booster: Booster): boolean {

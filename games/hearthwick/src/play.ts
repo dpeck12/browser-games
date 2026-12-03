@@ -29,13 +29,19 @@ import {
   type TapTarget,
 } from "@bg/core";
 import { RunBreaks, type Portal } from "@bg/portal";
+import { CHAIN_BASE_HZ, CHAIN_WORDS, chainFx, chainHz } from "./combo";
+import { ComboFx } from "./combo-fx";
+import { drawDecor } from "./decor-draw";
+import { missInfo } from "./end-info";
+import { COMBO_SFX } from "./sfx-combo";
+import { DECOR, placeLucky, type Decor } from "./sim/rewards";
 import { Container, Graphics, Text } from "pixi.js";
 import { BUILDINGS, LEVELS_PER_BUILDING, LEVEL_COUNT, buildingOf, dailyLevel, goalText, levelOf } from "./levels";
-import { BOOSTER_COST, createMeta, dailyShare, kindling, recordDaily, recordLoss, recordWin as recordMetaWin, spend, titleLine, type Booster } from "./meta";
+import { BOOSTER_COST, STAT, createMeta, dailyShare, kindling, luckyFor, recordDaily, recordLoss, recordRewards, recordWin as recordMetaWin, spend, titleLine, type Booster } from "./meta";
 import { Presenter, type PresenterEvent } from "./presenter";
 import { buildingStage, buildingPerfect, clearedCount, nextLevel, normalise, recordWin as recordProgressWin, totalStars, unlocked, type Progress } from "./progress";
 import { SFX, HEARTHWICK_MUSIC } from "./sfx";
-import { CELLS, COLS, ROWS, addMoves, adjacent, applyMallet, applyShuffle, applySwap, idx, isTile, newLevel, quickClear, starsFor, validSwaps, xOf, yOf, type MoveResult, type State } from "./sim/board";
+import { CELLS, COLS, LUCKY_KINDLING, LUCKY_MOVES, LUCKY_MOVES_KIND, ROWS, addMoves, adjacent, applyMallet, applyShuffle, applySwap, idx, isTile, newLevel, quickClear, starsFor, validSwaps, xOf, yOf, type MoveResult, type State, type Step } from "./sim/board";
 import { greedy } from "./sim/bots";
 import { drawTile } from "./tiles";
 import { theme } from "./theme";
@@ -77,6 +83,7 @@ const LESSONS: Record<number, { id: string; text: string }> = {
   5: { id: "bell", text: "An L of five makes a bell" },
   7: { id: "frost", text: "Matches next to frost thaw it" },
   11: { id: "hearth", text: "Five in a row makes a hearth" },
+  12: { id: "combo", text: "Rope plus bell: huge blast" },
 };
 
 interface RunTotals {
@@ -134,7 +141,13 @@ export class PlayScene extends Scene {
   private readonly pauseButton = new PauseButton(T.text);
   private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
-  private readonly shake = new Shake(4, 0, 2.5);
+  private readonly shake = new Shake(7, 0, 2.5);
+  private readonly fx = new ComboFx(theme, () => this.progress.reducedMotion);
+  /** This run has a lucky tile on the board; the decoration a win dropped (shown on the end panel); owned decoration ids. */
+  private luckyOn = false;
+  private endDecor: Decor | null = null;
+  private endNext = -1;
+  private decorOwned: string[] = [];
   private readonly hitStop = new HitStop();
   private readonly particles = new Particles(120);
   private readonly endPanel = new EndPanel(theme);
@@ -205,6 +218,7 @@ export class PlayScene extends Scene {
     this.pres.instant = this.progress.reducedMotion;
     this.pres.sync(this.st);
     for (const l of Object.values(LESSONS)) this.teaches.set(l.id, new TeachOverlay(game.storage, `hw-${l.id}`, { color: T.text, textColor: T.text, panelColor: T.surface, fontFamily: displayFamily(theme) }));
+    this.refreshDecor();
     this.build();
   }
 
@@ -226,6 +240,7 @@ export class PlayScene extends Scene {
   markReady(): void {
     this.progress = normalise(this.game.storage.get<unknown>("progress", null));
     this.meta = createMeta(this.game.storage);
+    this.refreshDecor();
     this.pres.instant = this.progress.reducedMotion;
     this.sdkReady = true;
     if (this.mode === "title") this.refreshTitle();
@@ -318,7 +333,12 @@ export class PlayScene extends Scene {
     this.shake.update(dt);
     this.shake.apply(this.world);
     this.particles.update(dt);
+    this.fx.update(dt);
     this.draw();
+  }
+
+  private refreshDecor(): void {
+    this.decorOwned = DECOR.filter((d) => this.meta.has(d.id)).map((d) => d.id);
   }
 
   override resize(): void {
@@ -328,7 +348,7 @@ export class PlayScene extends Scene {
   private updatePlaying(dt: number, p: { x: number; y: number }, tap: boolean): void {
     const input = this.game.input;
     const stop = this.hitStop.scale(dt);
-    const real = dt * stop;
+    const real = dt * stop * this.fx.timeScale(dt);
     for (const ev of this.pres.update(real)) this.onPresenter(ev);
     const free = !this.pres.busy && this.endTimer < 0 && this.st.status === "playing";
     if (this.endTimer >= 0) {
@@ -378,12 +398,11 @@ export class PlayScene extends Scene {
           for (const c of s.cleared) this.burst(c, materialOf(theme, "gold"), 10);
           break;
         }
-        this.audio.play(SFX.match, { pitch: 2 ** (Math.min(8, s.cascade - 1) * (2 / 12)) });
-        for (const c of s.cleared) this.burst(c, this.pres.vis[c] ? this.kindHex(this.pres.vis[c]!.kind) : T.accent, 6);
+        this.chainFeedback(s);
         if (s.fired.length > 0) {
           this.audio.play(SFX.whoosh);
           if (!this.progress.reducedMotion) {
-            this.shake.add(0.8);
+            this.shake.add(0.6);
             this.hitStop.trigger(0.04);
           }
           if (typeof navigator !== "undefined" && "vibrate" in navigator && !this.audio.muted) navigator.vibrate(10);
@@ -403,14 +422,37 @@ export class PlayScene extends Scene {
     }
   }
 
+  /** Sound, particles, shake, flash, slow-mo and words for one step of a chain (combo.ts holds the numbers). */
+  private chainFeedback(s: Step): void {
+    const fx = chainFx(s.cascade, this.progress.reducedMotion);
+    this.audio.play(COMBO_SFX.note, { pitch: chainHz(s.cascade) / CHAIN_BASE_HZ });
+    const each = Math.max(2, Math.min(fx.perTile, Math.floor(100 / Math.max(1, s.cleared.length))));
+    for (const c of s.cleared) this.burst(c, this.pres.vis[c] ? this.kindHex(this.pres.vis[c]!.kind) : T.accent, each, fx.sizeMax);
+    if (fx.label) this.fx.show(fx.label);
+    if (CHAIN_WORDS.some((w) => w.from === s.cascade)) this.audio.play(COMBO_SFX.word);
+    this.shake.add(fx.shake);
+    this.hitStop.trigger(fx.pause);
+    this.fx.flash(fx.flash);
+    this.fx.slow(fx.slow);
+    if (s.combo) {
+      this.audio.play(COMBO_SFX.combo);
+      this.fx.show(s.combo);
+    }
+    for (const l of s.lucky) {
+      this.audio.play(COMBO_SFX.lucky);
+      this.fx.show("Lucky!", l.reward === LUCKY_MOVES_KIND ? `+${LUCKY_MOVES} moves` : `+${LUCKY_KINDLING} Kindling`);
+      this.burst(l.i, materialOf(theme, "gold"), 18, 10);
+    }
+  }
+
   private kindHex(kind: number): string {
     return materialOf(theme, (["wood", "crystal", "gold", "metal", "grass", "fire"] as const)[kind] ?? "stone");
   }
 
-  private burst(cell: number, colour: string, count: number): void {
+  private burst(cell: number, colour: string, count: number, sizeMax = 7): void {
     if (this.progress.reducedMotion) return;
     const c = this.cellCentre(cell);
-    this.particles.burst(c.x, c.y, { count, colors: [num(colour), num(T.accent)], speed: [60, 220], size: [3, 7], life: [0.3, 0.7], gravity: 380 });
+    this.particles.burst(c.x, c.y, { count, colors: [num(colour), num(T.accent)], speed: [60, 220], size: [3, sizeMax], life: [0.3, 0.7], gravity: 380 });
   }
 
   /** The presenter has caught up with the sim: check for the end of the level. */
@@ -511,6 +553,7 @@ export class PlayScene extends Scene {
   }
 
   private afterMove(r: MoveResult): void {
+    if (r.delta.luckyKindling > 0) this.meta.bump(STAT.kindlingBonus, r.delta.luckyKindling);
     this.run.matches += r.delta.tiles;
     this.run.bestCascade = Math.max(this.run.bestCascade, r.delta.bestCascade);
     this.run.ropes += r.delta.ropes;
@@ -539,6 +582,7 @@ export class PlayScene extends Scene {
   /** The swap a lesson shows: the planted one on a teaching board, otherwise the best one. */
   private lessonSwap(): [number, number] | null {
     const plant = this.st.level.plant;
+    if (plant === "combo") return [idx(2, 5), idx(3, 5)];
     if (plant === "rope" || plant === "hearth") return [idx(2, 4), idx(2, 5)];
     if (plant === "bell") return [idx(3, 5), idx(2, 5)];
     return greedy(this.st, new Rng(1));
@@ -733,6 +777,11 @@ export class PlayScene extends Scene {
 
   private begin(state: State): void {
     this.st = state;
+    this.luckyOn = false;
+    if (!this.isDaily) {
+      const lucky = luckyFor(this.meta, state.level.id, state.level.plant !== undefined);
+      this.luckyOn = placeLucky(state, lucky.reward, lucky.counter) >= 0;
+    }
     this.pres.instant = this.progress.reducedMotion;
     this.pres.sync(state);
     this.selected = -1;
@@ -763,6 +812,7 @@ export class PlayScene extends Scene {
       }
     }
     this.layout();
+    if (this.luckyOn) this.say("A lucky tile is on the board");
   }
 
   private showEnd(): void {
@@ -772,6 +822,8 @@ export class PlayScene extends Scene {
     this.endT = 0;
     this.endLines = [];
     this.endBuilding = -1;
+    this.endNext = -1;
+    this.endDecor = null;
     this.mendToast.visible = false;
     const st = this.st;
     const links = import.meta.env.VITE_PORTAL === "itch" ? itchLinks("hearthwick") : [];
@@ -800,15 +852,22 @@ export class PlayScene extends Scene {
         { stars, buildingDone: stage === LEVELS_PER_BUILDING, buildingPerfect: buildingPerfect(this.progress, b), matches: this.run.matches, bestCascade: this.run.bestCascade, ropes: this.run.ropes, hearths: this.run.hearths, cleared: clearedCount(this.progress), stars3Total: this.progress.stars.filter((s) => s === 3).length },
         b,
       );
+      this.endDecor = recordRewards(this.meta, n, this.luckyOn);
+      if (this.endDecor) {
+        this.refreshDecor();
+        lines.unshift(`New: ${this.endDecor.name}`);
+      }
+      this.endNext = n < LEVEL_COUNT ? buildingOf(n + 1) : -1;
       this.fails.delete(n);
       this.breaks.runEnded();
       this.audio.play(SFX.win);
+      if (this.endDecor) this.audio.play(COMBO_SFX.decor);
       if (done) this.audio.play(SFX.lit);
       this.music.duck(0.4, 0.8, 1.2);
       this.endTitle.text = "Level cleared";
       this.mendToast.text = mendedLine(b, stage);
       this.mendToast.visible = true;
-      this.endBody.text = [`Moves left ${st.movesLeft}   Score ${st.score}`, ...lines.filter((l) => !l.endsWith("is mended and lit"))].join("\n");
+      this.endBody.text = [`Moves left ${st.movesLeft}   Score ${st.score}`, ...lines.filter((l) => !l.endsWith("is mended and lit"))].slice(0, 3).join("\n");
       this.endPanel.show({ label: n >= LEVEL_COUNT ? "The whole village is lit" : upNextLine(n + 1), fraction: n >= LEVEL_COUNT ? 1 : stage / LEVELS_PER_BUILDING }, links);
       this.nextButton.root.visible = n < LEVEL_COUNT;
       this.replayButton.root.visible = stars < 3;
@@ -821,8 +880,9 @@ export class PlayScene extends Scene {
       const lines = recordLoss(this.meta, this.run.matches, this.run.bestCascade);
       this.audio.play(SFX.fail);
       this.endTitle.text = "Out of moves";
-      this.endBody.text = ["Level failed. Try again?", ...lines.slice(0, 2)].join("\n");
-      this.endPanel.show(null, links);
+      const miss = missInfo(st);
+      this.endBody.text = [miss.line, miss.movesLine, ...lines.slice(0, 2)].filter((l) => l !== "").join("\n");
+      this.endPanel.show(miss.bar, links);
       this.againButton.root.visible = true;
       this.againButton.setText("Try again");
       this.homeButton.root.visible = true;
@@ -924,7 +984,7 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.levelText, this.movesText, this.goalLines, this.hintText, this.scoreText, this.starsLabel, this.starsG, this.mallet.root, this.shuffle.root, this.extra.root, ...this.boosterPrices, this.noticeText);
     for (const t of this.teaches.values()) this.hud.addChild(t.root);
     this.hud.addChild(this.pauseButton.root);
-    this.world.addChild(this.boardG, this.tilesG, this.particles.root);
+    this.world.addChild(this.boardG, this.tilesG, this.particles.root, this.fx.root);
     this.endLayer.addChild(this.endG, this.endTitle, this.mendToast, this.endBody, this.endPanel.root, this.nextButton.root, this.againButton.root, this.replayButton.root, this.bonusButton.root, this.shareButton.root, this.homeButton.root);
     this.root.addChild(this.backG, this.panel.root, this.world, this.hud, this.titleLayer, this.mapLayer, this.endLayer, this.pauseMenu.root, this.mute.root);
     this.setLayers("title");
@@ -961,12 +1021,13 @@ export class PlayScene extends Scene {
     this.pauseButton.place(this.col + COLUMN_W - 196, 4);
     this.goalLines.position.set(this.col, 100);
     this.scoreText.position.set(this.col, 226);
-    this.noticeText.position.set(this.bx + BOARD / 2 - 40, 60);
+    this.noticeText.position.set(this.bx + BOARD / 2 + 70, 60);
     this.mallet.place(this.col + 86, 622);
     this.shuffle.place(this.col + 270, 622);
     this.extra.place(this.col + 454, 622);
     this.boosterPrices.forEach((t, i) => t.position.set(this.col + 86 + i * 184, 670));
     for (const t of this.teaches.values()) t.placeSkip(this.bx + 470, 4, 150);
+    this.fx.place(this.boardRect());
     this.layoutEnd();
     this.drawStatic();
   }
@@ -1011,7 +1072,7 @@ export class PlayScene extends Scene {
   private draw(): void {
     const view = this.mode === "title" ? "title" : this.mode === "playing" || this.mode === "paused" ? "hud" : "hidden";
     const focus = view === "title" ? (clearedCount(this.progress) >= LEVEL_COUNT ? -1 : buildingOf(nextLevel(this.progress))) : view === "hud" && !this.isDaily ? buildingOf(this.levelNo) : -1;
-    this.panel.draw({ view, progress: this.progress, focus, level: this.isDaily ? 0 : this.levelNo, time: this.progress.reducedMotion ? 0 : this.time, ox: this.ox, col: this.col });
+    this.panel.draw({ view, progress: this.progress, focus, level: this.isDaily ? 0 : this.levelNo, time: this.progress.reducedMotion ? 0 : this.time, ox: this.ox, col: this.col, decor: this.decorOwned });
     if (this.mode === "map") this.drawMap();
     this.drawPlay();
     if (this.mode === "end") this.drawEnd();
@@ -1034,6 +1095,7 @@ export class PlayScene extends Scene {
       const cy = BOARD_Y + (yOf(i) + v.dy) * CELL + CELL / 2;
       const lift = this.selected === i ? -6 : 0;
       drawTile(t, theme, v.kind, { x: cx, y: cy + lift, size: CELL, scale: (1 - v.pop * v.pop) * (this.selected === i ? 1.08 : 1), alpha: dim, bonus: v.bonus, frost: v.frost, time: this.time, hp: v.hp });
+      if (v.lucky > 0) this.drawLucky(t, cx, cy + lift);
     }
     // Selection, cursor, hint.
     if (this.selected >= 0) {
@@ -1077,6 +1139,18 @@ export class PlayScene extends Scene {
       b.setEnabled(have >= BOOSTER_COST[id] && this.mode === "playing");
       b.setKind(id === "mallet" && this.armedMallet ? "primary" : "secondary");
     }
+  }
+
+  /** A gold star badge on a lucky tile, pulsing (still when motion is reduced). */
+  private drawLucky(g: Graphics, x: number, y: number): void {
+    const pulse = this.progress.reducedMotion ? 1 : 1 + 0.12 * Math.sin(this.time * 6);
+    const gold = materialOf(theme, "gold");
+    const bx = x + CELL * 0.24;
+    const by = y - CELL * 0.24;
+    g.circle(bx, by, CELL * 0.3 * pulse).fill({ color: gold, alpha: 0.3 });
+    g.circle(bx, by, CELL * 0.22 * pulse).fill(T.bg);
+    g.circle(bx, by, CELL * 0.22 * pulse).stroke({ color: gold, width: 4 });
+    drawIcon(g, "star", bx, by, CELL * 0.3 * pulse, gold);
   }
 
   /** The first-levels reminder under the goal: how the village mends and how stars are earned (design doc 4.1). */
@@ -1138,7 +1212,11 @@ ${STARS_HINT}`;
     if (this.endBuilding >= 0 && st.status === "won") {
       const reduced = this.progress.reducedMotion;
       const stage = repairStage(this.endStageBefore, buildingStage(this.progress, this.endBuilding), (this.endT - REPAIR_DELAY_S) / REPAIR_S, reduced);
-      drawBuilding(g, theme, { x: vw / 2 - 410, y: 110, w: 230, h: 176 }, this.endBuilding, { stage, time: reduced ? 0 : this.time, labelH: 8 });
+      const mended = { x: vw / 2 - 410, y: 110, w: 230, h: 176 };
+      drawBuilding(g, theme, mended, this.endBuilding, { stage, time: reduced ? 0 : this.time, labelH: 8 });
+      for (const d of DECOR) if (d.building === this.endBuilding && this.decorOwned.includes(d.id)) drawDecor(g, theme, mended, 8, d.id);
+      // The next building, small: grey and snowed in until it is mended.
+      if (this.endNext >= 0) drawBuilding(g, theme, { x: vw / 2 + 250, y: 150, w: 160, h: 122 }, this.endNext, { stage: buildingStage(this.progress, this.endNext), time: 0, labelH: 8 });
       const pop = reduced ? 1 : Math.min(1, Math.max(0, (this.endT - REPAIR_DELAY_S - TOAST_AFTER_S) / TOAST_FADE_S));
       this.mendToast.alpha = pop;
       this.mendToast.scale.set(0.9 + 0.1 * pop);
