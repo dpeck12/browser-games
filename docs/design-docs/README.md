@@ -34,7 +34,7 @@ Written 28 Nov 2026 for games that do not exist yet. They are not scored by `che
 | Game | Ticket | Replaces | Doc |
 |---|---|---|---|
 | Hearthwick (match-3, restoration meta) | #241 | Tidal Merge | [hearthwick.md](hearthwick.md) |
-| Cinderdeck (card roguelite) | #242 | Sprout Empire | [cinderdeck.md](cinderdeck.md) |
+| Cinderdeck (card roguelite, ARCHIVED 3 Dec 2026, code in retired/cinderdeck) | #242 | Sprout Empire | [cinderdeck.md](cinderdeck.md) |
 | The Last Ferry (narrative) | #243 | Wobble Wheels | [last-ferry.md](last-ferry.md) |
 | Letterfall (word) | #244 | Moonlit Fang | [letterfall.md](letterfall.md) |
 | Dead Air (trivia) | #245 | Ringhop | [dead-air.md](dead-air.md) |

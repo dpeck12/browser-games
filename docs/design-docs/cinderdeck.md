@@ -1,6 +1,8 @@
 # Cinderdeck design doc
 
-- **Folder:** `games/cinderdeck`
+> **ARCHIVED 3 Dec 2026 (Dan: played it, did not like it, parked), code in retired/cinderdeck**
+
+- **Folder:** `retired/cinderdeck` (was `games/cinderdeck`)
 - **Doc type:** as-built (written as intent on 2026-11-28, updated from the code on 2026-11-29 when the first build was made)
 - **Last checked against the code:** 2026-11-29, the commit that adds `games/cinderdeck` (parent be73061; the shared meta system from #249 is committed in 87900ca) Rechecked 2026-11-29: #249 is committed (87900ca) and `meta.ts` is unchanged, so section 2 stands. Rechecked 2026-11-30 after the fight-screen rework (#304): sections 1.1, 3.1, 3.2 and 6.4 and the scorecard reasons for 3.1 and 3.2 changed; nothing else did.
 - **Owner:** Dan Peck

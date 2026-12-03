@@ -11,7 +11,7 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
 const TEACH_GAMES = [
   "merge-dock", "ring-defense",
   // Third set (#173).
-  "one-touch", "demolition", "hold-still", "blast-chain", "cinderdeck",
+  "one-touch", "demolition", "hold-still", "blast-chain",
 ];
 const START = /^(play|start|tap to (play|start|begin|fight)|new game|begin|go|quick run|today's puzzle|drive)\b/i;
 const device = selectDevices().find((d) => d.id === "iphone-15-landscape") ?? selectDevices()[0]!;
