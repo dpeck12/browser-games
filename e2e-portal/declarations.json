@@ -2,7 +2,6 @@
   "gamepix": {
     "merge-dock": "landscape",
     "light-puzzle": "landscape",
-    "ring-defense": "landscape",
-    "idle-colony": "landscape"
+    "ring-defense": "landscape"
   }
 }

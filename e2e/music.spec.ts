@@ -10,7 +10,7 @@ import { LOAD_TIMEOUT, openGame } from "./helpers";
  * after play starts, so growth is the music (a game that crashes on its own, like Ringhop, may add a sound effect or two,
  * which is why the thresholds are a gap, not an exact count).
  */
-const GAMES = ["ring-defense", "idle-colony", "light-puzzle", "merge-dock"];
+const GAMES = ["ring-defense", "light-puzzle", "merge-dock"];
 const games = discoverGames().filter((g) => GAMES.includes(g.folder));
 const device = selectDevices("desktop")[0] ?? selectDevices()[0]!;
 
@@ -35,7 +35,6 @@ async function startPlay(page: Page, folder: string): Promise<void> {
   await page.waitForTimeout(1200);
   await clickText(page, /^play$|^quick/i);
   await page.waitForTimeout(1500);
-  if (folder === "idle-colony") await clickDesign(page, 390, 330); // the first tap on the rock starts play
   if (folder === "light-puzzle") {
     await clickText(page, /^1$/);
     await page.waitForTimeout(1500);

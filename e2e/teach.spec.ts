@@ -4,12 +4,12 @@ import { discoverGames } from "./games";
 import { LOAD_TIMEOUT, openGame } from "./helpers";
 
 /**
- * The first-minute teaching demo (#142, #145, #146, #147): a brand-new save of Merge Dock, Ring Keep and
- * Pebble Colony must show the skippable ghost-hand demo ("Skip" on screen) once play starts, and a saved
+ * The first-minute teaching demo (#142, #145, #146, #147): a brand-new save of Merge Dock and Ring Keep
+ * must show the skippable ghost-hand demo ("Skip" on screen) once play starts, and a saved
  * "taught" flag must hide it. Checked on the phone-landscape device only.
  */
 const TEACH_GAMES = [
-  "merge-dock", "ring-defense", "idle-colony",
+  "merge-dock", "ring-defense",
   // Third set (#173).
   "one-touch", "demolition", "hold-still", "blast-chain", "cinderdeck",
 ];

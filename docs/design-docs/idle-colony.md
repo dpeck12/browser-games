@@ -1,6 +1,8 @@
 # Pebble Colony design doc
 
-- **Folder:** `games/idle-colony`
+> **ARCHIVED 3 Dec 2026 (Dan: too complex, parked), code in retired/idle-colony**
+
+- **Folder:** `retired/idle-colony` (was `games/idle-colony`)
 - **Doc type:** as-built, rewritten 2026-12-02 for the factory grid (#305, commit in the status log). Sections not about the board, Marks, events or saves were last checked against the code on 2026-11-27 (commit e9c712f) and 2026-12-01.
 - **Last checked against the code:** 2026-12-02, the commit that adds the factory grid and removes Crew (ticket #305)
 - **Owner:** Dan Peck
