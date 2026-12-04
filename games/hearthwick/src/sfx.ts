@@ -1,4 +1,4 @@
-import type { MusicConfig, SoundSpec } from "@bg/core";
+import type { SoundSpec } from "@bg/core";
 
 /** Hearthwick sounds. Synthesised, so there is nothing to license. Wooden and woolly: short sine and triangle taps. */
 export const SFX = {
@@ -26,26 +26,4 @@ export const SFX = {
   fail: { wave: "sine", from: 150, to: 120, duration: 0.7, volume: 0.22 } satisfies SoundSpec,
   /** A booster or the reward. */
   coin: { wave: "triangle", from: 700, to: 1050, duration: 0.18, volume: 0.22 } satisfies SoundSpec,
-};
-
-/**
- * Hearthwick's music: slow (70 bpm), soft plucked and felted tones, pentatonic-leaning major. Written from music-theory rules,
- * not chosen by ear: a person has to listen and approve or change it before release (docs/music.md).
- * Melody sits E3 to B4 (transpose 0, filter 1600 Hz) after Dan said "too high pitched" (3 Dec 2026, #313); was transpose 24, 2200 Hz.
- */
-export const HEARTHWICK_MUSIC: MusicConfig = {
-  name: "hearthwick",
-  root: 52, // E3
-  mode: "major",
-  bpm: 70,
-  progression: [0, 5, 3, 4],
-  barsPerChord: 2,
-  seed: 4141,
-  energy: 0.3,
-  volume: 0.16,
-  layers: {
-    pad: { wave: "sine", minEnergy: 0, gain: 0.55, attack: 1.4, release: 2, filterHz: 1100, detune: 5 },
-    melody: { wave: "triangle", minEnergy: 0.15, gain: 0.32, transpose: 0, attack: 0.02, release: 1.1, filterHz: 1600, density: 0.3 },
-    bass: { wave: "sine", minEnergy: 0.25, gain: 0.4, transpose: -12, attack: 0.05, release: 0.8, filterHz: 420, density: 0 },
-  },
 };

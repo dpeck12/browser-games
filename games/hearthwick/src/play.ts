@@ -1,7 +1,6 @@
 import {
   Button,
   EndPanel,
-  MusicPlayer,
   MuteButton,
   Particles,
   PauseButton,
@@ -15,7 +14,6 @@ import {
   displayFamily,
   displayStyle,
   drawIcon,
-  gameAudioHost,
   itchLinks,
   materialOf,
   mix,
@@ -37,7 +35,7 @@ import { BUILDINGS, LEVELS_PER_BUILDING, LEVEL_COUNT, buildingOf, dailyLevel, go
 import { BOOSTER_COST, STAT, createMeta, dailyShare, kindling, luckyFor, recordDaily, recordLoss, recordRewards, recordWin as recordMetaWin, spend, titleLine, type Booster } from "./meta";
 import { Presenter, type PresenterEvent } from "./presenter";
 import { buildingStage, buildingPerfect, clearedCount, nextLevel, normalise, recordWin as recordProgressWin, totalStars, unlocked, type Progress } from "./progress";
-import { SFX, HEARTHWICK_MUSIC } from "./sfx";
+import { SFX } from "./sfx";
 import { CELLS, COLS, LUCKY_KINDLING, LUCKY_MOVES, LUCKY_MOVES_KIND, ROWS, addMoves, adjacent, applyMallet, applyShuffle, applySwap, idx, isTile, newLevel, quickClear, starsFor, validSwaps, xOf, yOf, type MoveResult, type State, type Step } from "./sim/board";
 import { greedy } from "./sim/bots";
 import { TileLayer } from "./tile-layer";
@@ -142,7 +140,6 @@ export class PlayScene extends Scene {
   private readonly mute: MuteButton;
   private pauseMenu = new PauseMenu(theme);
   private readonly pauseButton = new PauseButton(T.text);
-  private readonly music: MusicPlayer;
   private readonly breaks: RunBreaks;
   private readonly shake = new Shake(7, 0, 2.5);
   private readonly fx = new ComboFx(theme, () => this.progress.reducedMotion);
@@ -217,7 +214,6 @@ export class PlayScene extends Scene {
   ) {
     super(game);
     this.mute = new MuteButton(audio, 88);
-    this.music = new MusicPlayer(gameAudioHost(audio));
     this.breaks = new RunBreaks(portal, 3, 120_000);
     this.progress = normalise(game.storage.get<unknown>("progress", null));
     this.meta = createMeta(game.storage);
@@ -659,7 +655,6 @@ export class PlayScene extends Scene {
     this.armedMallet = false;
     this.down = null;
     this.portal.gameplayStop();
-    this.music.stop(0.3);
     this.pauseMenu.show(this.isDaily ? "Daily board" : `Level ${this.levelNo}`);
   }
 
@@ -667,7 +662,6 @@ export class PlayScene extends Scene {
     this.mode = "playing";
     this.pauseMenu.hide();
     this.portal.gameplayStart();
-    if (!this.music.playing) this.music.play(HEARTHWICK_MUSIC);
   }
 
   private goHome(): void {
@@ -705,7 +699,6 @@ export class PlayScene extends Scene {
     this.selected = -1;
     this.endTimer = -1;
     this.portal.gameplayStop();
-    this.music.stop(1);
     this.endPanel.hide();
     this.setLayers("title");
     this.refreshTitle();
@@ -811,7 +804,6 @@ export class PlayScene extends Scene {
     this.endPanel.hide();
     this.setLayers("play");
     this.portal.gameplayStart();
-    if (!this.music.playing) this.music.play(HEARTHWICK_MUSIC);
     this.noticeText.text = "";
     this.lessonId = "";
     const lesson = this.isDaily ? undefined : LESSONS[this.levelNo];
@@ -877,8 +869,7 @@ export class PlayScene extends Scene {
       this.audio.play(SFX.win);
       if (this.endDecor) this.audio.play(COMBO_SFX.decor);
       if (done) this.audio.play(SFX.lit);
-      this.music.duck(0.4, 0.8, 1.2);
-      this.endTitle.text = "Level cleared";
+        this.endTitle.text = "Level cleared";
       this.mendToast.text = mendedLine(b, stage);
       this.mendToast.visible = true;
       this.endBody.text = [`Moves left ${st.movesLeft}   Score ${st.score}`, ...lines.filter((l) => !l.endsWith("is mended and lit"))].slice(0, 3).join("\n");

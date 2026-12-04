@@ -7,7 +7,7 @@
 export const PENTATONIC = [0, 2, 4, 7, 9] as const;
 /** Steps past this repeat the top rung. The ceiling is 14 semitones above the base. */
 export const CHAIN_PITCH_CAP = 7;
-/** Base note of the ladder in Hz: E4, the root of the music (E major, melody E3 to B4), so the ladder never clashes with it. */
+/** Base note of the ladder in Hz: E4, the key of the sound effects (E major), so the ladder notes sound consonant. */
 export const CHAIN_BASE_HZ = 330;
 
 /** Semitones above the base note for chain step `step` (1 and up). */

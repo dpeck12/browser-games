@@ -2,8 +2,8 @@ import type { SoundSpec } from "@bg/core";
 import { CHAIN_BASE_HZ } from "./combo";
 
 /**
- * Sounds added for the escalating feedback (#314). Kept out of sfx.ts. Every pitch stays at or below about 1 kHz so nothing
- * sits above the music's melody range by more than an octave (the melody runs E3 to B4, 165 to 494 Hz).
+ * Sounds added for the escalating feedback (#314). Kept out of sfx.ts. Every pitch stays at or below about 1 kHz so the sounds
+ * stay soft.
  */
 export const COMBO_SFX = {
   /** The match note; the scene plays it at the chain's pitch ratio (`chainHz(step) / CHAIN_BASE_HZ`). */

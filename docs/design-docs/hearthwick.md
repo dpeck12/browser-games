@@ -251,7 +251,7 @@ Design brief ([design-system.md](../design-system.md) five choices, proposed, co
 
 The idea that ties look to mechanic: the village starts as a desaturated blue-grey, and the colour saturation of the village panel equals levels cleared divided by 36, so progress is visible without reading a number. When a building is lit, the windows glow amber over 1.5 s (a lighter tint of the gold material so the glow reads against the paper). The palette that first shipped came from the generator (`src/theme.ts`, brief in `scripts/design/briefs.mjs`: `ice`, `cosy`, `light`, `low`, `hueShift: 30`, `actionShift: 150`): background `#c9eafe`, text `#071822`, primary `#037465`, accent `#7f366a`, tile colours `#5c818c`, `#6d6d63`, `#bf515e`, `#1c6589`. Dan hand-played it and said the colours feel dull and he gets no dopamine from it (#315); the generated look is a pale desaturated wash, so the game now draws with a hand-written palette (4.1a). `src/theme.ts` is unchanged (it is generated and the design checks still read it); the game imports `src/palette-theme.ts`, which spreads it and replaces every colour. Fonts (Baloo 2, Nunito), the type scale and the shape sizes are still the generated ones.
 
-Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, cosy; music slow (about 70 bpm), soft plucked and felted piano; sound character wooden and woolly. Fits the "calm untimed" target the ticket asks for.
+Feel profile (for #248): calm, untimed (a move limit, no clock), session-based, cosy; no background music (removed in #316); sound character wooden and woolly. Fits the "calm untimed" target the ticket asks for.
 
 ### 4.1a Visual pass (#315, 4 Dec 2026): dusk and hearth glow
 
@@ -286,6 +286,8 @@ Evidence is bot and screenshot only (Chromium at 1280 x 720: title, level 12 mid
 | Level cleared | The mended building fills from grey to colour over 1.2 s (instant with reduced motion), then "Bakery: 3 of 4 mended" appears; stars fill | Rising 3-note phrase |
 | Building lit | Windows glow with a slow pulse; no chimney smoke | A warm low note (`SFX.lit`), not a chord |
 | Fail | Board dims 20%, no shake | A single soft low note |
+
+**Update 4 Dec 2026 (#316): the background music was removed at Dan's request ("the sound effects are enough"). Everything below about the music, `HEARTHWICK_MUSIC`, the music bus and the music-register tests is historical; only the sound effects remain.**
 
 Audio sources and licences: sound effects are generated in code through `packages/core/src/audio.ts` (`SoundSpec`), so there is no sample licence to track. The chain notes are deterministic (the ladder), not randomised with `varyPitch`; the combo sounds sit in `src/sfx-combo.ts`. Music uses the shared music system (`MusicPlayer`) with a preset kept in the game (`HEARTHWICK_MUSIC` in `src/sfx.ts`, 70 bpm, major, a sine pad with a triangle melody and a sine bass), so no core file changed. It was written from music-theory rules. Dan reported "the music is too high pitched" on 3 Dec 2026 (#313): the melody was transposed up two octaves (transpose 24, low-pass 2200 Hz) and the generator's walk reached about MIDI 95 (2.8 kHz). It is now transpose 0 and 1600 Hz, so the melody spans E3 to B4 (165 to 494 Hz) with the shipped seed and never passes E5 (659 Hz) for any of 300 seeds (`src/sfx.test.ts`); pad (sine, 1100 Hz) and bass (sine, 420 Hz) are unchanged and melody gain stays 0.32. A person must still approve it by ear. If a recorded track is chosen by ear it needs a line in the asset licence manifest (see the "asset pipeline and licence manifest" ticket) and a person picks it, so it goes on the board as `needs-human`. Loudness: effect volumes are 0.1 to 0.32 and the music bus 0.16 (`src/sfx.ts`), guesses to be set by ear. The title screen has no music: it starts with a level and stops on Home.
 
@@ -342,7 +344,7 @@ Cells that say "not measured" are filled in when someone runs that check.
 
 | Concern | Behaviour |
 |---|---|
-| Pause on blur or ad | Animation and the hint timer freeze, music pauses, input is ignored. The sim has no timers, so nothing in the outcome depends on how long the tab was hidden. Resumes on focus or when the ad ends |
+| Pause on blur or ad | Animation and the hint timer freeze, input is ignored. The sim has no timers, so nothing in the outcome depends on how long the tab was hidden. Resumes on focus or when the ad ends |
 | Ad calls | Only through `RunBreaks` (2.4); nothing in the first 5 minutes |
 | Saved data (keys, contents) | `SafeStorage` namespace `hearthwick`. Key `meta` (written by `Meta`, versioned `v: 1`: streak, daily, reward, collection, stats, achievements, last 30 results). #314 added no new field: decorations are collection ids `d1` to `d6`, and the save counter and lucky-tile gap are stats `rolls`, `luckyAt` and `kindlingBonus`, all of which an older save simply lacks (read as 0), so the version stays 1; `src/sim/rewards.test.ts` loads a pre-#314 record and a record with garbage in the new fields Key `progress` (`src/progress.ts`, `v: 1`: stars and best score per level, reduced motion). Lesson flags `taught:hw-swap`, `hw-rope`, `hw-bell`, `hw-frost`, `hw-hearth` (the `TeachOverlay` keys); mute is saved by `GameAudio`. A damaged or future-version `progress` gives a fresh one (`src/meta.test.ts`). No personal data |
 | Storage blocked | Play continues and nothing is saved; the title shows a one-line note ("Progress can't be saved in this browser", from `game.storage.persistent`). Save robustness is covered by `e2e/saves.spec.ts` (Test T3) |
@@ -366,7 +368,7 @@ Cells that say "not measured" are filled in when someone runs that check.
 |---|---|
 | Player loses (0 moves, goal not met) | The board settles, the fail panel appears (how close, a bar, 1.6) with Try again as the primary button. The level restarts from its fixed seed at once; no cost, no wait. After 3 fails in a row on one level, one free +3 moves is offered |
 | Restart mid-run | The shared pause menu has Resume and Home only. Home abandons the level; Continue or the level map starts it again from its fixed seed, so nothing is lost but the moves spent. Stars and best score only change on a win |
-| Tab hidden or ad playing | Animation, hint timer and music pause; resumes on return. Nothing in the outcome depends on time |
+| Tab hidden or ad playing | Animation and hint timer pause; resumes on return. Nothing in the outcome depends on time |
 | Ad fails to load | No message, no reward withheld that was not offered; the player continues. A rewarded ad that fails shows "No ad available" and offers nothing else |
 | Storage blocked or save corrupt | `SafeStorage` and `sanitise` in `meta.ts` fall back to a fresh state and never throw; the player starts at level 1 with the village in grey. A save with a valid shape but a future version is ignored the same way |
 | Resize or rotate | Canvas rescales and keeps the aspect ratio; a mid-level rotate to portrait shows the rotate notice and pauses, then resumes at the same state |

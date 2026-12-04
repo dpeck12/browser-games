@@ -23,7 +23,7 @@ describe("the chain pitch ladder", () => {
     expect(top).toBeLessThan(760);
   });
 
-  it("keeps every combo sound at or below 1 kHz, the music's melody tops out at B4 (494 Hz)", () => {
+  it("keeps every combo sound at or below 1 kHz so it stays soft", () => {
     for (const spec of Object.values(COMBO_SFX)) {
       expect(Math.max(spec.from, spec.to)).toBeLessThanOrEqual(1000);
     }
