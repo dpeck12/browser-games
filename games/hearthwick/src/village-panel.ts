@@ -1,4 +1,5 @@
-import { bodyStyle, displayStyle, drawPanel, type GameTheme } from "@bg/core";
+import { bodyStyle, displayStyle, type GameTheme } from "@bg/core";
+import { drawPopPanel } from "./board-frame";
 import { Container, Graphics, Text } from "pixi.js";
 import { BUILDINGS } from "./levels";
 import { decorOn, drawDecor } from "./decor-draw";
@@ -69,7 +70,7 @@ export class VillagePanel {
     if (!show) return;
     const hud = s.view === "hud";
     const grid = hud ? { x: s.col, y: HUD_TOP + HUD_HEADER_H, w: HUD_W / 3, h: HUD_ROW_H, cols: 3 } : { x: s.ox + 60, y: 70, w: TITLE_CELL_W, h: TITLE_CELL_H, cols: 3 };
-    if (hud) drawPanel(g, this.theme, s.col - 10, HUD_TOP, HUD_W + 20, HUD_H);
+    if (hud) drawPopPanel(g, this.theme, s.col - 10, HUD_TOP, HUD_W + 20, HUD_H);
     for (let b = 0; b < BUILDINGS.length; b++) {
       const r = buildingRect(grid, b);
       const focus = s.focus === b;
@@ -87,19 +88,19 @@ export class VillagePanel {
   /** The "you are mending this one" marker: a tinted card and an accent name tab (the name is drawn white on it). */
   private drawMarker(g: Graphics, r: { x: number; y: number; w: number; h: number }, hud: boolean): void {
     const T = this.theme.colors;
-    g.roundRect(r.x + 4, r.y + 1, r.w - 8, r.h - 2, 16).fill({ color: T.accent, alpha: 0.14 });
+    g.roundRect(r.x + 4, r.y + 1, r.w - 8, r.h - 2, 16).fill({ color: T.accent, alpha: 0.12 });
     g.roundRect(r.x + 4, r.y + 1, r.w - 8, r.h - 2, 16).stroke({ color: T.accent, width: 3 });
     if (hud) {
       this.drawHammer(g, r.x + 18, r.y + 18);
       return;
     }
-    g.roundRect(r.x + 10, r.y + r.h - 43, r.w - 20, 40, 20).fill(T.accent);
+    g.roundRect(r.x + 10, r.y + r.h - 43, r.w - 20, 40, 20).fill(T.primary);
   }
 
   /** A white hammer on an accent disc: "this is the one being mended". */
   private drawHammer(g: Graphics, x: number, y: number): void {
     const T = this.theme.colors;
-    g.circle(x, y, 15).fill(T.accent);
+    g.circle(x, y, 15).fill(T.primary);
     g.moveTo(x - 7, y + 7).lineTo(x + 3, y - 3).stroke({ color: T.onPrimary, width: 3.5, cap: "round" });
     const [cx, cy] = [x + 4, y - 4];
     const s = Math.SQRT1_2;
@@ -113,7 +114,7 @@ export class VillagePanel {
     const r = PIP_R * scale;
     states.forEach((st, i) => {
       const cx = x + i * PIP_STEP * scale;
-      if (st === "done") g.circle(cx, y, r).fill(T.primary);
+      if (st === "done") g.circle(cx, y, r).fill(T.accent);
       else if (st === "now") {
         g.circle(cx, y, r).fill(T.surface).circle(cx, y, r).stroke({ color: T.accent, width: 3 * scale });
         g.circle(cx, y, r * (0.45 + 0.05 * Math.sin(time * 4))).fill(T.accent);

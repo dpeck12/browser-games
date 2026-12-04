@@ -1,7 +1,7 @@
 import { Game, GameAudio, loadThemeFonts } from "@bg/core";
 import { createPortal } from "@bg/portal";
 import { PlayScene } from "./play";
-import { theme } from "./theme";
+import { theme } from "./palette-theme";
 
 // Hearthwick. Design doc: docs/design-docs/hearthwick.md. Portals: itch.io first; others after the itch.io page is live.
 const parent = document.getElementById("app");

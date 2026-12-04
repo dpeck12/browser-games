@@ -7,6 +7,9 @@
     <title>Hearthwick</title>
     <style>
       html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #c9eafe; user-select: none; -webkit-user-select: none; }
+      /* The game draws with the dusk palette (src/palette-theme.ts), so the first paint is dusk too. The rule above is the
+         generated theme's background, which scripts/design/check-source.mjs compares; this one wins (later, same specificity). */
+      html body, html body #app { background: #1a1450; }
       canvas { display: block; }
     </style>
   </head>

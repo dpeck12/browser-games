@@ -1,5 +1,6 @@
 import { bodyStyle, displayStyle, type GameTheme } from "@bg/core";
 import { Container, Graphics, Text } from "pixi.js";
+import { PALETTE } from "./palette-theme";
 
 /**
  * The chain banner ("Sweet!  x3", "Cross blast", "Lucky! +2 moves") and the screen flash over the board (design doc 4.2).
@@ -75,7 +76,10 @@ export class ComboFx {
     if (this.flashLeft > 0) {
       this.flashLeft -= dt;
       const k = Math.max(0, this.flashLeft / FLASH_S);
-      g.roundRect(this.rect.x - 12, this.rect.y - 12, this.rect.w + 24, this.rect.h + 24, 30).fill({ color: parseInt(this.theme.colors.onPrimary.slice(1, 7), 16), alpha: this.flashPeak * k });
+      // Warm glow: a pale amber wash over the board and two fainter halos spreading past its frame.
+      const pk = this.flashPeak * k;
+      for (const [grow, share] of [[60, 0.25], [32, 0.4]] as const) g.roundRect(this.rect.x - grow, this.rect.y - grow, this.rect.w + 2 * grow, this.rect.h + 2 * grow, 30 + grow).fill({ color: parseInt(PALETTE.fire.slice(1, 7), 16), alpha: pk * share });
+      g.roundRect(this.rect.x - 12, this.rect.y - 12, this.rect.w + 24, this.rect.h + 24, 30).fill({ color: parseInt(PALETTE.glow.slice(1, 7), 16), alpha: pk * 0.9 });
     }
     if (this.age < BANNER_S) {
       this.age += dt;

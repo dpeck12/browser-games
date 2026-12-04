@@ -15,9 +15,6 @@ import {
   displayFamily,
   displayStyle,
   drawIcon,
-  drawGrain,
-  drawPaperRidge,
-  drawPanel,
   gameAudioHost,
   itchLinks,
   materialOf,
@@ -43,8 +40,15 @@ import { buildingStage, buildingPerfect, clearedCount, nextLevel, normalise, rec
 import { SFX, HEARTHWICK_MUSIC } from "./sfx";
 import { CELLS, COLS, LUCKY_KINDLING, LUCKY_MOVES, LUCKY_MOVES_KIND, ROWS, addMoves, adjacent, applyMallet, applyShuffle, applySwap, idx, isTile, newLevel, quickClear, starsFor, validSwaps, xOf, yOf, type MoveResult, type State, type Step } from "./sim/board";
 import { greedy } from "./sim/bots";
-import { drawTile } from "./tiles";
-import { theme } from "./theme";
+import { TileLayer } from "./tile-layer";
+import { glow } from "./tile-fx";
+import { PALETTE, theme } from "./palette-theme";
+import { drawAmbient } from "./ambient";
+import { drawBoardFrame, drawPopPanel } from "./board-frame";
+import { JuiceFx } from "./juice-fx";
+import { LandFx } from "./land-fx";
+import { drawBackdrop } from "./scenery";
+import { burstColours, chainRingsAndPop, tileHex } from "./chain-juice";
 import { MEND_HINT, STARS_HINT, STARS_LABEL, mendedLine, repairStage, showHints, upNextLine } from "./mend";
 import { buildingName, drawBuilding } from "./village";
 import { VillagePanel } from "./village-panel";
@@ -74,7 +78,6 @@ const HINT_AFTER = 6;
 const FIRST_AD_AFTER_MS = 5 * 60_000;
 const T = theme.colors;
 const S = theme.scale;
-const num = (hex: string): number => parseInt(hex.slice(1, 7), 16);
 
 /** One lesson per new idea: shown once, then remembered in the save. */
 const LESSONS: Record<number, { id: string; text: string }> = {
@@ -149,13 +152,17 @@ export class PlayScene extends Scene {
   private endNext = -1;
   private decorOwned: string[] = [];
   private readonly hitStop = new HitStop();
-  private readonly particles = new Particles(120);
+  private readonly particles = new Particles(160);
   private readonly endPanel = new EndPanel(theme);
 
   private readonly backG = new Graphics();
+  private readonly ambientG = new Graphics();
+  private readonly juice = new JuiceFx(theme, () => this.progress.reducedMotion);
+  private readonly land = new LandFx();
   private readonly world = new Container();
   private readonly boardG = new Graphics();
-  private readonly tilesG = new Graphics();
+  private readonly tiles = new TileLayer(theme, CELLS);
+  private readonly overlayG = new Graphics();
   private readonly panel = new VillagePanel(theme);
   private readonly hud = new Container();
   private readonly titleLayer = new Container();
@@ -333,7 +340,9 @@ export class PlayScene extends Scene {
     this.shake.update(dt);
     this.shake.apply(this.world);
     this.particles.update(dt);
+    this.juice.update(dt);
     this.fx.update(dt);
+    drawAmbient(this.ambientG, this.progress.reducedMotion ? 0 : this.time, this.game.viewWidth, this.progress.reducedMotion);
     this.draw();
   }
 
@@ -418,6 +427,7 @@ export class PlayScene extends Scene {
         this.onSettled();
         break;
       case "fall":
+        this.land.fall(ev.step, this.time);
         break;
     }
   }
@@ -426,13 +436,15 @@ export class PlayScene extends Scene {
   private chainFeedback(s: Step): void {
     const fx = chainFx(s.cascade, this.progress.reducedMotion);
     this.audio.play(COMBO_SFX.note, { pitch: chainHz(s.cascade) / CHAIN_BASE_HZ });
-    const each = Math.max(2, Math.min(fx.perTile, Math.floor(100 / Math.max(1, s.cleared.length))));
-    for (const c of s.cleared) this.burst(c, this.pres.vis[c] ? this.kindHex(this.pres.vis[c]!.kind) : T.accent, each, fx.sizeMax);
+    const each = Math.max(3, Math.min(Math.round(fx.perTile * 1.6), Math.floor(130 / Math.max(1, s.cleared.length))));
+    for (const c of s.cleared) this.burst(c, this.pres.vis[c] ? tileHex(this.pres.vis[c]!.kind) : T.accent, each, fx.sizeMax, s.cascade);
+    chainRingsAndPop(this.juice, s, CELL, (i) => this.cellCentre(i), (i) => this.pres.vis[i]?.kind);
     if (fx.label) this.fx.show(fx.label);
     if (CHAIN_WORDS.some((w) => w.from === s.cascade)) this.audio.play(COMBO_SFX.word);
     this.shake.add(fx.shake);
     this.hitStop.trigger(fx.pause);
-    this.fx.flash(fx.flash);
+    // A warm glow over the board for a chain of 4 and up (chainFx) and whenever a special tile is made or goes off.
+    this.fx.flash(Math.max(fx.flash, s.fired.length > 0 ? 0.32 : s.made.length > 0 ? 0.22 : 0));
     this.fx.slow(fx.slow);
     if (s.combo) {
       this.audio.play(COMBO_SFX.combo);
@@ -441,18 +453,17 @@ export class PlayScene extends Scene {
     for (const l of s.lucky) {
       this.audio.play(COMBO_SFX.lucky);
       this.fx.show("Lucky!", l.reward === LUCKY_MOVES_KIND ? `+${LUCKY_MOVES} moves` : `+${LUCKY_KINDLING} Kindling`);
-      this.burst(l.i, materialOf(theme, "gold"), 18, 10);
+      this.burst(l.i, materialOf(theme, "gold"), 18, 10, 4);
+      const c = this.cellCentre(l.i);
+      this.juice.pop(c.x, c.y - 20, l.reward === LUCKY_MOVES_KIND ? `+${LUCKY_MOVES} moves` : `+${LUCKY_KINDLING} Kindling`, 1.4, PALETTE.glow);
     }
   }
 
-  private kindHex(kind: number): string {
-    return materialOf(theme, (["wood", "crystal", "gold", "metal", "grass", "fire"] as const)[kind] ?? "stone");
-  }
-
-  private burst(cell: number, colour: string, count: number, sizeMax = 7): void {
+  /** A burst in the tile's own colour; later chain steps are hotter and faster (chain-juice.ts has the colours). */
+  private burst(cell: number, colour: string, count: number, sizeMax = 7, step = 1): void {
     if (this.progress.reducedMotion) return;
     const c = this.cellCentre(cell);
-    this.particles.burst(c.x, c.y, { count, colors: [num(colour), num(T.accent)], speed: [60, 220], size: [3, sizeMax], life: [0.3, 0.7], gravity: 380 });
+    this.particles.burst(c.x, c.y, { count, colors: burstColours(colour, step), speed: [70, 220 + 30 * Math.min(6, step)], size: [3.5, sizeMax * 1.25], life: [0.35, 0.8], gravity: 380 });
   }
 
   /** The presenter has caught up with the sim: check for the end of the level. */
@@ -784,6 +795,9 @@ export class PlayScene extends Scene {
     }
     this.pres.instant = this.progress.reducedMotion;
     this.pres.sync(state);
+    this.land.clear();
+    this.juice.clear();
+    this.tiles.clear();
     this.selected = -1;
     this.queued = null;
     this.down = null;
@@ -984,9 +998,9 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.levelText, this.movesText, this.goalLines, this.hintText, this.scoreText, this.starsLabel, this.starsG, this.mallet.root, this.shuffle.root, this.extra.root, ...this.boosterPrices, this.noticeText);
     for (const t of this.teaches.values()) this.hud.addChild(t.root);
     this.hud.addChild(this.pauseButton.root);
-    this.world.addChild(this.boardG, this.tilesG, this.particles.root, this.fx.root);
+    this.world.addChild(this.boardG, this.tiles.root, this.overlayG, this.particles.root, this.juice.root, this.fx.root);
     this.endLayer.addChild(this.endG, this.endTitle, this.mendToast, this.endBody, this.endPanel.root, this.nextButton.root, this.againButton.root, this.replayButton.root, this.bonusButton.root, this.shareButton.root, this.homeButton.root);
-    this.root.addChild(this.backG, this.panel.root, this.world, this.hud, this.titleLayer, this.mapLayer, this.endLayer, this.pauseMenu.root, this.mute.root);
+    this.root.addChild(this.backG, this.ambientG, this.panel.root, this.world, this.hud, this.titleLayer, this.mapLayer, this.endLayer, this.pauseMenu.root, this.mute.root);
     this.setLayers("title");
   }
 
@@ -1058,15 +1072,9 @@ export class PlayScene extends Scene {
   private drawStatic(): void {
     const vw = this.game.viewWidth;
     const g = this.backG.clear();
-    g.rect(-640, 0, vw + 1280, 720).fill(T.bg);
-    // Paper cut-out ground: two ridges of card, the far one paler, each with a soft offset shadow, then fine grain.
-    drawPaperRidge(g, theme, -640, vw + 1280, 500, 720, 30, mix(T.bg, T.primary, 0.22), 11);
-    drawPaperRidge(g, theme, -640, vw + 1280, 590, 720, 26, mix(T.bg, T.primary, 0.4), 17);
-    drawPaperRidge(g, theme, -640, vw + 1280, 660, 720, 18, mix(T.bg, T.onPrimary, 0.7), 23);
-    drawGrain(g, theme, 0, 0, vw, 720, 5, 520);
+    drawBackdrop(g, vw);
     const b = this.boardG.clear();
-    drawPanel(b, theme, this.bx - 12, BOARD_Y - 12, BOARD + 24, BOARD + 24);
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) b.roundRect(this.bx + x * CELL + 3, BOARD_Y + y * CELL + 3, CELL - 6, CELL - 6, 14).fill({ color: (x + y) % 2 === 0 ? T.bg : mix(T.bg, T.surface, 0.5), alpha: 0.9 });
+    drawBoardFrame(b, this.bx, BOARD_Y, CELL, COLS, ROWS);
   }
 
   private draw(): void {
@@ -1080,7 +1088,8 @@ export class PlayScene extends Scene {
 
   private drawPlay(): void {
     const playing = this.mode === "playing" || this.mode === "paused" || this.mode === "end";
-    const t = this.tilesG.clear();
+    const t = this.overlayG.clear();
+    this.tiles.root.visible = playing;
     if (!playing) {
       this.boardG.visible = false;
       return;
@@ -1088,25 +1097,23 @@ export class PlayScene extends Scene {
     this.boardG.visible = true;
     const st = this.st;
     const dim = this.mode === "end" && st.status === "lost" ? 0.8 : 1;
+    const still = this.progress.reducedMotion;
     for (let i = 0; i < CELLS; i++) {
       const v = this.pres.vis[i];
-      if (!v) continue;
-      const cx = this.bx + (xOf(i) + v.dx) * CELL + CELL / 2;
-      const cy = BOARD_Y + (yOf(i) + v.dy) * CELL + CELL / 2;
       const lift = this.selected === i ? -6 : 0;
-      drawTile(t, theme, v.kind, { x: cx, y: cy + lift, size: CELL, scale: (1 - v.pop * v.pop) * (this.selected === i ? 1.08 : 1), alpha: dim, bonus: v.bonus, frost: v.frost, time: this.time, hp: v.hp });
-      if (v.lucky > 0) this.drawLucky(t, cx, cy + lift);
+      this.tiles.show(i, v ? { kind: v.kind, x: this.bx + (xOf(i) + v.dx) * CELL + CELL / 2, y: BOARD_Y + (yOf(i) + v.dy) * CELL + CELL / 2 + lift, size: CELL, scale: (1 - v.pop * v.pop) * (this.selected === i ? 1.08 : 1), squash: still ? 1 : this.land.squash(i, this.time), alpha: dim, bonus: v.bonus, frost: v.frost, hp: v.hp, lucky: v.lucky, selected: this.selected === i, time: still ? 0 : this.time } : null);
     }
     // Selection, cursor, hint.
     if (this.selected >= 0) {
       const c = this.cellCentre(this.selected);
-      t.roundRect(c.x - CELL / 2 + 4, c.y - CELL / 2 + 4, CELL - 8, CELL - 8, 16).stroke({ color: T.accent, width: 5 });
+      t.roundRect(c.x - CELL / 2 + 4, c.y - CELL / 2 + 4, CELL - 8, CELL - 8, 16).stroke({ color: PALETTE.glow, width: 5 });
+      t.roundRect(c.x - CELL / 2 + 2, c.y - CELL / 2 + 2, CELL - 4, CELL - 4, 18).stroke({ color: PALETTE.fire, width: 3, alpha: 0.6 });
     }
     if (this.hint && this.mode === "playing" && !this.pres.busy) {
       const k = 0.5 + 0.5 * Math.sin(this.time * 7);
       for (const cell of this.hint) {
         const c = this.cellCentre(cell);
-        t.roundRect(c.x - CELL / 2 + 6, c.y - CELL / 2 + 6, CELL - 12, CELL - 12, 16).stroke({ color: T.primary, width: 4, alpha: 0.35 + 0.5 * k });
+        t.roundRect(c.x - CELL / 2 + 6, c.y - CELL / 2 + 6, CELL - 12, CELL - 12, 16).stroke({ color: PALETTE.glow, width: 4, alpha: 0.35 + 0.5 * k });
       }
     }
     if (this.mode === "playing" && this.keysUsed) {
@@ -1141,18 +1148,6 @@ export class PlayScene extends Scene {
     }
   }
 
-  /** A gold star badge on a lucky tile, pulsing (still when motion is reduced). */
-  private drawLucky(g: Graphics, x: number, y: number): void {
-    const pulse = this.progress.reducedMotion ? 1 : 1 + 0.12 * Math.sin(this.time * 6);
-    const gold = materialOf(theme, "gold");
-    const bx = x + CELL * 0.24;
-    const by = y - CELL * 0.24;
-    g.circle(bx, by, CELL * 0.3 * pulse).fill({ color: gold, alpha: 0.3 });
-    g.circle(bx, by, CELL * 0.22 * pulse).fill(T.bg);
-    g.circle(bx, by, CELL * 0.22 * pulse).stroke({ color: gold, width: 4 });
-    drawIcon(g, "star", bx, by, CELL * 0.3 * pulse, gold);
-  }
-
   /** The first-levels reminder under the goal: how the village mends and how stars are earned (design doc 4.1). */
   private drawHints(goalCount: number): void {
     const on = showHints(this.levelNo) && !this.isDaily;
@@ -1175,7 +1170,7 @@ ${STARS_HINT}`;
     for (let b = 0; b < BUILDINGS.length; b++) {
       const cx = x0 + (b % 3) * (cardW + gx);
       const cy = y0 + Math.floor(b / 3) * (cardH + gy);
-      drawPanel(g, theme, cx, cy, cardW, cardH);
+      drawPopPanel(g, theme, cx, cy, cardW, cardH);
       const label = this.mapLabels[b]!;
       label.position.set(cx + 16, cy + 6);
       const stage = buildingStage(this.progress, b);
@@ -1203,16 +1198,18 @@ ${STARS_HINT}`;
     const vw = this.game.viewWidth;
     const g = this.endG.clear();
     g.rect(-640, 0, vw + 1280, 720).fill({ color: T.overlay, alpha: 0.72 });
-    drawPanel(g, theme, vw / 2 - 420, 30, 840, 682);
+    drawPopPanel(g, theme, vw / 2 - 420, 30, 840, 682);
     const st = this.st;
     // Stars.
     const stars = st.status === "won" && !this.isDaily ? starsFor(st) : 0;
+    if (!this.isDaily) for (let k = 0; k < 3; k++) if (k < stars) glow(g, vw / 2 + (k - 1) * 90, 180, 70 + (this.progress.reducedMotion ? 0 : 6 * Math.sin(this.time * 3 + k)), PALETTE.glow, 0.45, 12);
     if (!this.isDaily) for (let k = 0; k < 3; k++) drawIcon(g, "star", vw / 2 + (k - 1) * 90, 180, 76, k < stars ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.5));
     // The mended building, rebuilt over 1.2 s.
     if (this.endBuilding >= 0 && st.status === "won") {
       const reduced = this.progress.reducedMotion;
       const stage = repairStage(this.endStageBefore, buildingStage(this.progress, this.endBuilding), (this.endT - REPAIR_DELAY_S) / REPAIR_S, reduced);
       const mended = { x: vw / 2 - 410, y: 110, w: 230, h: 176 };
+      glow(g, mended.x + mended.w / 2, mended.y + mended.h * 0.62, mended.w * 0.75, PALETTE.fire, 0.28 * Math.min(1, stage / 4), 16);
       drawBuilding(g, theme, mended, this.endBuilding, { stage, time: reduced ? 0 : this.time, labelH: 8 });
       for (const d of DECOR) if (d.building === this.endBuilding && this.decorOwned.includes(d.id)) drawDecor(g, theme, mended, 8, d.id);
       // The next building, small: grey and snowed in until it is mended.
