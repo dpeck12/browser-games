@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "@bg/hearthwick",
   "version": "0.0.0",
   "private": true,
@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:crazygames": "vite build --mode crazygames",
+    "build:gamepix": "vite build --mode gamepix",
     "build:itch": "vite build --mode itch",
+    "build:playgama": "vite build --mode playgama",
+    "build:y8": "vite build --mode y8",
     "preview": "vite preview"
   },
   "dependencies": {
