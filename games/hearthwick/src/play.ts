@@ -46,6 +46,8 @@ import { drawBoardFrame, drawPopPanel } from "./board-frame";
 import { JuiceFx } from "./juice-fx";
 import { LandFx } from "./land-fx";
 import { drawBackdrop } from "./scenery";
+import { L, LANDSCAPE_H, boardRect, cellAt, cellCentre, layoutKey } from "./layout";
+import { drawMap, type MapRect } from "./map-draw";
 import { burstColours, chainRingsAndPop, tileHex } from "./chain-juice";
 import { MEND_HINT, STARS_HINT, STARS_LABEL, mendedLine, repairStage, showHints, upNextLine } from "./mend";
 import { buildingName, drawBuilding } from "./village";
@@ -61,11 +63,6 @@ import { VillagePanel } from "./village-panel";
  */
 type Mode = "title" | "map" | "playing" | "paused" | "end" | "busy";
 
-const CELL = 88;
-const BOARD = COLS * CELL;
-const BOARD_Y = 92;
-const COLUMN_W = 540;
-const GAP = 44;
 /** The repair after a level: wait, then fill the new layer in over 1.2 s (design doc 4.2); the "n of 4 mended" line follows. */
 const REPAIR_DELAY_S = 0.25;
 const REPAIR_S = 1.2;
@@ -129,16 +126,17 @@ export class PlayScene extends Scene {
   private tapConsumed = false;
   private readonly sessionStart = Date.now();
   private lessonId = "";
-  /** The board's top left, set by layout(). */
-  private bx = 0;
-  private col = 0;
+  /** Left edge of the design area, set by layout(): x values in layout.ts are measured from it. */
   private ox = 0;
   private pauseMenuW = 0;
+  private pauseMenuH = 0;
   private cleanup: Array<() => void> = [];
 
   private readonly teaches = new Map<string, TeachOverlay>();
   private readonly mute: MuteButton;
   private pauseMenu = new PauseMenu(theme);
+  /** The pause menu is designed for 720 high: in portrait it is moved down to the stage centre and this dims the rest of the stage. */
+  private readonly pauseDim = new Graphics();
   private readonly pauseButton = new PauseButton(T.text);
   private readonly breaks: RunBreaks;
   private readonly shake = new Shake(7, 0, 2.5);
@@ -170,18 +168,20 @@ export class PlayScene extends Scene {
   private readonly starsG = new Graphics();
   private readonly mapLabels: Text[] = [];
   private readonly mapNumbers: Text[] = [];
-  private mapRects: Array<{ n: number; x: number; y: number; w: number; h: number }> = [];
+  private mapRects: MapRect[] = [];
+  /** The stage shape the scene is laid out for (see `layoutKey`). */
+  private laidOut = layoutKey(L);
 
   private readonly titleText = new Text({ text: "Hearthwick", style: displayStyle(theme, S.title, { fill: T.accent }) });
-  private readonly tagline = new Text({ text: MEND_HINT, style: bodyStyle(theme, S.body, { wordWrap: true, wordWrapWidth: COLUMN_W }) });
-  private readonly streakText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, wordWrap: true, wordWrapWidth: COLUMN_W }) });
+  private readonly tagline = new Text({ text: MEND_HINT, style: bodyStyle(theme, S.body, { wordWrap: true, wordWrapWidth: L.WRAP }) });
+  private readonly streakText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, wordWrap: true, wordWrapWidth: L.WRAP }) });
   private readonly kindlingText = new Text({ text: "", style: bodyStyle(theme, S.body, { fill: T.text }) });
   private readonly saveNote = new Text({ text: "Progress can't be saved in this browser", style: bodyStyle(theme, S.caption, { fill: T.danger }) });
   private readonly levelText = new Text({ text: "", style: displayStyle(theme, S.button, { fill: T.text }) });
   private readonly movesText = new Text({ text: "", style: displayStyle(theme, S.heading, { fill: T.accent }) });
   private readonly goalLines = new Text({ text: "", style: bodyStyle(theme, S.body, { lineHeight: 40 }) });
   private readonly scoreText = new Text({ text: "", style: bodyStyle(theme, S.body, { fill: T.text }) });
-  private readonly hintText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, wordWrap: true, wordWrapWidth: COLUMN_W }) });
+  private readonly hintText = new Text({ text: "", style: bodyStyle(theme, S.caption, { fill: T.textMuted, wordWrap: true, wordWrapWidth: L.WRAP }) });
   private readonly starsLabel = new Text({ text: STARS_LABEL, style: bodyStyle(theme, S.caption, { fill: T.textMuted, align: "right" }) });
   private readonly mendToast = new Text({ text: "", style: displayStyle(theme, S.button, { fill: T.accent, align: "center" }) });
   private readonly noticeText = new Text({ text: "", style: bodyStyle(theme, S.body, { fill: T.accent, align: "center" }) });
@@ -260,7 +260,7 @@ export class PlayScene extends Scene {
   /** The bot press for the autoplay test: select the greedy swap's first tile, then its second. */
   override autoplayStep(): AutoplayStep | null {
     if (this.mode !== "playing") return null;
-    const idleSpot = { x: this.bx + BOARD + GAP / 2, y: 300 };
+    const idleSpot = L.portrait ? { x: this.ox + L.W / 2, y: L.BY - 22 } : { x: this.ox + L.BX + L.BOARD + 22, y: 300 };
     if (this.pres.busy || this.st.status !== "playing") return idleSpot;
     const move = this.plannedMove();
     if (!move) return idleSpot;
@@ -311,7 +311,7 @@ export class PlayScene extends Scene {
         if (!justPaused) {
           if (input.wasPressed("Escape") || input.wasPressed("KeyP")) this.resume();
           else if (input.pointerPressed && !this.tapConsumed) {
-            const choice = this.pauseMenu.tapAt(p);
+            const choice = this.pauseMenu.tapAt({ x: p.x, y: p.y - this.pauseMenu.root.y });
             if (choice === "resume") this.resume();
             else if (choice === "home") this.goHome();
           }
@@ -338,7 +338,7 @@ export class PlayScene extends Scene {
     this.particles.update(dt);
     this.juice.update(dt);
     this.fx.update(dt);
-    drawAmbient(this.ambientG, this.progress.reducedMotion ? 0 : this.time, this.game.viewWidth, this.progress.reducedMotion);
+    drawAmbient(this.ambientG, this.progress.reducedMotion ? 0 : this.time, this.game.viewWidth, this.progress.reducedMotion, L.H);
     this.draw();
   }
 
@@ -347,7 +347,8 @@ export class PlayScene extends Scene {
   }
 
   override resize(): void {
-    this.layout();
+    if (layoutKey(L) !== this.laidOut) this.relayout();
+    else this.layout();
   }
 
   private updatePlaying(dt: number, p: { x: number; y: number }, tap: boolean): void {
@@ -434,7 +435,7 @@ export class PlayScene extends Scene {
     this.audio.play(COMBO_SFX.note, { pitch: chainHz(s.cascade) / CHAIN_BASE_HZ });
     const each = Math.max(3, Math.min(Math.round(fx.perTile * 1.6), Math.floor(130 / Math.max(1, s.cleared.length))));
     for (const c of s.cleared) this.burst(c, this.pres.vis[c] ? tileHex(this.pres.vis[c]!.kind) : T.accent, each, fx.sizeMax, s.cascade);
-    chainRingsAndPop(this.juice, s, CELL, (i) => this.cellCentre(i), (i) => this.pres.vis[i]?.kind);
+    chainRingsAndPop(this.juice, s, L.CELL, (i) => this.cellCentre(i), (i) => this.pres.vis[i]?.kind);
     if (fx.label) this.fx.show(fx.label);
     if (CHAIN_WORDS.some((w) => w.from === s.cascade)) this.audio.play(COMBO_SFX.word);
     this.shake.add(fx.shake);
@@ -471,17 +472,15 @@ export class PlayScene extends Scene {
   // --- board input -------------------------------------------------------------------------------------------------------
 
   private boardRect(): { x: number; y: number; w: number; h: number } {
-    return { x: this.bx, y: BOARD_Y, w: BOARD, h: BOARD };
+    return boardRect(L, this.ox);
   }
 
   private cellCentre(i: number): { x: number; y: number } {
-    return { x: this.bx + xOf(i) * CELL + CELL / 2, y: BOARD_Y + yOf(i) * CELL + CELL / 2 };
+    return cellCentre(L, this.ox, i);
   }
 
   private cellAt(p: { x: number; y: number }): number {
-    const x = Math.floor((p.x - this.bx) / CELL);
-    const y = Math.floor((p.y - BOARD_Y) / CELL);
-    return x >= 0 && y >= 0 && x < COLS && y < ROWS ? idx(x, y) : -1;
+    return cellAt(L, this.ox, p);
   }
 
   private boardPress(p: { x: number; y: number }, free: boolean): void {
@@ -671,12 +670,20 @@ export class PlayScene extends Scene {
 
   private placePauseMenu(): void {
     const vw = this.game.viewWidth;
-    if (vw === this.pauseMenuW) return;
+    if (vw === this.pauseMenuW && L.H === this.pauseMenuH) return;
     this.pauseMenuW = vw;
+    this.pauseMenuH = L.H;
     const old = this.pauseMenu;
     const wasOpen = old.visible;
     const at = this.root.children.indexOf(old.root);
-    this.pauseMenu = new PauseMenu(theme, { w: vw, h: 720 });
+    this.pauseMenu = new PauseMenu(theme, { w: vw, h: LANDSCAPE_H });
+    const oy = Math.round((L.H - LANDSCAPE_H) / 2);
+    this.pauseMenu.root.y = oy;
+    const dim = this.pauseDim.clear();
+    if (oy > 0) {
+      dim.rect(-640, 0, vw + 1280, oy).fill({ color: T.overlay, alpha: 0.75 });
+      dim.rect(-640, oy + LANDSCAPE_H, vw + 1280, L.H - oy - LANDSCAPE_H).fill({ color: T.overlay, alpha: 0.75 });
+    }
     if (wasOpen) this.pauseMenu.show(this.isDaily ? "Daily board" : `Level ${this.levelNo}`);
     if (at >= 0) {
       this.root.removeChild(old.root);
@@ -807,18 +814,18 @@ export class PlayScene extends Scene {
     this.noticeText.text = "";
     this.lessonId = "";
     const lesson = this.isDaily ? undefined : LESSONS[this.levelNo];
-    if (lesson) {
-      const overlay = this.teaches.get(lesson.id);
-      this.lessonId = lesson.id;
-      const swap = this.lessonSwap();
-      if (overlay && swap) {
-        const a = this.cellCentre(swap[0]);
-        const b = this.cellCentre(swap[1]);
-        overlay.start([{ kind: "drag", from: a, to: b, label: lesson.text }]);
-      }
-    }
+    if (lesson) this.lessonId = lesson.id;
     this.layout();
+    this.startLesson();
     if (this.luckyOn) this.say("A lucky tile is on the board");
+  }
+
+  /** The ghost hand for this level's lesson, aimed at the cells' current places (so also after a layout change). */
+  private startLesson(): void {
+    const lesson = this.isDaily ? undefined : LESSONS[this.levelNo];
+    const overlay = lesson ? this.teaches.get(lesson.id) : undefined;
+    const swap = this.lessonSwap();
+    if (lesson && overlay && swap) overlay.start([{ kind: "drag", from: this.cellCentre(swap[0]), to: this.cellCentre(swap[1]), label: lesson.text }]);
   }
 
   private showEnd(): void {
@@ -991,70 +998,87 @@ export class PlayScene extends Scene {
     this.hud.addChild(this.pauseButton.root);
     this.world.addChild(this.boardG, this.tiles.root, this.overlayG, this.particles.root, this.juice.root, this.fx.root);
     this.endLayer.addChild(this.endG, this.endTitle, this.mendToast, this.endBody, this.endPanel.root, this.nextButton.root, this.againButton.root, this.replayButton.root, this.bonusButton.root, this.shareButton.root, this.homeButton.root);
-    this.root.addChild(this.backG, this.ambientG, this.panel.root, this.world, this.hud, this.titleLayer, this.mapLayer, this.endLayer, this.pauseMenu.root, this.mute.root);
+    this.root.addChild(this.backG, this.ambientG, this.panel.root, this.world, this.hud, this.titleLayer, this.mapLayer, this.endLayer, this.pauseDim, this.pauseMenu.root, this.mute.root);
     this.setLayers("title");
   }
 
   private layout(): void {
     const vw = this.game.viewWidth;
-    this.ox = Math.round((vw - 1280) / 2);
-    const ox = this.ox;
-    this.bx = ox + 40;
-    this.col = this.bx + BOARD + GAP;
-    this.mute.place(vw - 104, 12);
+    const ox = Math.round((vw - L.W) / 2);
+    this.ox = ox;
+    this.laidOut = layoutKey(L);
+    const mute = L.MUTE;
+    this.mute.place(mute.fromViewRight ? vw - mute.x : ox + mute.x, mute.y);
     this.placePauseMenu();
     // Title. Buttons are placed by their centre.
-    this.titleText.position.set(ox + 700, 40);
-    this.tagline.position.set(ox + 700, 140);
-    this.streakText.position.set(ox + 700, 224);
-    this.saveNote.position.set(ox + 330, 600);
-    const bx = ox + 900;
-    this.playButton.place(bx, 354);
-    this.levelsButton.place(bx, 454);
-    this.dailyButton.place(bx, 554);
-    this.rewardButton.place(bx, 654);
-    this.kindlingText.position.set(ox + 60, 556);
-    this.motionButton.setWidth(380);
-    this.motionButton.place(ox + 250, 664);
+    const tt = L.TITLE;
+    this.titleText.anchor.set(tt.centre ? 0.5 : 0, 0);
+    this.titleText.position.set(ox + tt.x, tt.y);
+    for (const t of [this.tagline, this.streakText]) {
+      t.anchor.set(L.portrait ? 0.5 : 0, 0);
+      t.style.align = L.portrait ? "center" : "left";
+      t.style.wordWrapWidth = L.WRAP;
+    }
+    this.hintText.style.wordWrapWidth = L.WRAP;
+    this.tagline.position.set(ox + L.TAGLINE.x, L.TAGLINE.y);
+    this.streakText.position.set(ox + L.STREAK.x, L.STREAK.y);
+    this.saveNote.position.set(ox + L.SAVE_NOTE.x, L.SAVE_NOTE.y);
+    const tb = L.TITLE_BUTTONS;
+    this.playButton.place(ox + tb.x, tb.play);
+    this.levelsButton.place(ox + tb.x, tb.levels);
+    this.dailyButton.place(ox + tb.x, tb.daily);
+    this.rewardButton.place(ox + tb.x, tb.reward);
+    this.kindlingText.anchor.set(L.KINDLING.right ? 1 : 0, 0);
+    this.kindlingText.position.set(ox + L.KINDLING.x, L.KINDLING.y);
+    this.motionButton.setWidth(L.MOTION.w);
+    this.motionButton.place(ox + L.MOTION.x, L.MOTION.y);
     // Map.
-    this.mapTitle.position.set(ox + 280, 18);
-    this.backButton.place(ox + 150, 58);
-    this.mapStars.position.set(ox + 700, 34);
+    const mp = L.MAP;
+    this.mapTitle.position.set(ox + mp.title.x, mp.title.y);
+    this.backButton.place(ox + mp.back.x, mp.back.y);
+    this.mapStars.position.set(ox + mp.stars.x, mp.stars.y);
     // Play HUD.
-    this.levelText.position.set(this.bx, 28);
-    this.movesText.position.set(this.col, 14);
-    this.pauseButton.place(this.col + COLUMN_W - 196, 4);
-    this.goalLines.position.set(this.col, 100);
-    this.scoreText.position.set(this.col, 226);
-    this.noticeText.position.set(this.bx + BOARD / 2 + 70, 60);
-    this.mallet.place(this.col + 86, 622);
-    this.shuffle.place(this.col + 270, 622);
-    this.extra.place(this.col + 454, 622);
-    this.boosterPrices.forEach((t, i) => t.position.set(this.col + 86 + i * 184, 670));
-    for (const t of this.teaches.values()) t.placeSkip(this.bx + 470, 4, 150);
+    this.levelText.position.set(ox + L.LEVEL.x, L.LEVEL.y);
+    this.movesText.position.set(ox + L.MOVES.x, L.MOVES.y);
+    this.pauseButton.place(ox + L.PAUSE.x, L.PAUSE.y);
+    this.goalLines.position.set(ox + L.GOALS.x, L.GOALS.y);
+    this.scoreText.anchor.set(L.SCORE.right ? 1 : 0, 0);
+    this.scoreText.position.set(ox + L.SCORE.x, L.SCORE.y);
+    this.noticeText.position.set(ox + L.NOTICE.x, L.NOTICE.y);
+    const bs = [this.mallet, this.shuffle, this.extra];
+    bs.forEach((b, i) => {
+      b.setWidth(L.BOOST_W);
+      b.place(ox + L.BOOST.xs[i]!, L.BOOST.y);
+    });
+    this.boosterPrices.forEach((t, i) => t.position.set(ox + L.BOOST.xs[i]!, L.BOOST.priceY));
+    for (const t of this.teaches.values()) t.placeSkip(ox + L.SKIP.x, L.SKIP.y, L.SKIP.w);
     this.fx.place(this.boardRect());
     this.layoutEnd();
     this.drawStatic();
   }
 
+  /** The stage shape changed (rotation, resize across the 9:16 steps). A level in progress is paused, then every screen is laid out again. */
+  private relayout(): void {
+    this.laidOut = layoutKey(L);
+    this.layout();
+    if (this.mode === "playing") this.pause();
+    if (this.mode === "playing" || this.mode === "paused") if (this.teaches.get(this.lessonId)?.active) this.startLesson();
+  }
+
   private layoutEnd(): void {
-    const cx = this.game.viewWidth / 2;
-    this.endTitle.position.set(cx, 100);
-    this.endBody.position.set(cx, this.endBuilding >= 0 ? 292 : 240);
-    this.mendToast.position.set(cx, 250);
-    this.endPanel.placeGoal(cx, 410);
-    this.endPanel.placeLinks(cx, 504, "row");
-    const y = 654;
-    if (this.isDaily || this.st.status === "won") {
-      const second = this.isDaily ? this.shareButton : this.replayButton;
-      (this.isDaily ? this.againButton : this.nextButton).place(cx - 234, y);
-      second.place(cx + 50, y);
-      this.homeButton.place(cx + 284, y);
-    } else {
-      this.againButton.place(cx - 264, y);
-      this.bonusButton.place(cx + 43, y);
-      this.homeButton.place(cx + 313, y);
-    }
+    const cx = this.ox + L.W / 2;
+    const e = L.END;
+    this.endTitle.position.set(cx, e.titleY);
+    this.endBody.style.wordWrapWidth = e.bodyWrap;
+    this.endBody.position.set(cx, this.endBuilding >= 0 ? e.bodyY : e.bodyPlainY);
+    this.mendToast.position.set(cx, e.toastY);
+    const plain = this.endBuilding < 0;
+    this.endPanel.placeGoal(cx, plain ? e.goalPlainY : e.goalY);
+    this.endPanel.placeLinks(cx, plain ? e.linksPlainY : e.linksY, "row");
+    const win = this.isDaily || this.st.status === "won";
+    const at = win ? (this.isDaily ? e.buttons.daily : e.buttons.win) : e.buttons.lose;
+    const order = win ? [this.isDaily ? this.againButton : this.nextButton, this.isDaily ? this.shareButton : this.replayButton, this.homeButton] : [this.againButton, this.bonusButton, this.homeButton];
+    order.forEach((b, i) => b.place(cx + at[i]!.dx, at[i]!.y));
   }
 
   // --- drawing -----------------------------------------------------------------------------------------------------------
@@ -1063,15 +1087,16 @@ export class PlayScene extends Scene {
   private drawStatic(): void {
     const vw = this.game.viewWidth;
     const g = this.backG.clear();
-    drawBackdrop(g, vw);
+    drawBackdrop(g, vw, L.H);
     const b = this.boardG.clear();
-    drawBoardFrame(b, this.bx, BOARD_Y, CELL, COLS, ROWS);
+    drawBoardFrame(b, this.ox + L.BX, L.BY, L.CELL, COLS, ROWS);
   }
 
   private draw(): void {
+    this.pauseDim.visible = this.pauseMenu.visible;
     const view = this.mode === "title" ? "title" : this.mode === "playing" || this.mode === "paused" ? "hud" : "hidden";
     const focus = view === "title" ? (clearedCount(this.progress) >= LEVEL_COUNT ? -1 : buildingOf(nextLevel(this.progress))) : view === "hud" && !this.isDaily ? buildingOf(this.levelNo) : -1;
-    this.panel.draw({ view, progress: this.progress, focus, level: this.isDaily ? 0 : this.levelNo, time: this.progress.reducedMotion ? 0 : this.time, ox: this.ox, col: this.col, decor: this.decorOwned });
+    this.panel.draw({ view, progress: this.progress, focus, level: this.isDaily ? 0 : this.levelNo, time: this.progress.reducedMotion ? 0 : this.time, ox: this.ox, hud: L.HUD_PANEL, title: L.TITLE_GRID, decor: this.decorOwned });
     if (this.mode === "map") this.drawMap();
     this.drawPlay();
     if (this.mode === "end") this.drawEnd();
@@ -1092,24 +1117,29 @@ export class PlayScene extends Scene {
     for (let i = 0; i < CELLS; i++) {
       const v = this.pres.vis[i];
       const lift = this.selected === i ? -6 : 0;
-      this.tiles.show(i, v ? { kind: v.kind, x: this.bx + (xOf(i) + v.dx) * CELL + CELL / 2, y: BOARD_Y + (yOf(i) + v.dy) * CELL + CELL / 2 + lift, size: CELL, scale: (1 - v.pop * v.pop) * (this.selected === i ? 1.08 : 1), squash: still ? 1 : this.land.squash(i, this.time), alpha: dim, bonus: v.bonus, frost: v.frost, hp: v.hp, lucky: v.lucky, selected: this.selected === i, time: still ? 0 : this.time } : null);
+      this.tiles.show(i, v ? { kind: v.kind, x: this.ox + L.BX + (xOf(i) + v.dx) * L.CELL + L.CELL / 2, y: L.BY + (yOf(i) + v.dy) * L.CELL + L.CELL / 2 + lift, size: L.CELL, scale: (1 - v.pop * v.pop) * (this.selected === i ? 1.08 : 1), squash: still ? 1 : this.land.squash(i, this.time), alpha: dim, bonus: v.bonus, frost: v.frost, hp: v.hp, lucky: v.lucky, selected: this.selected === i, time: still ? 0 : this.time } : null);
     }
     // Selection, cursor, hint.
     if (this.selected >= 0) {
       const c = this.cellCentre(this.selected);
-      t.roundRect(c.x - CELL / 2 + 4, c.y - CELL / 2 + 4, CELL - 8, CELL - 8, 16).stroke({ color: PALETTE.glow, width: 5 });
-      t.roundRect(c.x - CELL / 2 + 2, c.y - CELL / 2 + 2, CELL - 4, CELL - 4, 18).stroke({ color: PALETTE.fire, width: 3, alpha: 0.6 });
+      t.roundRect(c.x - L.CELL / 2 + 4, c.y - L.CELL / 2 + 4, L.CELL - 8, L.CELL - 8, 16).stroke({ color: PALETTE.glow, width: 5 });
+      t.roundRect(c.x - L.CELL / 2 + 2, c.y - L.CELL / 2 + 2, L.CELL - 4, L.CELL - 4, 18).stroke({ color: PALETTE.fire, width: 3, alpha: 0.6 });
     }
     if (this.hint && this.mode === "playing" && !this.pres.busy) {
       const k = 0.5 + 0.5 * Math.sin(this.time * 7);
       for (const cell of this.hint) {
         const c = this.cellCentre(cell);
-        t.roundRect(c.x - CELL / 2 + 6, c.y - CELL / 2 + 6, CELL - 12, CELL - 12, 16).stroke({ color: PALETTE.glow, width: 4, alpha: 0.35 + 0.5 * k });
+        t.roundRect(c.x - L.CELL / 2 + 6, c.y - L.CELL / 2 + 6, L.CELL - 12, L.CELL - 12, 16).stroke({ color: PALETTE.glow, width: 4, alpha: 0.35 + 0.5 * k });
       }
     }
     if (this.mode === "playing" && this.keysUsed) {
       const c = this.cellCentre(this.cursor);
-      t.roundRect(c.x - CELL / 2 + 2, c.y - CELL / 2 + 2, CELL - 4, CELL - 4, 18).stroke({ color: T.text, width: 2, alpha: 0.25 });
+      t.roundRect(c.x - L.CELL / 2 + 2, c.y - L.CELL / 2 + 2, L.CELL - 4, L.CELL - 4, 18).stroke({ color: T.text, width: 2, alpha: 0.25 });
+    }
+    // Notices sit over the board in portrait: a dark pill keeps the words readable over the tiles.
+    if (L.NOTICE_PILL && this.noticeText.text !== "") {
+      const w = this.noticeText.width + 56;
+      t.roundRect(this.ox + L.NOTICE.x - w / 2, L.NOTICE.y - 32, w, 64, 32).fill({ color: PALETTE.plate, alpha: 0.9 }).stroke({ color: PALETTE.glow, width: 2, alpha: 0.6 });
     }
     // HUD text.
     this.levelText.text = this.isDaily ? "Daily board" : `Level ${this.levelNo}`;
@@ -1121,8 +1151,8 @@ export class PlayScene extends Scene {
     const ratio = st.movesLeft / st.level.moves;
     const lit = this.isDaily ? 0 : ratio >= 0.45 ? 3 : ratio >= 0.25 ? 2 : 1;
     this.starsLabel.visible = !this.isDaily;
-    this.starsLabel.position.set(this.col + COLUMN_W - 160, 226);
-    for (let k = 0; k < 3 && !this.isDaily; k++) drawIcon(sg, "star", this.col + COLUMN_W - 130 + k * 44, 246, 36, k < lit ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.5));
+    this.starsLabel.position.set(this.ox + L.STARS.label.x, L.STARS.label.y);
+    for (let k = 0; k < 3 && !this.isDaily; k++) drawIcon(sg, "star", this.ox + L.STARS.x + k * L.STARS.step, L.STARS.y, 36, k < lit ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.5));
     const boosters: Array<[Button, Booster, Text]> = [
       [this.mallet, "mallet", this.boosterPrices[0]!],
       [this.shuffle, "shuffle", this.boosterPrices[1]!],
@@ -1146,65 +1176,37 @@ export class PlayScene extends Scene {
     if (!on) return;
     this.hintText.text = `${MEND_HINT}
 ${STARS_HINT}`;
-    this.hintText.position.set(this.col, 100 + goalCount * 40 + 4);
+    const h = L.HINT(goalCount);
+    this.hintText.position.set(this.ox + h.x, h.y);
   }
 
   private drawMap(): void {
-    const g = this.mapG.clear();
-    this.mapRects = [];
-    const cardW = 392;
-    const cardH = 152;
-    const gx = 14;
-    const gy = 10;
-    const x0 = this.ox + (1280 - (cardW * 3 + gx * 2)) / 2;
-    const y0 = 118;
-    for (let b = 0; b < BUILDINGS.length; b++) {
-      const cx = x0 + (b % 3) * (cardW + gx);
-      const cy = y0 + Math.floor(b / 3) * (cardH + gy);
-      drawPopPanel(g, theme, cx, cy, cardW, cardH);
-      const label = this.mapLabels[b]!;
-      label.position.set(cx + 16, cy + 6);
-      const stage = buildingStage(this.progress, b);
-      // A small building in the card's corner, to show its state.
-      drawBuilding(g, theme, { x: cx + cardW - 110, y: cy - 8, w: 100, h: 74 }, b, { stage, time: this.progress.reducedMotion ? 0 : this.time, labelH: 8 });
-      for (let k = 0; k < LEVELS_PER_BUILDING; k++) {
-        const n = b * LEVELS_PER_BUILDING + k + 1;
-        const bx = cx + 8 + k * 96;
-        const by = cy + 56;
-        const open = unlocked(this.progress, n);
-        const stars = this.progress.stars[n - 1] ?? 0;
-        g.roundRect(bx, by, 88, 88, theme.shape.radius).fill(open ? (stars > 0 ? T.primary : T.secondary) : mix(T.surface, T.bg, 0.4));
-        if (open && stars === 0) g.roundRect(bx, by, 88, 88, theme.shape.radius).stroke({ color: T.accent, width: 4 });
-        this.mapRects.push({ n, x: bx, y: by, w: 88, h: 88 });
-        const num = this.mapNumbers[n - 1]!;
-        num.position.set(bx + 44, by + 38);
-        num.style.fill = open ? (stars > 0 ? T.onPrimary : T.text) : T.textMuted;
-        for (let s = 0; s < 3; s++) drawIcon(g, "star", bx + 20 + s * 24, by + 72, 20, s < stars ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.6));
-      }
-    }
+    this.mapRects = drawMap(this.mapG, theme, L, this.ox, this.progress, this.mapLabels, this.mapNumbers, this.progress.reducedMotion ? 0 : this.time);
   }
 
   private drawEnd(): void {
     this.endT += 1 / 60;
     const vw = this.game.viewWidth;
+    const e = L.END;
+    const cx = this.ox + L.W / 2;
     const g = this.endG.clear();
-    g.rect(-640, 0, vw + 1280, 720).fill({ color: T.overlay, alpha: 0.72 });
-    drawPopPanel(g, theme, vw / 2 - 420, 30, 840, 682);
+    g.rect(-640, 0, vw + 1280, L.H).fill({ color: T.overlay, alpha: 0.72 });
+    drawPopPanel(g, theme, this.ox + e.panel.x, e.panel.y, e.panel.w, e.panel.h);
     const st = this.st;
     // Stars.
     const stars = st.status === "won" && !this.isDaily ? starsFor(st) : 0;
-    if (!this.isDaily) for (let k = 0; k < 3; k++) if (k < stars) glow(g, vw / 2 + (k - 1) * 90, 180, 70 + (this.progress.reducedMotion ? 0 : 6 * Math.sin(this.time * 3 + k)), PALETTE.glow, 0.45, 12);
-    if (!this.isDaily) for (let k = 0; k < 3; k++) drawIcon(g, "star", vw / 2 + (k - 1) * 90, 180, 76, k < stars ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.5));
+    if (!this.isDaily) for (let k = 0; k < 3; k++) if (k < stars) glow(g, cx + (k - 1) * e.starsStep, e.starsY, 70 + (this.progress.reducedMotion ? 0 : 6 * Math.sin(this.time * 3 + k)), PALETTE.glow, 0.45, 12);
+    if (!this.isDaily) for (let k = 0; k < 3; k++) drawIcon(g, "star", cx + (k - 1) * e.starsStep, e.starsY, 76, k < stars ? materialOf(theme, "gold") : mix(T.textMuted, T.bg, 0.5));
     // The mended building, rebuilt over 1.2 s.
     if (this.endBuilding >= 0 && st.status === "won") {
       const reduced = this.progress.reducedMotion;
       const stage = repairStage(this.endStageBefore, buildingStage(this.progress, this.endBuilding), (this.endT - REPAIR_DELAY_S) / REPAIR_S, reduced);
-      const mended = { x: vw / 2 - 410, y: 110, w: 230, h: 176 };
+      const mended = { ...e.mended, x: this.ox + e.mended.x };
       glow(g, mended.x + mended.w / 2, mended.y + mended.h * 0.62, mended.w * 0.75, PALETTE.fire, 0.28 * Math.min(1, stage / 4), 16);
       drawBuilding(g, theme, mended, this.endBuilding, { stage, time: reduced ? 0 : this.time, labelH: 8 });
       for (const d of DECOR) if (d.building === this.endBuilding && this.decorOwned.includes(d.id)) drawDecor(g, theme, mended, 8, d.id);
       // The next building, small: grey and snowed in until it is mended.
-      if (this.endNext >= 0) drawBuilding(g, theme, { x: vw / 2 + 250, y: 150, w: 160, h: 122 }, this.endNext, { stage: buildingStage(this.progress, this.endNext), time: 0, labelH: 8 });
+      if (this.endNext >= 0) drawBuilding(g, theme, { ...e.next, x: this.ox + e.next.x }, this.endNext, { stage: buildingStage(this.progress, this.endNext), time: 0, labelH: 8 });
       const pop = reduced ? 1 : Math.min(1, Math.max(0, (this.endT - REPAIR_DELAY_S - TOAST_AFTER_S) / TOAST_FADE_S));
       this.mendToast.alpha = pop;
       this.mendToast.scale.set(0.9 + 0.1 * pop);

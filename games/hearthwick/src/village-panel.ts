@@ -4,6 +4,7 @@ import { Container, Graphics, Text } from "pixi.js";
 import { BUILDINGS } from "./levels";
 import { decorOn, drawDecor } from "./decor-draw";
 import { levelLine, nextLine, pips, type PipState } from "./mend";
+import type { HudPanel, TitleGrid } from "./layout";
 import type { Progress } from "./progress";
 import { buildingStage } from "./progress";
 import { buildingRect, buildingName, drawBuilding } from "./village";
@@ -23,24 +24,19 @@ export interface PanelState {
   level: number;
   /** Seconds for glows; 0 when motion is reduced. */
   time: number;
-  /** Left edge of the 1280 wide design area, and left of the right-hand column in a level. */
+  /** Left edge of the design area (the layout's x values are measured from it). */
   ox: number;
-  col: number;
+  /** Where the panel sits in a level (layout.ts `HUD_PANEL`, x from the design area's left) and the title's grid. */
+  hud: HudPanel;
+  title: TitleGrid;
   /** Decoration ids the player owns (d1 to d6); each is drawn on its building. */
   decor: readonly string[];
 }
 
-/** Width of the panel in a level, and its top and height (above the booster buttons). */
-const HUD_W = 540;
-const HUD_TOP = 270;
-const HUD_H = 304;
 const HUD_HEADER_H = 42;
-const HUD_ROW_H = 85;
 /** Caption height the picture leaves free: none to speak of in a level (names would shrink the buildings, so the header names the one being mended), a strip on the title. */
 const HUD_LABEL_H = 6;
 const TITLE_LABEL_H = 64;
-const TITLE_CELL_W = 190;
-const TITLE_CELL_H = 156;
 const PIP_R = 9;
 const PIP_STEP = 28;
 
@@ -69,8 +65,9 @@ export class VillagePanel {
     this.root.visible = show;
     if (!show) return;
     const hud = s.view === "hud";
-    const grid = hud ? { x: s.col, y: HUD_TOP + HUD_HEADER_H, w: HUD_W / 3, h: HUD_ROW_H, cols: 3 } : { x: s.ox + 60, y: 70, w: TITLE_CELL_W, h: TITLE_CELL_H, cols: 3 };
-    if (hud) drawPopPanel(g, this.theme, s.col - 10, HUD_TOP, HUD_W + 20, HUD_H);
+    const hp = { x: s.ox + s.hud.x, y: s.hud.y, w: s.hud.w, h: s.hud.h };
+    const grid = hud ? { x: hp.x + 10, y: hp.y + HUD_HEADER_H, w: (hp.w - 20) / s.hud.cols, h: s.hud.rowH, cols: s.hud.cols } : { x: s.ox + s.title.x, y: s.title.y, w: s.title.w, h: s.title.h, cols: s.title.cols };
+    if (hud) drawPopPanel(g, this.theme, hp.x, hp.y, hp.w, hp.h);
     for (let b = 0; b < BUILDINGS.length; b++) {
       const r = buildingRect(grid, b);
       const focus = s.focus === b;
@@ -81,8 +78,8 @@ export class VillagePanel {
       if (focus && !hud) this.drawPips(g, r.x + r.w / 2 - 1.5 * PIP_STEP * 0.6, r.y + r.h - TITLE_LABEL_H + 12, pips(s.progress, b, 0), 0.6, s.time);
       this.placeLabel(b, r, focus, hud);
     }
-    this.placeHeader(s, hud);
-    if (hud && s.focus >= 0) this.drawPips(g, s.col + HUD_W - 3 * PIP_STEP - PIP_R - 2, HUD_TOP + 8 + HUD_HEADER_H / 2 - 4, pips(s.progress, s.focus, s.level), 1, s.time);
+    this.placeHeader(s, hud, hp);
+    if (hud && s.focus >= 0) this.drawPips(g, hp.x + hp.w - 10 - 3 * PIP_STEP - PIP_R - 2, hp.y + 8 + HUD_HEADER_H / 2 - 4, pips(s.progress, s.focus, s.level), 1, s.time);
   }
 
   /** The "you are mending this one" marker: a tinted card and an accent name tab (the name is drawn white on it). */
@@ -134,16 +131,18 @@ export class VillagePanel {
     }
   }
 
-  private placeHeader(s: PanelState, hud: boolean): void {
+  private placeHeader(s: PanelState, hud: boolean, hp: { x: number; y: number }): void {
     const T = this.theme.colors;
     this.header.visible = true;
     this.header.style.fill = hud ? T.text : T.accent;
     if (hud) {
       this.header.text = s.focus >= 0 && s.level > 0 ? levelLine(s.level) : "Your village";
-      this.header.position.set(s.col + 4, HUD_TOP + 4);
+      this.header.anchor.set(0, 0);
+      this.header.position.set(hp.x + 14, hp.y + 4);
     } else {
       this.header.text = nextLine(s.progress);
-      this.header.position.set(s.ox + 60, 20);
+      this.header.anchor.set(s.title.headerCentre ? 0.5 : 0, 0);
+      this.header.position.set(s.ox + s.title.headerX, s.title.headerY);
     }
   }
 }

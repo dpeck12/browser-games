@@ -20,7 +20,7 @@ Three inputs are not final yet, and this doc says where each one is assumed:
 ## 0. Concept
 
 - **Hook (one sentence, verb-led):** Swap tiles to match three or more, and every level you clear mends one piece of a snowed-in mountain village, so the grey map on the right turns to colour and its windows light up as you play.
-- **Audience and session:** Casual match-3 players who like home-restoration games, on phone or desktop, in a portal iframe or on itch.io. Landscape only, 1280 x 720 design size (the portfolio canvas, [design-system.md](../design-system.md) section 3c). One level takes about 90 s including animation. A session is 4 to 8 levels (6 to 12 minutes); the daily board adds about 3 minutes. No lives and no energy: a failed level restarts at once, with no wait.
+- **Audience and session:** Casual match-3 players who like home-restoration games, on phone or desktop, in a portal iframe or on itch.io. Landscape 1280 x 720 (the portfolio canvas, [design-system.md](../design-system.md) section 3c) on desktop and by default, and since #318 a portrait layout, 720 wide and 1280 to 1680 tall, on an upright phone (3.2a). One level takes about 90 s including animation. A session is 4 to 8 levels (6 to 12 minutes); the daily board adds about 3 minutes. No lives and no energy: a failed level restarts at once, with no wait.
 - **Nearest live games and the difference:** From general knowledge, not from a portal search (no hook check exists for this game; [hook-check-2026-11-25.md](../research/hook-check-2026-11-25.md) covers only the second set).
   - *Gardenscapes and Homescapes* (match-3 plus a home to restore): lives, energy timers, an endless level list, and paid boosters. Hearthwick is finite (36 levels, 9 buildings), has no lives or timers, and finishing it is the point.
   - *Royal Match and Candy Crush style browser clones*: a level map with no visible consequence. In Hearthwick the village sits beside the board during play, so each match visibly feeds the repair.
@@ -225,13 +225,48 @@ As built, the play screen differs from the first wireframe in two places: the th
 
 What the player must read, in priority order: (1) the board, (2) the goal and its count, (3) moves left, (4) boosters, (5) the village, which can be ignored mid-level without losing anything, (6) score and stars. Text never goes below 31 design units and tap targets are 88 units or more, per [design-system.md](../design-system.md); boosters and pause are 88 x 88.
 
+### 3.2a Portrait layout (#318, 4 Dec 2026)
+
+Dan decided portal traffic is mostly phones and match-3 is a portrait game, so Hearthwick has a second layout, built the way Merge Dock's was (#286, #290). **Evidence so far is bot and screenshot only (Playwright Chromium with touch emulation at 390 x 844, 360 x 800 and 820 x 1180); nobody has played it on a real phone.**
+
+- **Which layout.** `src/layout.ts` (pure, tested): `?layout=landscape|portrait|auto` in the URL, else the build default `VITE_HEARTHWICK_LAYOUT`, else landscape. `auto` is portrait when the screen is taller than wide and follows rotation and resizes live. Unset is landscape for every build, so no portal bundle changes until a build sets the variable; landscape and desktop keep every number they had (a test holds them). `orientation` is `"any"` unless the mode is landscape, so portrait and auto never show the "turn your device" screen. A layout change mid-level pauses the level and lays every screen out again (the lesson's ghost hand is re-aimed at the cells' new places).
+```
+Play screen, portrait (720 x 1280)
++------------------------------------+
+| Level 15        [Skip] [II] [mute] |
+| Moves 24                  Score 0  |
+|             Stars if won  * * *    |
+| Collect 28 Log   0 / 28            |
+| +--------------------------------+ |
+| |  7 x 7 board, 98-unit cells    | |
+| |                                | |
+| +--------------------------------+ |
+|  [ Mallet ] [ Shuffle ] [+3 moves] |
+|   10 Kindling  10        15        |
+| +--------------------------------+ |
+| | Chapel: level 3 of 4      o o O| |
+| |  village: strip of 9 (3x3 from | |
+| |  1559 tall)                    | |
+| +--------------------------------+ |
++------------------------------------+
+```
+
+- **Stage.** 720 wide; the height follows the screen from 1280 (9:16) to 1680 (about 9:21), so a 390 x 844 phone gets 1559 and a 360 x 800 phone 1600 with no bars. On a wider screen (tablet, desktop window) the stage is 1280 tall, the view expands sideways as in landscape and the portrait content is centred. All scenes read one mutable layout object `L`, as Merge Dock does.
+- **Play screen** (y at 1280 tall; every extra unit of height goes a quarter above the board and three quarters to the village panel). Top bar: "Level n", Skip (lessons), pause and mute, both 88 x 88. Row two: Moves (52 units) at the left, Score and "Stars if won" with the three stars at the right. Goals under them (up to two lines of 40). The board: 7 x 7 cells of 98 units, 686 wide, centred (landscape: 88). Under the board, in thumb reach, the three boosters at 200 x 88 with their Kindling price under each (31 units); on levels 1 and 2 the boosters are shut and the two hint lines use that row. Notices ("No match there", "Tap a tile to clear it") sit over the top row of the board on a dark pill. The village panel is at the bottom: a strip of nine buildings with its header and pips at 1280 tall, a 3 x 3 grid of 232 x 100 cells from 1559 up.
+- **Title.** Name and tagline centred; the nine-building village grid in the middle (216 x 148 cells, taller on a taller stage); Play or Continue, Levels, Daily board, Claim Kindling and Reduced motion stacked from the bottom edge, 88 tall and 12 apart.
+- **Level map.** One row per building (picture and name at the left, the four level buttons 88 x 88 at the right): 9 rows of 100 in 720 x 1280, so all 36 levels show without scrolling.
+- **Pause.** The shared `PauseMenu` is built for 720 high; in portrait it is moved down to the centre of the stage and a second dimmer covers the rest, so the menu looks the same. **End panel.** A 680 x 1100 panel centred on the stage: title, stars, the mended building (230 x 176) and the next one (160 x 122) side by side, the mended line, the result lines, the goal bar, the Rate and More games links (itch) and the buttons; Next level on its own row, Replay and Home under it; a lost level has Try again and +3 moves on one row and Home under. Buttons hang from the panel's bottom edge, so Next level or Try again is always where the thumb is.
+- **Look.** The dusk look of 4.1a is kept: the backdrop (`scenery.ts`, `ambient.ts`) takes the stage height so the ridges and cottages stay at the bottom and the sky grows.
+- **Text and taps.** Nothing below 31 units; buttons 88 tall or more (the layout test checks every portrait height from 1280 to 1680).
+- **Files.** `src/layout.ts` (geometry, board hit-testing), `src/map-draw.ts` (the level map in both layouts), `src/layout.test.ts`; `play.ts` reads `L` for every position. The orientation script `scripts/portal-checks/orientation-config.mjs` reads only `VITE_MERGE_DOCK_LAYOUT`, so for Hearthwick it reports "landscape" until it also reads `VITE_HEARTHWICK_LAYOUT` (outside this ticket's files).
+
 ### 3.3 Accessibility
 
 | Area | What is done | What is not done |
 |---|---|---|
 | Colour-blind | Each of the 6 tile kinds has a different silhouette (log: rectangle, wool: cloud, loaf: oval, slate: diamond, pine: triangle, berry: circle with a stalk). Frost is a pattern (cross-hatch), not a colour. Colour is never the only signal. Since #315 `src/palette-theme.test.ts` runs the six tile colours through protanopia and deuteranopia matrices and holds them 45 apart in RGB | No person with colour blindness has looked at it; the simulation is a rough numeric check, not a screenshot review |
 | Text size | Nothing the player must read below 31 design units | No user text scale |
-| Controls | Tap-tap and drag both work; keyboard cursor works; no timed input, no hold | No remapping |
+| Controls | Tap-tap and drag both work (in portrait too: a 98-unit cell is about 53 px on a 390-wide phone); keyboard cursor works; no timed input, no hold. Boosters, pause, mute, Skip and every menu button are 88 units or more in both layouts (`src/layout.test.ts`) | No remapping |
 | Audio cues | Every sound has a visual twin (pop is a burst, a cascade is a counter, a booster is a flash). The game is fully playable muted | No captions needed (no speech) |
 | Motion | Shake is up to 7 units for under 0.5 s on bonus tiles and chains of 3 or more, with a flash and a pause from chain 4 and slow-mo from chain 6; a settings toggle turns shake, hit-stop, flash, slow-mo, the banner pop and the village animation to instant or off (`chainFx(step, true)` is tested to return none of them) | The reduced-motion setting has not been designed beyond that list; it is not read from the system setting at launch |
 
@@ -239,7 +274,7 @@ What the player must read, in priority order: (1) the board, (2) the goal and it
 
 | Device | Input | Notes (orientation, safe area, iframe sizes) |
 |---|---|---|
-| Phone | Touch: tap-tap or drag | Landscape only; a portrait phone shows the rotate notice, as other games do. Uses `safe-area.ts` for notches. At 852 x 393 the scale is about 0.47, so an 88-unit cell is 41 px and the 31-unit text is 14 px |
+| Phone | Touch: tap-tap or drag | Landscape by default (a portrait phone shows the rotate notice); with `?layout=portrait` or `auto` (#318, 3.2a) an upright phone plays in portrait with no notice. Uses `safe-area.ts` for notches. At 852 x 393 the scale is about 0.47, so an 88-unit cell is 41 px and the 31-unit text is 14 px. Portrait at 390 x 844: the stage is 720 x 1559, the scale 0.54, a 98-unit cell is 53 px and 31-unit text is 17 px |
 | Desktop | Mouse (same as touch) and keyboard (1.4) | Canvas letterboxed to 16:9 |
 | Portal iframe | As desktop | Sizes to test: 960 x 540, 800 x 450 and 640 x 360. At 640 x 360 a cell is 44 px, which is the smallest this layout allows |
 
@@ -333,7 +368,7 @@ Cells that say "not measured" are filled in when someone runs that check.
 | Settings: mute and reduced motion | In | 3.3 |
 | Bot tests (levels 1 to 3, level 12 skill gap, level acceptance) | In | The ticket's done condition |
 | Second region (levels 37 to 72) | Next | Only after real players finish the first 36 |
-| Portrait layout | Next | #252 says to test orientation per game; one orientation at launch |
+| Portrait layout | In (#318, 4 Dec 2026), opt-in per build | `?layout=portrait\|auto` and `VITE_HEARTHWICK_LAYOUT`; landscape stays the default until a build sets it (3.2a). Screenshot and bot evidence only |
 | Level editor | Cut | A JSON file is enough for one person |
 | Lives, energy timers, paid currency | Cut, never | Not the design |
 | Timed levels | Cut | Feel profile is untimed |
@@ -410,7 +445,7 @@ Cells that say "not measured" are filled in when someone runs that check.
 
 ### 6.4 Status, risks and open questions
 
-Status: built, 2026-11-29 (ticket #241); village panel reworked 3 Dec (#312); "more addictive" pass 3 Dec (#314). Sim, 36 levels, daily board, scene, meta and tests exist and pass. Dan hand-played the 2 Dec build ("it works, but it is just not very addictive"). The #314 changes are **bot-proven only**: the bots and the unit tests say the combos, the lucky tile, the decorations and the near-miss lines work and are deterministic, and screenshots in Chromium at 1280 x 720 show the chain banner, the combo, the lucky badge, the decorations, the win panel with its next-building silhouette and the loss panel; nobody has played them, nobody has heard the new sounds, and none of it has been on a phone. Whether the game is now more addictive is not known.
+Status: built, 2026-11-29 (ticket #241); portrait layout 4 Dec (#318, opt-in, screenshot evidence only); village panel reworked 3 Dec (#312); "more addictive" pass 3 Dec (#314). Sim, 36 levels, daily board, scene, meta and tests exist and pass. Dan hand-played the 2 Dec build ("it works, but it is just not very addictive"). The #314 changes are **bot-proven only**: the bots and the unit tests say the combos, the lucky tile, the decorations and the near-miss lines work and are deterministic, and screenshots in Chromium at 1280 x 720 show the chain banner, the combo, the lucky badge, the decorations, the win panel with its next-building silhouette and the loss panel; nobody has played them, nobody has heard the new sounds, and none of it has been on a phone. Whether the game is now more addictive is not known.
 
 | Risk or question | Test that would answer it |
 |---|---|
@@ -422,6 +457,7 @@ Status: built, 2026-11-29 (ticket #241); village panel reworked 3 Dec (#312); "m
 | Match-3 restoration is already on CrazyGames and Playgama (hook check, 29 Nov); the hook may not stand out | Play VegaMix Match-3 Village and Runefall for ten minutes each (energy? village visible during a level? length?). Cover test at 315 x 250 against the others. Release on itch.io first, where no direct competitor was found |
 | 36 levels is the largest content job in the portfolio for one person | Build 12 levels first (3 buildings), measure the time per accepted level, then decide whether 36 is right |
 | Greedy and random bots may not represent humans, so "clears 55 to 95%" could mean a level is too hard for people | 5 cold playtests with the level clear rate logged against the bot rate for levels 1 to 10 |
+| The portrait layout (#318) is untested on a real phone: the 53 px cells, the booster row under the board, the notice pill over the top row and the village strip at 1280 tall are judged from screenshots only | Dan plays `?layout=portrait` on a phone for 10 minutes; check mis-taps on the board edge near the screen edge, whether the boosters are reached with one thumb, and whether the village strip (buildings about 70 units wide at 1280 tall) reads |
 | Village panel could be too small to read as a building at phone size | Done 3 Dec 2026 for 852 x 393 (screenshots of title, level 2 and the end panel looked at; buildings read as a house, well, inn, church, smithy, windmill, library, market stall and clock tower, names absent in a level). 640 x 360 not rendered |
 | Whether the village is looked at during play, or ignored until the level ends | The playtest asks; the log records taps on the village panel. If ignored, the end-of-level animation carries the meta |
 | Spending is not in `Meta`, so Kindling uses a `kindlingSpent` stat (`src/meta.ts`, tested). This works, but a first-party spend method would be cleaner | If a later change to `Meta` adds a spend method, switch to it |
@@ -439,7 +475,7 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | ID | Score | Reason (point at a sentence in this doc) |
 |---|---|---|
 | 0.1 | 2 | The hook sentence names the verb (swap) and the twist (the grey village turns to colour as you play) |
-| 0.2 | 2 | Audience, phone and desktop, landscape, 90 s per level, 6 to 12 minute session, iframe and itch stated |
+| 0.2 | 2 | Audience, phone and desktop, landscape by default and portrait on an upright phone (3.2a), 90 s per level, 6 to 12 minute session, iframe and itch stated |
 | 0.3 | 2 | Competitors named with links from the 29 Nov hook check, the difference stated, and the verdict (crowded on portals, open on itch); portfolio fit is in `docs/portfolio-matrix.md` |
 | 1.1 | 2 | The loop table gives the five steps with times from 0.12 s to 4 s and the reward for each |
 | 1.2 | 1 | The reason is written and the bot checks are measured (random 55% on level 1, greedy 99%, a 57 point gap on level 12), but under criteria v2 a bot run caps this line at 1: Dan's one hand-play (3 Dec) was negative ("not very addictive"). Test: 10 minutes of the new build by Dan, then 5 cold playtests |
@@ -453,9 +489,9 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 2.4 | 2 | No purchases, Kindling source (daily reward and lucky tiles) and prices, ad rules and the dark patterns avoided are all stated |
 | 2.5 | 1 | What waits (next building, daily, streak, decorations), the day-1 and day-7 hooks, targets, tracking and why the streak is fair are written; the D1 and D7 targets are guesses and no player evidence exists. Test: five players and a second session a day later |
 | 3.1 | 2 | 3 s load and 15 s to first match, level 1 as the tutorial with one gesture, one line per new idea |
-| 3.2 | 2 | Screen list, two ASCII wireframes, reading priority, 31 and 88 unit rules named |
+| 3.2 | 2 | Screen list, ASCII wireframes (landscape and, since #318, portrait), reading priority, 31 and 88 unit rules named, the portrait stage described screen by screen. Re-scored after #318: still 2; screenshot evidence only |
 | 3.3 | 1 | Shapes and visual twins are done; colour-blind is now checked by a simulation test (#315) but not by a person; reduced motion is listed but not fully designed |
-| 3.4 | 2 | Three device rows with orientation, safe area, and the iframe sizes with cell size in pixels |
+| 3.4 | 2 | Three device rows with orientation, safe area, and the iframe sizes with cell size in pixels; the phone row now gives the portrait numbers (390 x 844: cell 53 px). No real phone yet |
 | 4.1 | 2 | Five brief choices (mode now dark), the saturation-equals-progress idea, the hand-written palette with hex values, the contrast and colour-blind numbers a test holds, why it replaced the generated one, and the feel profile. Re-scored after #315: still 2; the text is specific, but whether the look pleases a player is unknown (screenshot and bot evidence only) |
 | 4.2 | 1 | Ten actions with visual and audio feedback (visual side re-specified in #315 with counts and caps), but loudness values are guesses, the music is not chosen and no player has judged the feel |
 | 4.3 | 2 | Four 2 to 4 second moments, the share text call and where the covers live |
@@ -468,4 +504,4 @@ Scored against [design-doc-criteria.md](../design-doc-criteria.md). 0, 1, 2 or N
 | 6.3 | 1 | 23 pass lines with how each is measured, and the measured value where a test exists, but the stickiness measures (second run, session length, one more level) have no player data, so under v2 this line caps at 1 |
 | 6.4 | 2 | Status and date (bot-proven only, said plainly), 17 risks, each with the test that answers it |
 
-**Total:** 50 of 58 (86%). **Result:** pass. Re-scored 2026-12-04 after the visual pass (#315): 4.1 stays 2, 3.3 and 4.2 stay 1 with better reasons; the total is unchanged and none of it is player evidence. Re-scored 2026-11-29 after the first build (1.2 from 1 to 2), 2026-12-03 after the village panel rework (#312; 3.2 and 4.1 stay at 2), and 2026-12-03 after the "more addictive" pass (#314): the doc moved to criteria v2, so 1.2 and 6.3 fell from 2 to 1 because bots are not player evidence, and the new stickiness lines 1.6 and 2.5 score 1; the total fell from 93% of 54 to 86% of 58 although the game changed in the direction the criteria want. It is an honest drop, not a regression. **Gaps to close:** the four stickiness lines (1.2, 1.6, 2.5, 6.3) all need `player evidence:` from a real playtest; 2.2 (cold-playtest timings), 3.3 (colour-blind filter test), 4.2 (set the music, the chain sounds and the loudness by ear), 5.2 (measure load time, fps and memory on a phone and in a soak).
+**Total:** 50 of 58 (86%). **Result:** pass. Re-scored 2026-12-04 after the portrait layout (#318): 0.2, 3.2, 3.3 and 3.4 stay as they were (the reasons now name the portrait layout; none of it is player evidence, nobody has played portrait on a phone), so the total is unchanged. Re-scored 2026-12-04 after the visual pass (#315): 4.1 stays 2, 3.3 and 4.2 stay 1 with better reasons; the total is unchanged and none of it is player evidence. Re-scored 2026-11-29 after the first build (1.2 from 1 to 2), 2026-12-03 after the village panel rework (#312; 3.2 and 4.1 stay at 2), and 2026-12-03 after the "more addictive" pass (#314): the doc moved to criteria v2, so 1.2 and 6.3 fell from 2 to 1 because bots are not player evidence, and the new stickiness lines 1.6 and 2.5 score 1; the total fell from 93% of 54 to 86% of 58 although the game changed in the direction the criteria want. It is an honest drop, not a regression. **Gaps to close:** the four stickiness lines (1.2, 1.6, 2.5, 6.3) all need `player evidence:` from a real playtest; 2.2 (cold-playtest timings), 3.3 (colour-blind filter test), 4.2 (set the music, the chain sounds and the loudness by ear), 5.2 (measure load time, fps and memory on a phone and in a soak).
