@@ -252,7 +252,7 @@ Audio sources and licences: effects are generated in code through `packages/core
 |---|---|---|---|
 | Load time | 5 s | Not built yet | The display test and a throttled-network run |
 | Frame rate | 60 fps on a mid phone | Not built yet | `rateAudit` in `sim-harness.ts` (the sim result must be the same at 60, 144 and 240 Hz); the soak spec (Test T8) for frame-time drift |
-| Bundle size | 1.5 MB total, no image assets (an assumption; portal limits are checked in `docs/portal-status.md` before upload) | 914 KB of JavaScript (259 KB gzip) plus 2 fonts, 2026-11-29 | The build output of `vite build` |
+| Bundle size | 1.5 MB total, no image assets (an assumption) | 914 KB of JavaScript (259 KB gzip) plus 2 fonts, 2026-11-29 | The build output of `vite build` |
 | Memory | Heap within 10% after a 10-minute soak of repeated runs | Not built yet | Soak spec (Test T8) |
 | Entities | At most 8 cards in hand, 3 enemies, 20 live damage numbers and 100 particles | Not built yet | Count in the soak spec |
 

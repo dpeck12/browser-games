@@ -350,7 +350,7 @@ Audio sources and licences: sound effects are generated in code through `package
 |---|---|---|---|
 | Load time | 5 s | Not measured. Chromium headless loads the title in under 4 s in `e2e/layout.spec.ts` (`LOAD_TIMEOUT` 15 s) | The display test and a throttled-network run (to be recorded here) |
 | Frame rate | 60 fps on a mid phone; the same animation result at 60, 144 and 240 Hz | The same events and final picture at 60, 144 and 240 Hz, jittered and with one 5 s frame (`src/presenter.test.ts`). After #315: 60 fps in headless Chromium with a GPU, and 20.3 fps against 18.3 for the old look with the CPU throttled 4x (one run each, noisy). Frames per second on a real phone: not measured | `src/presenter.test.ts`; the soak spec (Test T8) for frame-time drift, not run on this game yet |
-| Bundle size | 1.5 MB total, no image assets (an assumption; portal limits are checked in `docs/portal-status.md` before upload) | 903 KB JavaScript (256 KB gzip) plus two fonts of about 34 KB each, from `npm run build -w games/hearthwick` on 29 Nov | The build output |
+| Bundle size | 1.5 MB total, no image assets (an assumption) | 903 KB JavaScript (256 KB gzip) plus two fonts of about 34 KB each, from `npm run build -w games/hearthwick` on 29 Nov | The build output |
 | Memory | Heap stays within 10% over a 10-minute soak | Not measured | Soak spec (Test T8) |
 | Entities | At most 49 tiles, 9 village buildings, 160 live particles, 14 rings, 8 score pops, 46 snow and ember circles | 49 tiles (the board), 9 buildings, `Particles(160)` in `src/play.ts`, `RINGS` 14 and `POPS` 8 in `src/juice-fx.ts`, `SNOW` 34 and `EMBERS` 12 in `src/ambient.ts` | Code |
 

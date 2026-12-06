@@ -15,7 +15,7 @@ import { HINTED_MAX_STARS, gateFor, levelStars, maxStars, nextGate, starsFor, to
  * Golden files for the Unity port of Beam Blend (#310, docs/unity-port-beam-blend.md). The C# sim and rules replay these and
  * must match exactly. Writes only when PARITY_OUT is set:
  *
- *   PARITY_OUT=<home>/android-games/beam-blend/Assets/Tests/Golden npx vitest run games/light-puzzle/src/parity-export.test.ts
+ *   PARITY_OUT=<path-to>/android-games/beam-blend/Assets/Tests/Golden npx vitest run games/light-puzzle/src/parity-export.test.ts
  *
  * The same run writes the level data the Unity game loads (`levels-data.json`, `daily-pool.json`).
  */

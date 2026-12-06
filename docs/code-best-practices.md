@@ -8,7 +8,7 @@ Written for: anyone (person or agent) writing or reviewing code in this repo. St
 - **Check** says what enforces it today. `tsc` = `npm run typecheck`, `biome` = `npm run lint`, `conv` = `npm run lint:conventions`, `audit` = `scripts/audit/code-audit.mjs` (reports, does not fail), `review` = a person or agent reading the diff.
 - **Ratchet, not rewrite.** Existing code that breaks a rule is listed in the audit. Do not fix it as a drive-by in an unrelated change. Do not make any count worse: new and changed code meets the rule, and the file you are editing should not get further over a limit than it was.
 - A rule can be broken with a one-line comment saying why (`// why: ...`). No comment, no exception.
-- Where a rule and a portal requirement conflict, the portal requirement wins (see `docs/portal-submission-checklist.md`).
+- Where a rule and a portal requirement conflict, the portal requirement wins (for example a portal size limit).
 
 ## 1. TypeScript (T)
 
@@ -112,7 +112,6 @@ Written for: anyone (person or agent) writing or reviewing code in this repo. St
 
 | Id | Rule | Check |
 |---|---|---|
-| G1 | One ticket, one claim, one worktree (`scripts/session.mjs`). Commit messages reference the issue. | session script |
 | G2 | A game has a design doc that passes `check-design-docs` before game code, and the doc is updated in the same commit as a design change. | script |
 | G3 | Comments explain why, not what. A comment that restates the next line is deleted. A decision that took evidence (a number, a failed alternative) is recorded in the file or in `docs/`. | review |
 | G4 | Lint is clean. Warnings are fixed, not left to accumulate; once the backlog is zero the gate runs `biome lint --error-on-warnings`. | biome |

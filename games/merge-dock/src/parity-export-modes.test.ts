@@ -16,7 +16,7 @@ import { dayNumber } from "./date";
  * Golden files for the Unity port, milestone M2 (#310, docs/unity-port-merge-dock.md section 5): upgrades,
  * Rush, daily harbour, harbour shift and the progress rules. Writes only when PARITY_OUT is set:
  *
- *   PARITY_OUT=<home>/android-games/merge-dock/Assets/Tests/Golden npx vitest run games/merge-dock/src/parity-export-modes.test.ts
+ *   PARITY_OUT=<path-to>/android-games/merge-dock/Assets/Tests/Golden npx vitest run games/merge-dock/src/parity-export-modes.test.ts
  */
 const OUT = process.env.PARITY_OUT;
 const SNAPSHOT_EVERY = 300;

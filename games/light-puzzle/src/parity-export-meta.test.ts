@@ -12,7 +12,7 @@ import { totalStars } from "./stars";
  * Golden file for the Unity port's Meta layer (#310, docs/unity-port-beam-blend.md): the streak with grace days,
  * achievements, world badges, the daily lines and the share text. Writes only when PARITY_OUT is set:
  *
- *   PARITY_OUT=<home>/android-games/beam-blend/Assets/Tests/Golden npx vitest run games/light-puzzle/src/parity-export-meta.test.ts
+ *   PARITY_OUT=<path-to>/android-games/beam-blend/Assets/Tests/Golden npx vitest run games/light-puzzle/src/parity-export-meta.test.ts
  */
 const OUT = process.env.PARITY_OUT;
 

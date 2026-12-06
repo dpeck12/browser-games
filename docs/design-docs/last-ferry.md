@@ -248,7 +248,7 @@ Audio sources and licences: effects are generated in code through `packages/core
 |---|---|---|---|
 | Load time | 5 s (aim: 2 s on a simulated low-end phone) | Not built yet | `node e2e/perf-report.mjs` and the display test |
 | Frame rate | 60 fps during cross-fades on a mid phone | Not built yet | The display test frame-time log |
-| Bundle size | 400 KB gzip total (an estimate; portal limits are checked in `docs/portal-status.md` before upload) | Script 99.7 KB raw, 32.6 KB gzip (one chunk, `vite build` output, 2026-11-29), plus 2 font files of 15 KB and 17 KB | `npm run perf:bundle` |
+| Bundle size | 400 KB gzip total (an estimate) | Script 99.7 KB raw, 32.6 KB gzip (one chunk, `vite build` output, 2026-11-29), plus 2 font files of 15 KB and 17 KB | `npm run perf:bundle` |
 | Memory | Heap within 10% after 20 crossings in a soak | Not built yet | Soak spec (Test T8) |
 | Walker run time | Under 30 s for the full state search | Not built yet | The walker test |
 

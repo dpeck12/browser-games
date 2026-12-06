@@ -245,7 +245,7 @@ Audio sources and licences: effects are generated in code through `packages/core
 |---|---|---|---|
 | Load time | 5 s (aim: 2 s on a simulated low-end phone) | Not built yet | The display test and `node e2e/perf-report.mjs` |
 | Frame rate | 60 fps during transitions on a mid phone | Not built yet | The display test frame-time log |
-| Bundle size | 300 KB gzip total: questions about 35 KB gzip (360 rows of about 300 bytes), host and curio SVG about 40 KB, script about 60 KB, fonts the rest (an estimate; portal limits are checked in `docs/portal-status.md` before upload) | Not built yet | `npm run perf:bundle` |
+| Bundle size | 300 KB gzip total: questions about 35 KB gzip (360 rows of about 300 bytes), host and curio SVG about 40 KB, script about 60 KB, fonts the rest (an estimate) | Not built yet | `npm run perf:bundle` |
 | Memory | Heap within 10% after 30 rounds in a soak | Not built yet | Soak spec (Test T8) |
 | Question check | `scripts/check-questions.mjs` runs in under 2 s on 360 rows | Not built yet | The script itself |
 
