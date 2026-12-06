@@ -1,4 +1,4 @@
-// Shared by verify.mjs (clean checkout of HEAD) and session.mjs (one worktree per session).
+// Shared by verify.mjs (clean checkout of HEAD).
 // A worktree has no node_modules, and the root node_modules links each workspace package (core, games) back to the
 // SHARED tree. Here every non-workspace entry is junctioned to the shared store and every workspace entry is
 // re-pointed at the same package inside the worktree, so the worktree sees only its own code.
