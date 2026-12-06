@@ -253,7 +253,7 @@ Audio sources and licences: nothing is recorded. The music is the generated `DEA
 
 - **Daily result:** the share text from `meta.share({ title, score, extra })` holds the daily number, the score, the rank, the 10 tick and cross marks, and the stake pattern in letters. It never includes a question or an answer, so nothing is spoiled for a friend who has not played. Example: "Dead Air #34 · 1,420 · rank Caller / ✓✓✗✓✓✓✗✓✓✓ / S S B S W B S S B W". The daily number is the day count since the game's launch date.
 - **Marathon record:** "Went 23 questions live on Dead Air", with the questions answered and the best streak.
-- **Cover and trailer:** the cover shows the glass booth with the ON AIR sign and a flatlining waveform (a 150 px thumbnail test, as for Merge Dock, before it is approved). Covers live in `release/itch-covers/` on every platform (the rule in CLAUDE.md).
+- **Cover and trailer:** the cover shows the glass booth with the ON AIR sign and a flatlining waveform (a 150 px thumbnail test, as for Merge Dock, before it is approved). Covers live in `release/itch-covers/` on every platform.
 
 ## 5. Technical feasibility and scope
 
