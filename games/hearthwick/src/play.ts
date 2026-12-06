@@ -880,7 +880,7 @@ export class PlayScene extends Scene {
       this.mendToast.text = mendedLine(b, stage);
       this.mendToast.visible = true;
       this.endBody.text = [`Moves left ${st.movesLeft}   Score ${st.score}`, ...lines.filter((l) => !l.endsWith("is mended and lit"))].slice(0, 3).join("\n");
-      this.endPanel.show({ label: n >= LEVEL_COUNT ? "The whole village is lit" : upNextLine(n + 1), fraction: n >= LEVEL_COUNT ? 1 : stage / LEVELS_PER_BUILDING }, links);
+      this.endPanel.show({ label: n >= LEVEL_COUNT ? "The whole village is lit" : upNextLine(n + 1), fraction: n >= LEVEL_COUNT ? 1 : buildingStage(this.progress, this.endNext) / LEVELS_PER_BUILDING }, links);
       this.nextButton.root.visible = n < LEVEL_COUNT;
       this.replayButton.root.visible = stars < 3;
       this.homeButton.root.visible = true;
@@ -1065,12 +1065,28 @@ export class PlayScene extends Scene {
     if (this.mode === "playing" || this.mode === "paused") if (this.teaches.get(this.lessonId)?.active) this.startLesson();
   }
 
+  /**
+   * Keeps every line of the end text on one row: a long line ("Achievement: Twenty-five levels mended", two of them at once)
+   * wrapped to a second row and ran into the "Next:" line below. Steps the font down until the height is one row per line.
+   */
+  private fitEndBody(): void {
+    const rows = this.endBody.text === "" ? 0 : this.endBody.text.split("\n").length;
+    const style = this.endBody.style;
+    let size = S.body;
+    style.fontSize = size;
+    while (size > 20 && this.endBody.height > rows * 40 + 8) {
+      size -= 2;
+      style.fontSize = size;
+    }
+  }
+
   private layoutEnd(): void {
     const cx = this.ox + L.W / 2;
     const e = L.END;
     this.endTitle.position.set(cx, e.titleY);
     this.endBody.style.wordWrapWidth = e.bodyWrap;
     this.endBody.position.set(cx, this.endBuilding >= 0 ? e.bodyY : e.bodyPlainY);
+    this.fitEndBody();
     this.mendToast.position.set(cx, e.toastY);
     const plain = this.endBuilding < 0;
     this.endPanel.placeGoal(cx, plain ? e.goalPlainY : e.goalY);

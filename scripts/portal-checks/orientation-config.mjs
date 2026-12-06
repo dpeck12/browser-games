@@ -34,11 +34,11 @@ export function compare(folder, built, declared) {
   return { folder, built, declared, status: "mismatch", note: `Info form says ${declared}, build is ${built}` };
 }
 
-/** VITE_MERGE_DOCK_LAYOUT from games/<folder>/.env.<portal> (the portal's build mode), or null when it is not set there. */
+/** VITE_MERGE_DOCK_LAYOUT or VITE_HEARTHWICK_LAYOUT from games/<folder>/.env.<portal> (the portal's build mode), or null when it is not set there. */
 function layoutDefault(folder, portal) {
   const file = join(root, "games", folder, `.env.${portal}`);
   if (!existsSync(file)) return null;
-  const m = readFileSync(file, "utf8").match(/^\s*VITE_MERGE_DOCK_LAYOUT\s*=\s*(\w+)\s*$/m);
+  const m = readFileSync(file, "utf8").match(/^\s*VITE_(?:MERGE_DOCK|HEARTHWICK)_LAYOUT\s*=\s*(\w+)\s*$/m);
   return m ? m[1] : null;
 }
 

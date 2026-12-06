@@ -40,6 +40,10 @@ const NO_CORE = new Set<string>();
 const games = discoverGames().filter((g) => !NO_CORE.has(g.folder));
 const devices = selectDevices().filter((d) => d.orientation === "landscape" && d.touch && d.spec.group !== "portal" || d.id === "cg-mobile-800x450-landscape");
 
+/** Games with a portrait layout that the display build only shows with ?layout=auto (#318): their phone-upright cases run too. */
+const PORTRAIT_GAMES = new Set(["hearthwick"]);
+const portraitDevices = selectDevices("small-android,iphone-se,iphone-15").filter((d) => d.orientation === "portrait" && d.touch);
+
 interface Snapshot {
   screen: "title" | "play";
   interactives: BgInteractive[];
@@ -120,9 +124,9 @@ function check(device: Device, snaps: Snapshot[]): Record<Rule, string[]> {
 
 for (const game of games) {
   test.describe(game.folder, () => {
-    for (const device of devices) {
+    for (const device of [...devices, ...(PORTRAIT_GAMES.has(game.folder) ? portraitDevices : [])]) {
       test(`layout on ${device.id}`, async ({ playwright, browserName }, testInfo) => {
-        const { close, page, errors } = await openGame(playwright[browserName], game.folder, device);
+        const { close, page, errors } = await openGame(playwright[browserName], game.folder, device, device.orientation === "portrait" ? "?layout=auto" : "");
         try {
           await page.waitForFunction(() => window.__bg?.scene, undefined, { timeout: LOAD_TIMEOUT });
           await page.waitForTimeout(800);

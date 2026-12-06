@@ -2,6 +2,11 @@
   "gamepix": {
     "merge-dock": "landscape",
     "light-puzzle": "landscape",
-    "ring-defense": "landscape"
-  }
+    "ring-defense": "landscape",
+    "hearthwick": "any"
+  },
+  "itch": { "hearthwick": "any" },
+  "playgama": { "hearthwick": "any" },
+  "y8": { "hearthwick": "any" },
+  "crazygames": { "hearthwick": "any" }
 }

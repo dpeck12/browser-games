@@ -116,10 +116,14 @@ async function contentShare(page: Page, png: Buffer): Promise<number> {
 async function startPlay(page: Page): Promise<boolean> {
   const box = (await page.locator("#game").boundingBox())!;
   const before = await shot(page);
+  // Each height in the centre column, then in the right column: a title with the village or art on the left keeps
+  // Play there (Hearthwick, landscape). Every miss costs seconds, so the likeliest spots come first.
   for (const fy of [0.5, 0.6, 0.7, 0.8, 0.4, 0.9]) {
-    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * fy);
-    await page.waitForTimeout(1100);
-    if ((await diffShare(page, before, await shot(page))) > 0.05) return true;
+    for (const fx of [0.5, 0.7]) {
+      await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+      await page.waitForTimeout(1100);
+      if ((await diffShare(page, before, await shot(page))) > 0.05) return true;
+    }
   }
   return false;
 }
@@ -226,7 +230,8 @@ for (const game of games) {
         mkdirSync("test-results/portal-shots", { recursive: true });
         writeFileSync(`test-results/portal-shots/${game.folder}-portrait.png`, await shot(s.page));
         testInfo.annotations.push({ type: "observed-orientation", description: observed });
-        expect(declared, `declared "${declared}" on the Info form, but the game behaves as ${observed}`).toBe(observed);
+        // "any" (auto layout): the game adapts, so a phone held upright must get the portrait picture.
+        expect(declared === "any" ? "portrait" : declared, `declared "${declared}" on the Info form, but the game behaves as ${observed}`).toBe(observed);
       } finally {
         await closeSession(s);
       }
